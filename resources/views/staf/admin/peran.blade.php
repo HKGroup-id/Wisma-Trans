@@ -40,7 +40,7 @@
     </div>
     <p class="mt-3 text-xs text-ink-500">Peran bersifat tetap karena kodenya dipakai sistem untuk mengatur hak akses. Nama tampilannya dapat diubah. Peran tiap staf diatur di menu Pengguna.</p>
 
-    <x-staf.panel nama="peran">
+    <x-staf.panel nama="peran" ringkas>
         <x-staf.field nama="code" label="Kode">
             <input type="text" x-model="isi.code" readonly class="wt-input font-mono text-[13px]">
         </x-staf.field>

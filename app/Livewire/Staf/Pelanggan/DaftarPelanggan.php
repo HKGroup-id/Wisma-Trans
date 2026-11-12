@@ -57,8 +57,6 @@ class DaftarPelanggan extends Component
 
     public string $email = '';
 
-    public string $alamat = '';
-
     public function mount(): void
     {
         Gate::authorize('view-customers');
@@ -96,7 +94,6 @@ class DaftarPelanggan extends Component
         $this->nama = $c->full_name;
         $this->hp = $c->phone;
         $this->email = (string) $c->email;
-        $this->alamat = (string) $c->address;
         $this->resetValidation();
         $this->ubah = true;
     }
@@ -104,7 +101,7 @@ class DaftarPelanggan extends Component
     public function tutupUbah(): void
     {
         $this->ubah = false;
-        $this->reset('nama', 'hp', 'email', 'alamat');
+        $this->reset('nama', 'hp', 'email');
         $this->resetValidation();
     }
 
@@ -115,7 +112,6 @@ class DaftarPelanggan extends Component
         $this->nama = PersonName::normalize($this->nama);
         $this->hp = Phone::normalizeInput($this->hp);
         $this->email = Str::lower(trim($this->email));
-        $this->alamat = trim($this->alamat);
         $this->validate([
             'nama' => ['required', 'string', 'min:3', 'max:100', PersonName::rule()],
             'hp' => ['required', new NomorHp, function ($a, $v, $gagal) use ($c) {
@@ -128,15 +124,13 @@ class DaftarPelanggan extends Component
                 }
             }],
             'email' => ['nullable', 'max:150', new EmailWajar],
-            'alamat' => ['nullable', 'string', 'max:500'],
         ], [
             'nama.required' => 'Isi nama pelanggan.',
             'nama.min' => 'Minimal 3 huruf.',
             'nama.regex' => PersonName::MESSAGE,
             'hp.required' => 'Isi nomor HP.',
-            'alamat.max' => 'Alamat maksimal 500 karakter.',
         ]);
-        $c->update(['full_name' => $this->nama, 'phone' => $this->hp, 'email' => $this->email ?: null, 'address' => $this->alamat ?: null]);
+        $c->update(['full_name' => $this->nama, 'phone' => $this->hp, 'email' => $this->email ?: null]);
         $this->tutupUbah();
         $this->dispatch('toast', teks: "Kontak {$c->full_name} disimpan.");
     }

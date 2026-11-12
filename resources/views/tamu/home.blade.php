@@ -222,6 +222,9 @@
                     <div class="flex flex-col gap-1.5 p-3 sm:p-4">
                         <div class="flex flex-wrap items-center gap-2">
                             <span class="font-semibold">{{ $menu->name }}</span>
+                            @if ($menu->direkomendasikan())
+                                <x-resto.lencana-chef ringkas />
+                            @endif
                             @if ($menu->isNew())
                                 <span class="whitespace-nowrap rounded-full bg-[rgba(92,158,103,.18)] px-2 py-0.5 text-[11px] font-bold text-status-available">Baru</span>
                             @endif

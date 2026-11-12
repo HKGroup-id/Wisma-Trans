@@ -1,5 +1,33 @@
-@props(['nama', 'lebar' => 'w-[480px]', 'bisaTambah' => true])
-{{-- Panel formulir yang muncul dari kanan. $nama dipakai di judul: "Tambah kamar" / "Ubah kamar". --}}
+@props(['nama', 'lebar' => 'w-[480px]', 'bisaTambah' => true, 'ringkas' => false])
+{{--
+    Panel formulir yang muncul dari kanan. $nama dipakai di judul: "Tambah kamar" / "Ubah kamar".
+    ringkas: modal kecil di tengah (lebar maks 420px, di ponsel lembar dari bawah) untuk formulir 1–3 isian.
+    Esc dan klik latar menutup, fokus otomatis ke isian pertama (dataMaster.bukaPanel), Enter menyimpan.
+--}}
+@if ($ringkas)
+<div x-show="buka" x-cloak @keydown.escape.window="buka && tutup()" class="fixed inset-0 z-[345] flex items-end justify-center sm:items-center sm:p-4" data-modal-ringkas>
+    <div @click="tutup()" x-show="buka" x-transition.opacity class="absolute inset-0 bg-[rgba(43,33,26,.45)] backdrop-blur-[2px]" aria-hidden="true"></div>
+    <div x-ref="panel" x-show="buka" role="dialog" aria-modal="true" aria-labelledby="panel-judul"
+         x-transition:enter="transition duration-200 ease-wt" x-transition:enter-start="translate-y-6 opacity-0" x-transition:enter-end="translate-y-0 opacity-100"
+         class="relative flex max-h-[90dvh] w-full flex-col rounded-t-2xl bg-white pb-[env(safe-area-inset-bottom)] shadow-wt-lg sm:max-w-[420px] sm:rounded-2xl">
+        <form @submit.prevent="kirim($el)" novalidate class="flex min-h-0 flex-1 flex-col">
+            @csrf
+            <div class="flex flex-none items-center gap-3 px-6 pt-5">
+                <h2 id="panel-judul" class="m-0 min-w-0 flex-1 font-sans text-lg font-semibold normal-case tracking-normal text-[#2B211A]"
+                    x-text="(sedangUbah ? 'Ubah ' : 'Tambah ') + @js($nama)"></h2>
+            </div>
+            <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-4">
+                {{ $slot }}
+            </div>
+            <div class="flex flex-none flex-col-reverse gap-2 px-6 pb-5 sm:flex-row sm:justify-end">
+                <button type="button" @click="tutup()" class="h-11 rounded-xl border border-[#E5DACB] bg-white px-5 text-[13.5px] font-medium text-[#2B211A] hover:bg-[#F5F0E8]">Batal</button>
+                <button type="submit" :disabled="proses" x-text="proses ? 'Menyimpan…' : 'Simpan'"
+                        class="h-11 rounded-xl border-0 bg-[#2B211A] px-6 text-[13.5px] font-semibold text-[#FAF7F2] hover:bg-[#3D3027] disabled:cursor-wait disabled:opacity-60">Simpan</button>
+            </div>
+        </form>
+    </div>
+</div>
+@else
 <div x-show="buka" x-cloak @click="tutup()" x-transition.opacity class="fixed inset-0 z-[340] bg-[rgba(62,42,28,.30)]"></div>
 <aside x-ref="panel" x-show="buka" x-cloak @keydown.escape.window="buka && tutup()"
        x-transition:enter="transition duration-200 ease-wt" x-transition:enter-start="translate-x-8 opacity-0" x-transition:enter-end="translate-x-0 opacity-100"
@@ -25,3 +53,4 @@
         </div>
     </form>
 </aside>
+@endif

@@ -28,11 +28,16 @@
                 const anak = this.kamar.reduce((a, k) => a + k.anak, 0);
                 return this.kamar.length + ' kamar · ' + dewasa + ' dewasa' + (anak ? ' · ' + anak + ' anak' : '');
             },
-            // Total tamu saja (halaman detail: jumlah kamar mengikuti pilihan kasur)
+            // Kotak Tamu halaman detail: "6 dewasa · 1 anak · 2 kamar" (sama dengan PilihanKamar::ringkasSusunan)
             get ringkasTamu() {
                 const dewasa = this.kamar.reduce((a, k) => a + k.dewasa, 0);
                 const anak = this.kamar.reduce((a, k) => a + k.anak, 0);
-                return dewasa + ' dewasa' + (anak ? ' · ' + anak + ' anak' : '');
+                return dewasa + ' dewasa' + (anak ? ' · ' + anak + ' anak' : '') + ' · ' + this.kamar.length + ' kamar';
+            },
+            // Satu baris per kamar, kosong bila hanya 1 kamar (sama dengan PilihanKamar::rincianSusunan)
+            get rincianTamu() {
+                if (this.kamar.length < 2) return [];
+                return this.kamar.map((k, i) => 'Kamar ' + (i + 1) + ' · ' + k.dewasa + ' dewasa' + (k.anak ? ', ' + k.anak + ' anak' : ''));
             },
             // Tanggal atau tamu di kotak berbeda dengan yang sudah dicek server
             get berubah() {

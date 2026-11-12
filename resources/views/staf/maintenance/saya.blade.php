@@ -7,6 +7,7 @@
     $tabUrl = fn ($t) => route('staf.maintenance.saya', $t === 'saya' ? ['tab' => 'saya'] : []);
 @endphp
 <x-layouts.staf title="Laporan Kerusakan">
+    <x-staf.data-baru area="maintenance" />
 <div>
     @if (session('peringatan'))
         <div class="mb-4 flex items-start gap-3 rounded-md border border-[rgba(232,172,69,.5)] bg-[rgba(232,172,69,.12)] px-4 py-3 text-[13px] text-[#6B470A]" role="alert">

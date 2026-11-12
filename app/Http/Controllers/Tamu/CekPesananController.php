@@ -43,9 +43,10 @@ class CekPesananController extends Controller
 
     /**
      * Cari satu pesanan dengan kode pesanan dan nomor WhatsApp pemesan: reservasi kamar (RSV-…), pesanan makanan atau
-     * laundry (ORD/…), dan sewa aula (HB-…). Untuk reservasi, kode kamar 8 karakter juga diterima.
+     * laundry (ORD/…), dan sewa aula (HB-…). Untuk reservasi, token 8 karakter juga diterima.
      * Hasilnya akses LIHAT SAJA (izin di session, IzinCekPesanan), bukan tautan bertoken: kode pesanan berurutan dan
      * nomor WhatsApp bukan rahasia, jadi pembatalan dan ubah tanggal tetap lewat tautan dari WhatsApp/email atau akun.
+     * Kecuali di perangkat yang dipakai saat memesan (token di cookie cocok) atau bagi akun pemiliknya: halaman penuh.
      * Selain throttle per IP, tiap kode hanya boleh gagal 5 kali (dari perangkat mana pun) sebelum terkunci 15 menit.
      * Aula yang belum punya halaman status langsung dimasukkan ke daftar pesanan terakhir.
      */
@@ -84,6 +85,10 @@ class CekPesananController extends Controller
 
             return redirect()->route('cek')->with('status', "Pengajuan aula {$pesanan->booking_code} ditambahkan ke daftar pesanan terakhir.");
         }
+        // Perangkat yang dipakai saat memesan (token di cookie masih cocok) atau akun pemilik: langsung halaman penuh
+        if ($url = CekPesananLihatController::urlPenuh($pesanan)) {
+            return redirect()->to($url);
+        }
         $jenisLihat = $pesanan instanceof Reservation ? 'reservasi' : $pesanan->jenisLayanan();
         IzinCekPesanan::beri($jenisLihat, $kode);
 
@@ -108,7 +113,7 @@ class CekPesananController extends Controller
         };
     }
 
-    /** Pesanan yang kodenya cocok dan nomor WhatsApp pemesannya (atau kode kamar reservasinya) sama; selain itu null. */
+    /** Pesanan yang kodenya cocok dan nomor WhatsApp pemesannya (atau token reservasinya) sama; selain itu null. */
     private function temukan(?string $jenis, string $kode, string $kunci): Reservation|ServiceOrder|HallBooking|null
     {
         $pesanan = match ($jenis) {

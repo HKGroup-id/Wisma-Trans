@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Staf\Keuangan;
 
+use App\Livewire\Staf\Concerns\DengarDenyut;
+use App\Livewire\Staf\Concerns\IsianBayar;
 use App\Models\BillingStatement;
 use App\Models\Institution;
 use App\Models\Invoice;
@@ -11,7 +13,6 @@ use App\Services\Keuangan\PiutangService;
 use App\Services\Reservasi\FolioService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -22,7 +23,11 @@ use Livewire\Component;
  */
 class PiutangInstansi extends Component
 {
-    public const METODE = ['bank_transfer' => 'Transfer bank', 'cash' => 'Tunai'];
+    use DengarDenyut;
+    use IsianBayar;
+
+    /** Metode pembayaran dari instansi: sama dengan pembayaran di meja (form bersama IsianBayar). */
+    public const METODE = PembayaranService::METODE;
 
     #[Locked]
     public ?int $instansiId = null;
@@ -34,18 +39,16 @@ class PiutangInstansi extends Component
     #[Locked]
     public ?int $bayarId = null;
 
-    public string $jumlah = '';
-
-    public string $metode = 'bank_transfer';
-
-    public string $referensi = '';
-
     public function mount(): void
     {
         Gate::authorize('manage-receivables');
         // Dari halaman Instansi: ?lihat=3 membuka detail piutang instansi itu
         if ($id = request()->integer('lihat')) {
             $this->instansiId = Institution::find($id)?->id;
+        }
+        // Dari "Terima bayar" di halaman Nota: ?lihat=3&bayar=nota-12 langsung membuka isian pembayaran nota itu
+        if ($this->instansiId && preg_match('/^(nota|bulanan)-(\d+)$/', (string) request()->query('bayar'), $m)) {
+            $this->mulaiBayar($m[1], (int) $m[2]);
         }
     }
 
@@ -63,8 +66,8 @@ class PiutangInstansi extends Component
 
     public function tutupBayar(): void
     {
-        $this->reset('bayarJenis', 'bayarId', 'jumlah', 'referensi');
-        $this->metode = 'bank_transfer';
+        $this->reset('bayarJenis', 'bayarId');
+        $this->kosongkanIsianBayar(null, 'bank_transfer');
         $this->resetValidation();
     }
 
@@ -75,24 +78,18 @@ class PiutangInstansi extends Component
         $this->tutupBayar();
         $this->bayarJenis = $jenis;
         $this->bayarId = $t->id;
-        $this->jumlah = (string) (int) round(PengingatPenagihan::sisa($t));
+        $this->kosongkanIsianBayar(PengingatPenagihan::sisa($t), 'bank_transfer');
     }
 
     public function bayar(PembayaranService $pembayaran): void
     {
         Gate::authorize('manage-receivables');
-        $this->jumlah = preg_replace('/\D/', '', $this->jumlah);
-        $this->validate([
-            'jumlah' => ['required', 'numeric', 'min:1'],
-            'metode' => ['required', Rule::in(array_keys(self::METODE))],
-            'referensi' => ['nullable', 'string', 'max:100'],
-        ], ['jumlah.*' => 'Isi jumlah yang diterima.', 'metode.*' => 'Pilih metode.']);
         $t = $this->tagihan($this->bayarJenis, (int) $this->bayarId);
-        $catatan = trim($this->referensi) !== '' ? 'Ref: '.trim($this->referensi) : null;
+        [$jumlah, $catatan] = $this->periksaIsianBayar(PengingatPenagihan::sisa($t), 'Dari instansi', self::METODE);
         $t instanceof Invoice
-            ? $pembayaran->catatManual($t, (float) $this->jumlah, $this->metode, PembayaranService::tujuan($t), Auth::user(), $catatan)
-            : $pembayaran->catatTagihanBulanan($t, (float) $this->jumlah, $this->metode, Auth::user(), $catatan);
-        $this->dispatch('toast', teks: 'Pembayaran '.FolioService::rp($this->jumlah).' untuk '.PengingatPenagihan::nomor($t).' dicatat.');
+            ? $pembayaran->catatManual($t, $jumlah, $this->metode, PembayaranService::tujuan($t), Auth::user(), $catatan)
+            : $pembayaran->catatTagihanBulanan($t, $jumlah, $this->metode, Auth::user(), $catatan);
+        $this->dispatch('toast', teks: 'Pembayaran '.FolioService::rp($jumlah).' untuk '.PengingatPenagihan::nomor($t).' dicatat.');
         $this->tutupBayar();
     }
 
@@ -114,6 +111,16 @@ class PiutangInstansi extends Component
         return $t;
     }
 
+    protected function areaDenyut(): array
+    {
+        return ['pembayaran', 'tagihan'];
+    }
+
+    protected function sedangSibuk(): bool
+    {
+        return $this->bayarId !== null || $this->bayarJenis !== '';
+    }
+
     public function render(PiutangService $piutang): View
     {
         $i = $this->instansiId ? Institution::with('primaryContact')->find($this->instansiId) : null;
@@ -125,6 +132,7 @@ class PiutangInstansi extends Component
             'terbuka' => $i ? $piutang->tagihanTerbuka($i->id) : collect(),
             'riwayat' => $i ? $piutang->pembayaranInstansi($i->id)->take(20) : collect(),
             'metodeBayar' => self::METODE,
+            'tagihanBayar' => $i && $this->bayarId ? $this->tagihan($this->bayarJenis, (int) $this->bayarId) : null,
         ])->layout('components.layouts.staf', ['title' => 'Piutang Instansi']);
     }
 }

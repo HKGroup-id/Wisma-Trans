@@ -64,7 +64,7 @@
             <div class="flex items-center gap-2">
                 <label class="block">
                     <span class="sr-only">Tanggal masuk</span>
-                    <input type="date" wire:model.live="tanggal" max="{{ today()->toDateString() }}" class="wt-input w-full sm:w-[170px]" aria-label="Tanggal masuk cucian" title="Tanggal cucian diterima">
+                    <x-input-tanggal wire:model.live="tanggal" :value="$tanggal" :max="today()->toDateString()" kosong label="Tanggal masuk cucian" class="w-full sm:w-[190px]" title="Tanggal cucian diterima" />
                 </label>
                 @if ($tanggalDipilih)
                     <button type="button" wire:click="$set('tanggal', '')" class="h-10 whitespace-nowrap rounded border border-cream-300 bg-cream-50 px-3 text-[12px] font-semibold text-brown-800 hover:bg-cream-200">Semua tanggal</button>
@@ -169,7 +169,7 @@
                         <div><dt class="wt-field-label">Serah terima</dt><dd class="m-0 mt-1">{{ $o->reservationRoom ? 'Jemput dan antar ke kamar' : 'Di resepsionis' }}</dd></div>
                         <div><dt class="wt-field-label">Berat</dt><dd class="m-0 mt-1">{{ $item?->note }}</dd></div>
                         <div><dt class="wt-field-label">Tagihan</dt><dd class="m-0 mt-1 font-semibold tabular-nums">{{ $o->status === 'pending' ? 'setelah ditimbang' : $rp($item?->subtotal) }} · {{ $bayarLabel($o) }}</dd></div>
-                        @if ($lunas)<div class="col-span-2"><dt class="wt-field-label">Dibayar</dt><dd class="m-0 mt-1">{{ Payment::METHODS[$lunas->method] ?? $lunas->method }} · {{ $lunas->paid_at?->translatedFormat('j M, H.i') }} · {{ $lunas->payment_code }}</dd></div>@endif
+                        @if ($lunas)<div class="col-span-2"><dt class="wt-field-label">Dibayar</dt><dd class="m-0 mt-1">{{ $lunas->labelMetode() }} · {{ $lunas->paid_at?->translatedFormat('j M, H.i') }} · {{ $lunas->payment_code }}</dd></div>@endif
                         @if ($o->note)<div class="col-span-2"><dt class="wt-field-label">Catatan</dt><dd class="m-0 mt-1 whitespace-pre-line">{{ $o->note }}</dd></div>@endif
                     </dl>
 
@@ -193,7 +193,7 @@
                                 <a href="{{ $o->urlStatus() }}" target="_blank" rel="noopener" class="wt-btn-sm hover:no-underline">Halaman tamu</a>
                             @endif
                         </div>
-                        @error('status')<p class="m-0 mt-3 text-[13px] text-status-dirty" role="alert">{{ $message }}</p>@enderror
+                        @error('status')<p class="m-0 mt-3 text-[13px] text-status-dirty" role="alert" data-error>{{ $message }}</p>@enderror
 
                         @if ($aksi === 'timbang')
                             <form wire:submit="timbang" class="mt-4 grid gap-3 rounded border border-cream-300 bg-cream-100 p-4 sm:grid-cols-[1fr_auto] sm:items-end" novalidate>
@@ -214,11 +214,12 @@
         </div>
     @endif
 
-    {{-- Terima laundry langsung di resepsionis atau dari kamar --}}
+    {{-- Terima laundry langsung di resepsionis atau dari kamar: panel samping dari kanan (seperti x-staf.panel), setinggi layar --}}
     @if ($formTerima)
-        <div class="wt-modal fixed inset-0 z-[340] flex items-center justify-center p-4" x-on:keydown.escape.window="$wire.set('formTerima', false)">
-            <div wire:click="$set('formTerima', false)" class="absolute inset-0 bg-[rgba(62,42,28,.44)]"></div>
-            <form wire:submit="terima" role="dialog" aria-modal="true" aria-labelledby="terima-judul" novalidate class="wt-dialog relative flex max-h-[92dvh] w-[520px] max-w-full animate-wt-fade flex-col overflow-hidden rounded-md border border-cream-300 bg-cream-50 shadow-wt-lg">
+        <div class="wt-modal fixed inset-0 z-[340]" x-on:keydown.escape.window="$wire.set('formTerima', false)" data-panel-terima>
+            <div wire:click="$set('formTerima', false)" class="absolute inset-0 animate-wt-fade bg-[rgba(62,42,28,.30)]"></div>
+            <form wire:submit="terima" role="dialog" aria-modal="true" aria-labelledby="terima-judul" novalidate
+                  class="wt-dialog absolute inset-y-0 right-0 flex w-[480px] max-w-full flex-col border-l border-cream-300 bg-cream-50 pb-[env(safe-area-inset-bottom)] shadow-wt-lg motion-safe:animate-wt-kanan sm:max-w-[94vw]">
                 <div class="flex flex-none items-center gap-3 border-b border-cream-300 px-6 py-4">
                     <div id="terima-judul" class="flex-1 font-display text-[17px] font-extrabold uppercase tracking-[.04em]">Terima laundry</div>
                     <button type="button" wire:click="$set('formTerima', false)" class="flex h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded border border-cream-300 bg-transparent text-brown-800 hover:bg-cream-200" aria-label="Tutup"><x-staf.ikon nama="tutup" ukuran="16" /></button>
@@ -247,7 +248,7 @@
                         <input type="text" inputmode="decimal" wire:model="beratBaru" placeholder="Contoh: 3,2" class="wt-input {{ $galat('beratBaru') }}">
                     </x-staf.isian>
                     <x-staf.isian nama="catatanBaru" label="Catatan (opsional)"><input type="text" wire:model="catatanBaru" maxlength="200" class="wt-input"></x-staf.isian>
-                    @error('layanan')<p class="m-0 text-[13px] text-status-dirty">{{ $message }}</p>@enderror
+                    @error('layanan')<p class="m-0 text-[13px] text-status-dirty" data-error>{{ $message }}</p>@enderror
                 </div>
                 <div class="flex flex-none gap-2 border-t border-cream-300 px-6 py-4">
                     <button type="submit" class="h-11 flex-1 rounded border-0 bg-clay-500 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600">Simpan</button>

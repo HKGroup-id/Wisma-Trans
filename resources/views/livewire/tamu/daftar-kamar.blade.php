@@ -201,8 +201,9 @@
                             <h3 class="m-0 font-display text-lg font-extrabold uppercase leading-snug tracking-[.04em]">
                                 <a href="{{ $urlDetail }}" class="text-ink-900 hover:text-clay-600 hover:no-underline">{{ $t->name }}</a>
                             </h3>
-                            @if ($t->description)
-                                <p class="mb-0 mt-1.5 line-clamp-3 text-sm leading-relaxed text-ink-500">{{ $t->description }}</p>
+                            {{-- Hanya paragraf pertama; deskripsi lengkap di "Tentang kamar" halaman detail --}}
+                            @if ($singkat = $t->deskripsiSingkat())
+                                <p class="mb-0 mt-1.5 line-clamp-3 text-sm leading-relaxed text-ink-500">{{ $singkat }}</p>
                             @endif
                             <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-ink-900">
                                 <span class="inline-flex items-center gap-1.5"><x-tamu.ikon nama="orang" ukuran="16" class="text-clay-600" />Maks. {{ \App\Models\RoomType::teksBatas($t->kapasitas) }}</span>
@@ -232,6 +233,10 @@
                                 <span @class(['font-display text-[24px] font-extrabold leading-tight tabular-nums', 'text-ink-500' => $redup, 'text-clay-600' => ! $redup])>{{ $rp($t->base_price) }}</span>
                                 <span class="text-xs text-ink-500">/ malam</span>
                             </div>
+                            {{-- Sisa tipe ini untuk tanggal yang dipilih tinggal 1-2 (penuh memakai tampilan Penuh yang sudah ada) --}}
+                            @if ($cari->aktif() && ! $t->habis && ! $tidakMuat)
+                                <x-tamu.lencana-sisa :sisa="$t->sisaTipe" class="mt-1 self-start" />
+                            @endif
                             @if ($t->diKeranjang > 0)
                                 <span class="mt-1 text-xs font-semibold text-clay-600" data-di-keranjang>{{ $t->diKeranjang }} kamar di keranjang · {{ $rp((float) $t->base_price * $t->diKeranjang * max(1, $cari->malam())) }}</span>
                             @endif
@@ -293,26 +298,77 @@
         </div>
 
         {{-- Informasi dan jalur instansi --}}
-        <div class="mt-10 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <div class="rounded-lg border border-cream-300 bg-cream-50 p-5 sm:p-6">
-                <h2 class="m-0 font-display text-[13px] font-bold uppercase tracking-[.1em] text-ink-900">Sebelum memesan</h2>
-                <ul class="m-0 mt-3 flex list-none flex-col gap-2.5 p-0 text-sm text-ink-900">
-                    <li class="flex gap-2.5"><x-tamu.ikon nama="jam" ukuran="18" class="mt-px text-clay-600" />Check-in mulai {{ $ketentuan['checkIn'] }} WITA, check-out paling lambat {{ $ketentuan['checkOut'] }} WITA.</li>
-                    <li class="flex gap-2.5"><x-tamu.ikon nama="dompet" ukuran="18" class="mt-px text-clay-600" />Uang muka {{ $ketentuan['dpPersen'] }}% dibayar online dalam {{ $ketentuan['dpJam'] }} jam, sisanya saat check-out.</li>
-                    <li class="flex gap-2.5"><x-tamu.ikon nama="kasur" ukuran="18" class="mt-px text-clay-600" />Jenis kasur yang Anda pilih dijamin saat menginap.</li>
-                </ul>
-            </div>
-            <div class="relative overflow-hidden rounded-lg bg-brown-800 p-5 text-cream-50 sm:p-6">
-                <div class="pointer-events-none absolute inset-2.5 border border-[rgba(255,253,246,.16)]" aria-hidden="true"></div>
-                <div class="relative flex h-full flex-col items-start gap-3">
-                    <x-tamu.ikon nama="gedung" ukuran="24" class="text-sand-300" />
-                    <p class="m-0 text-[15px] leading-relaxed text-[rgba(242,235,220,.9)]">Memesan untuk instansi atau rombongan?</p>
-                    <a href="{{ route('instansi') }}" class="mt-auto inline-flex h-11 items-center gap-2 rounded bg-clay-500 px-5 font-display text-xs font-semibold uppercase tracking-[.1em] text-cream-50 hover:bg-clay-600 hover:text-cream-50 hover:no-underline">
-                        Ajukan pemesanan instansi<x-tamu.ikon nama="kanan" ukuran="16" />
-                    </a>
+        @php
+            // Semua angka dari pengaturan lewat helper (PencarianKamar::ketentuan): jam, uang muka, batas bayar, batas batal
+            $k = $ketentuan;
+            $batalGratis = $k['persenKembali'] >= 100;
+            $poinKetentuan = [
+                ['jam', 'Jam menginap', "Check-in {$k['checkIn']} · Check-out {$k['checkOut']}", "Early check-in mulai {$k['early']} bila kamar siap."],
+                // ReservasiService::batasBayarUangMuka: yang lebih awal antara dpJam jam setelah memesan dan jam check-in
+                ['kartu', 'Pembayaran', "Uang muka {$k['dpPersen']}% secara online", "Bayar dalam {$k['dpJam']} jam setelah memesan, atau sebelum jam check-in bila lebih dulu. Sisanya saat check-out."],
+                ['kalender', 'Pembatalan', ($batalGratis ? 'Batal gratis' : 'Batal').' sampai H-'.$k['batalHari'].' pukul '.$k['checkIn'], "Uang muka dikembalikan {$k['persenKembali']}% sebelum batas."],
+                ['kasur', 'Kamar', 'Jenis kasur dijamin', 'Sesuai pilihan Anda saat memesan.'],
+            ];
+        @endphp
+        {{-- Dua kartu sama tinggi (stretch) mulai 1024px; lebih sempit dari itu kartu instansi turun ke bawah (di 768px dua kartu
+             berdampingan terlalu sempit untuk petak 2 × 2 dan tombol instansi). Petak tetap 2 × 2 mulai 768px. --}}
+        <div class="mt-10 grid items-stretch gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+            <section class="flex min-w-0 flex-col overflow-hidden rounded-xl border border-cream-300 bg-cream-50" aria-labelledby="judul-sebelum-memesan" data-sebelum-memesan>
+                <div class="flex items-start justify-between gap-3 px-5 pb-4 pt-5 sm:px-6 sm:pt-6">
+                    <div class="min-w-0">
+                        <h2 id="judul-sebelum-memesan" class="m-0 font-display text-[13px] font-bold uppercase tracking-[.1em] text-ink-900">Sebelum memesan</h2>
+                        <p class="mb-0 mt-1 text-[13px] text-ink-500">Ketentuan singkat menginap di Wisma Trans</p>
+                    </div>
                 </div>
-            </div>
+                {{-- Petak 2 × 2 mengisi sisa tinggi kartu, dipisah garis tipis tanpa bingkai luar; HP: satu kolom, garis mendatar saja --}}
+                <ul class="m-0 grid flex-1 list-none grid-cols-1 border-t border-cream-300 p-0 md:grid-cols-2 md:grid-rows-2" role="list">
+                    @foreach ($poinKetentuan as $i => [$ikon, $label, $judul, $keterangan])
+                        <li @class(['flex gap-3.5 border-cream-300 px-5 py-4 sm:px-6', 'border-t' => $i > 0, 'md:border-t-0' => $i === 1, 'md:border-r' => $i % 2 === 0]) data-ketentuan>
+                            <span class="flex h-[42px] w-[42px] flex-none items-center justify-center rounded-[10px] bg-cream-200 text-clay-600" aria-hidden="true"><x-tamu.ikon :nama="$ikon" ukuran="20" /></span>
+                            <span class="min-w-0">
+                                <span class="block font-display text-[10px] font-bold uppercase tracking-[.14em] text-clay-600">{{ $label }}</span>
+                                <span class="mt-1 block text-sm font-bold leading-snug text-ink-900">{{ $judul }}</span>
+                                <span class="mt-0.5 block text-[13px] leading-snug text-ink-500">{{ $keterangan }}</span>
+                            </span>
+                        </li>
+                    @endforeach
+                </ul>
+                <div class="flex flex-col gap-3 border-t border-cream-300 bg-cream-100 px-5 py-4 sm:px-6 md:flex-row md:items-center md:justify-between" data-baris-bawah-ketentuan>
+                    <p class="m-0 text-[13px] text-ink-900">Ada pertanyaan sebelum memesan?</p>
+                    <div class="flex flex-col items-stretch gap-2 md:flex-row md:items-center md:gap-4">
+                        <a href="{{ route('kontak') }}" class="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded border border-cream-300 bg-white px-4 text-[13px] font-semibold text-brown-800 hover:bg-cream-50 hover:text-brown-800 hover:no-underline" data-hubungi-resepsionis>Hubungi resepsionis</a>
+                        <button type="button" @click="$dispatch('buka-kebijakan', { id: 'daftar-kebijakan', asal: $el })" aria-haspopup="dialog"
+                                class="inline-flex min-h-11 items-center justify-center gap-1 whitespace-nowrap border-0 bg-transparent px-1 text-[13px] font-semibold text-clay-600 hover:underline" data-buka-kebijakan>
+                            Lihat ketentuan lengkap<x-tamu.ikon nama="kanan" ukuran="14" />
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <section class="relative overflow-hidden rounded-xl bg-brown-900 p-6 text-cream-50 sm:p-7" aria-labelledby="judul-instansi-rombongan" data-ajakan-instansi>
+                {{-- Hiasan: cahaya sand di pojok kanan atas dan bingkai garis tipis bagian dalam --}}
+                <div class="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-[radial-gradient(circle,rgba(228,185,143,.22)_0%,rgba(228,185,143,0)_70%)]" aria-hidden="true"></div>
+                <div class="pointer-events-none absolute inset-2.5 rounded-lg border border-[rgba(255,253,246,.16)]" aria-hidden="true"></div>
+                <div class="relative flex h-full flex-col items-start">
+                    <span class="flex h-11 w-11 items-center justify-center rounded-full border border-sand-300/70 text-sand-300" aria-hidden="true"><x-tamu.ikon nama="gedung" ukuran="20" /></span>
+                    <p class="mb-0 mt-4 font-display text-[11px] font-bold uppercase tracking-[.14em] text-sand-300">Instansi &amp; rombongan</p>
+                    <h2 id="judul-instansi-rombongan" class="mb-0 mt-1.5 font-display text-xl font-bold leading-snug text-cream-50">Menginap bersama tim atau rombongan?</h2>
+                    {{-- Sesuai alur pengajuan instansi: tanpa uang muka online, kamar dan harga ditetapkan Manager, bukti pemesanan PDF setelah disetujui --}}
+                    <ul class="m-0 mt-4 flex list-none flex-col gap-2.5 p-0 text-sm leading-snug text-cream-50" role="list">
+                        @foreach (['Tanpa uang muka online, tagihan mengikuti skema penagihan instansi', 'Ketersediaan kamar dan harga dikonfirmasi oleh Manager', 'Bukti pemesanan resmi untuk instansi setelah disetujui'] as $poin)
+                            <li class="flex gap-2.5" data-poin-instansi><x-tamu.ikon nama="centang" ukuran="18" class="mt-px text-sand-300" />{{ $poin }}</li>
+                        @endforeach
+                    </ul>
+                    <div class="mt-6 flex w-full flex-col items-stretch gap-3 sm:items-start lg:mt-auto lg:pt-6">
+                        <a href="{{ route('instansi') }}" class="inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-clay-500 px-4 font-display text-xs font-semibold uppercase tracking-[.05em] text-cream-50 sm:gap-2 sm:px-5 sm:tracking-[.1em] hover:bg-clay-600 hover:text-cream-50 hover:no-underline" data-ajukan-instansi>
+                            Ajukan pemesanan instansi<x-tamu.ikon nama="kanan" ukuran="16" />
+                        </a>
+                        <a href="{{ route('cek') }}" class="text-center text-[13px] text-sand-300 underline underline-offset-2 hover:text-cream-50 sm:text-left">Sudah mengajukan? Cek status pengajuan</a>
+                    </div>
+                </div>
+            </section>
         </div>
+        <x-modal-kebijakan :kebijakan="$kebijakan" id="daftar-kebijakan" />
     </div>
 
     @include('livewire.tamu.partials.bar-pilihan', ['r' => $ringkasan, 'urlKamar' => null])

@@ -9,10 +9,13 @@
     $namaHalaman = $paginator->getPageName();
 @endphp
 @if ($paginator->hasPages())
-    <nav class="mt-4 flex flex-wrap items-center justify-between gap-3" aria-label="Halaman">
-        <span class="text-[13px] text-ink-500">
-            Menampilkan {{ $paginator->firstItem() }}–{{ $paginator->lastItem() }} dari {{ $paginator->total() }}
-        </span>
+    {{-- $tanpaRingkas: halaman yang menulis "Menampilkan ..." sendiri (misalnya Nota, bersama pilihan jumlah per halaman) --}}
+    <nav @class(['flex flex-wrap items-center justify-between gap-3', 'mt-4' => empty($tanpaRingkas)]) aria-label="Halaman">
+        @if (empty($tanpaRingkas))
+            <span class="text-[13px] text-ink-500">
+                Menampilkan {{ $paginator->firstItem() }}–{{ $paginator->lastItem() }} dari {{ $paginator->total() }}{{ isset($satuan) ? ' '.$satuan : '' }}
+            </span>
+        @endif
         {{-- HP: hanya halaman sekarang beserta tombol sebelumnya/berikutnya --}}
         <div class="flex flex-wrap items-center gap-1">
             @if ($paginator->onFirstPage())

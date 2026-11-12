@@ -10,10 +10,10 @@ use Illuminate\Support\Collection;
 use RuntimeException;
 
 /**
- * Batas beban efektif staf Housekeeping pada satu tanggal; satu-satunya tempat aturan ini. Dicek berurutan:
- *   1. diisi manager di Ketersediaan Staf (staff_availabilities.max_workload),
- *   2. multi-role (HK + F&B dan/atau Front Office) → settings hk_max_workload_multirole,
- *   3. HK murni                                    → settings hk_max_workload.
+ * Batas beban staf Housekeeping; satu-satunya tempat aturan ini. Selalu dihitung otomatis dari peran:
+ *   - multi-role (HK + F&B dan/atau Front Office) → settings hk_max_workload_multirole,
+ *   - HK murni                                    → settings hk_max_workload.
+ * Batas manual (staff_availabilities.max_workload) tidak dipakai lagi; nilai lama di kolom itu diabaikan.
  * Peran dibaca dari user_roles; Admin, Manager, dan Customer tidak dihitung sebagai peran operasional. Angka batas
  * otomatis hanya ada di settings (diubah lewat halaman Pengaturan), tidak di kode.
  */
@@ -49,7 +49,7 @@ class BatasBebanStaf
     }
 
     /**
-     * Batas otomatis staf (dipakai bila manager tidak mengisi angka), menurut perannya.
+     * Batas otomatis staf menurut perannya.
      *
      * @return array{batas: float, jenis: string, sumber: string, singkat: string}
      */
@@ -63,23 +63,13 @@ class BatasBebanStaf
     }
 
     /**
-     * Batas efektif satu staf dari baris ketersediaannya (boleh null = tidak ada baris).
+     * Batas efektif satu staf. Baris ketersediaannya ($k) tidak mengubah batas: max_workload lama diabaikan.
      *
      * @return array{batas: float, jenis: string, sumber: string, singkat: string}
      */
-    public static function dari(User $staf, ?StaffAvailability $k): array
+    public static function dari(User $staf, ?StaffAvailability $k = null): array
     {
-        if ($k && $k->max_workload !== null) {
-            return ['batas' => (float) $k->max_workload, 'jenis' => 'manual', 'sumber' => 'Manual', 'singkat' => 'manual'];
-        }
-
         return self::otomatisUntuk($staf);
-    }
-
-    /** Nilai max_workload yang disimpan: angka yang sama dengan batas otomatis staf itu disimpan NULL (bukan manual). */
-    public static function untukDisimpan(User $staf, ?float $isian): ?float
-    {
-        return $isian === null || abs($isian - self::otomatisUntuk($staf)['batas']) < 1e-9 ? null : $isian;
     }
 
     /**
@@ -89,8 +79,7 @@ class BatasBebanStaf
      */
     public static function untuk(User $staf, Carbon $tanggal): array
     {
-        $k = StaffAvailability::where('user_id', $staf->id)->whereDate('work_date', $tanggal->toDateString())->first();
-        $b = self::dari($staf, $k);
+        $b = self::dari($staf);
 
         return [$b['batas'], $b['sumber']];
     }

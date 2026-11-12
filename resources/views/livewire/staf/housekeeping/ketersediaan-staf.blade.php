@@ -20,12 +20,6 @@
             Tugas tanggal ini sudah dibagi. Perubahan baru berlaku bila pembagian tugas diulang.
         </div>
     @endif
-    {{-- Angka batas dari settings (halaman Pengaturan) dan poin dari config/housekeeping.php, tidak ditulis di sini --}}
-    <div class="mb-4 rounded-md border border-cream-300 bg-cream-100 px-4 py-3 text-[13px] leading-relaxed text-ink-900" data-bantuan>
-        Kosongkan bila tidak ada perubahan. Batas otomatis: HK murni {{ $otomatis['murni'] }} poin, multi-role {{ $otomatis['multirole'] }} poin.
-        <span class="mt-1 block text-[12px] text-ink-500">Poin per kamar: kosong kotor {{ $poin['vacant_dirty'] ?? '' }} poin, terisi kotor {{ $poin['occupied_dirty'] ?? '' }} poin.</span>
-    </div>
-
     @foreach ($peringatan as $p)
         <div wire:key="peringatan-{{ $loop->index }}" class="mb-3 flex flex-wrap items-center gap-3 rounded-md border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-4 py-3 text-[13px] text-[#7A520C]" role="status">
             <span class="flex-1">{{ $p }}</span>
@@ -43,7 +37,18 @@
                         <th class="wt-th">Staf</th>
                         <th class="wt-th">Hadir</th>
                         <th class="wt-th">Tugas rangkap</th>
-                        <th class="wt-th">Batas beban <span class="font-normal normal-case tracking-normal">(opsional)</span></th>
+                        {{-- Angka batas dari settings (halaman Pengaturan) dan poin dari config/housekeeping.php, tidak ditulis di sini --}}
+                        @php $infoBatas = 'Dihitung otomatis: HK murni '.$otomatis['murni'].' poin, multi-role '.$otomatis['multirole'].' poin. Kamar kosong kotor '.($poin['vacant_dirty'] ?? '').' poin, kamar terisi kotor '.($poin['occupied_dirty'] ?? '').' poin.'; @endphp
+                        <th class="wt-th">
+                            <span class="inline-flex items-center gap-1">Batas beban
+                                <span class="group relative inline-flex normal-case tracking-normal" data-info-batas>
+                                    <button type="button" class="inline-flex h-4 w-4 items-center justify-center rounded-full border-0 bg-transparent p-0 text-ink-500 hover:text-ink-900 pointer-coarse:h-6 pointer-coarse:w-6" aria-label="{{ $infoBatas }}">
+                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+                                    </button>
+                                    <span role="tooltip" class="pointer-events-none absolute left-1/2 top-full z-20 mt-1 hidden w-64 -translate-x-1/2 rounded-md bg-ink-900 px-3 py-2 text-left text-[12px] font-normal leading-snug text-cream-50 shadow-wt-md group-focus-within:block group-hover:block">{{ $infoBatas }}</span>
+                                </span>
+                            </span>
+                        </th>
                         <th class="wt-th">Catatan</th>
                     </tr>
                 </thead>
@@ -53,20 +58,10 @@
                             $otomatisStaf = $batasStaf[$s->id];
                             $angkaOtomatis = \App\Services\SmartCleaning\PembagianTugasService::angka($otomatisStaf['batas']);
                             $hadirKini = (bool) ($baris[$s->id]['hadir'] ?? true);
-                            $isianKini = trim((string) ($baris[$s->id]['batas'] ?? ''));
-                            $manualKini = $isianKini !== '' && abs((float) str_replace(',', '.', $isianKini) - $otomatisStaf['batas']) > 1e-9;
                         @endphp
                         {{-- Semua sel rata atas dengan padding sama; isi tiap sel setinggi isian (h-10) supaya sejajar --}}
                         <tr wire:key="staf-{{ $s->id }}-{{ $tanggal }}" data-baris-staf="{{ $s->id }}"
-                            x-data="{
-                                otomatis: {{ $otomatisStaf['batas'] }},
-                                get b() { return this.$wire.baris[{{ $s->id }}] },
-                                get hadir() { return !! this.b.hadir },
-                                get manual() {
-                                    const v = String(this.b.batas ?? '').trim().replace(',', '.');
-                                    return v !== '' && Number(v) !== this.otomatis;
-                                },
-                            }"
+                            x-data="{ get hadir() { return !! this.$wire.baris[{{ $s->id }}].hadir } }"
                             @class(['align-top', 'bg-[rgba(155,139,120,.10)]' => ! $hadirKini]) :class="! hadir && 'bg-[rgba(155,139,120,.10)]'">
                             <td class="wt-td align-top">
                                 <span @class(['flex h-10 items-center font-semibold', 'text-ink-500' => ! $hadirKini]) :class="! hadir && 'text-ink-500'">{{ $s->name }}</span>
@@ -82,36 +77,21 @@
                                 <span class="flex h-10 items-center text-ink-900" data-rangkap="{{ $s->id }}">{{ $rangkap[$s->id] }}</span>
                             </td>
                             <td class="wt-td align-top">
-                                <div class="flex h-10 items-center gap-2">
-                                    <input type="text" wire:model="baris.{{ $s->id }}.batas" inputmode="decimal" placeholder="{{ $angkaOtomatis }} (otomatis)" aria-label="Batas beban {{ $s->name }}"
-                                           x-show="hadir" @style(['display: none' => ! $hadirKini]) @disabled($lewat)
-                                           @class(['wt-input w-[112px] tabular-nums', 'is-invalid' => $errors->has('baris.'.$s->id.'.batas')])>
-                                    {{-- Tidak hadir: batas beban tidak berlaku --}}
-                                    <input type="text" value="—" disabled aria-label="Batas beban {{ $s->name }} (tidak hadir)"
-                                           x-show="! hadir" @style(['display: none' => $hadirKini])
-                                           class="wt-input w-[112px] cursor-not-allowed text-center">
-                                    <span class="text-[13px] text-ink-500">poin</span>
-                                    {{-- Badge sumber batas; Alpine menggantinya saat isian berubah sebelum disimpan --}}
-                                    @php $awal = ! $hadirKini ? 'tidak-hadir' : ($manualKini ? 'manual' : 'otomatis'); @endphp
-                                    <span class="flex items-center gap-2 whitespace-nowrap" data-sumber-batas="{{ $s->id }}" data-awal="{{ $awal }}">
-                                        <span class="wt-lencana wt-lencana-nonaktif" x-show="! hadir" @style(['display: none' => $awal !== 'tidak-hadir'])>Tidak hadir</span>
-                                        <span class="wt-lencana bg-[rgba(181,113,74,.16)] text-clay-600" x-show="hadir && manual" @style(['display: none' => $awal !== 'manual'])>Manual</span>
-                                        <span class="wt-lencana wt-lencana-netral" x-show="hadir && ! manual" @style(['display: none' => $awal !== 'otomatis'])>Otomatis · {{ $otomatisStaf['singkat'] }}</span>
-                                        @if (! $lewat)
-                                        <button type="button" x-show="hadir && manual" @style(['display: none' => $awal !== 'manual'])
-                                                x-on:click="$wire.$set('baris.{{ $s->id }}.batas', '', false)" class="cursor-pointer border-0 bg-transparent p-0 text-[12px] text-clay-600 underline hover:text-clay-500">kembalikan ke otomatis</button>
-                                        @endif
+                                {{-- Baca saja: batas otomatis BatasBebanStaf; "—" bila tidak hadir (ikut kotak Hadir sebelum disimpan) --}}
+                                <div class="flex h-10 items-center gap-2 whitespace-nowrap" data-batas-staf="{{ $s->id }}">
+                                    <span x-show="hadir" @style(['display: none' => ! $hadirKini]) class="flex items-center gap-2">
+                                        <span class="text-[13px] font-semibold tabular-nums text-ink-900">{{ $angkaOtomatis }} poin</span>
+                                        <span @class(['wt-lencana', 'wt-lencana-netral' => $otomatisStaf['jenis'] === 'murni', 'bg-[rgba(181,113,74,.16)] text-clay-600' => $otomatisStaf['jenis'] !== 'murni'])
+                                              data-jenis-batas="{{ $otomatisStaf['jenis'] }}">{{ $otomatisStaf['jenis'] === 'murni' ? 'HK murni' : 'Multi-role' }}</span>
                                     </span>
+                                    <span x-show="! hadir" @style(['display: none' => $hadirKini]) class="text-[13px] text-ink-500" aria-label="Batas beban {{ $s->name }}: tidak hadir">—</span>
                                 </div>
-                                @error('baris.'.$s->id.'.batas')
-                                    <p class="m-0 mt-1.5 text-[11px] font-medium leading-snug text-status-dirty" data-galat>{{ $message }}</p>
-                                @enderror
                             </td>
                             <td class="wt-td align-top">
                                 <input type="text" wire:model="baris.{{ $s->id }}.catatan" maxlength="255" placeholder="Contoh: izin sakit" aria-label="Catatan {{ $s->name }}" @disabled($lewat)
                                        @class(['wt-input min-w-[200px]', 'is-invalid' => $errors->has('baris.'.$s->id.'.catatan')])>
                                 @error('baris.'.$s->id.'.catatan')
-                                    <p class="m-0 mt-1.5 text-[11px] font-medium leading-snug text-status-dirty" data-galat>{{ $message }}</p>
+                                    <p class="m-0 mt-1.5 text-[11px] font-medium leading-snug text-status-dirty" data-galat data-error>{{ $message }}</p>
                                 @enderror
                             </td>
                         </tr>

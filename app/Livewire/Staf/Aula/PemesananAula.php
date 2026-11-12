@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Staf\Aula;
 
+use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Models\Hall;
 use App\Models\HallBooking;
 use App\Models\Institution;
@@ -9,6 +10,7 @@ use App\Rules\NomorHp;
 use App\Services\Keuangan\NotaPdf;
 use App\Services\Layanan\AulaService;
 use App\Services\Notifikasi\NotifikasiLayanan;
+use App\Services\Notifikasi\NotifikasiManager;
 use App\Services\Notifikasi\WhatsAppService;
 use App\Support\Pelanggan;
 use App\Support\PersonName;
@@ -32,6 +34,8 @@ use Throwable;
  */
 class PemesananAula extends Component
 {
+    use DengarDenyut;
+
     /** Status yang boleh dilihat pengguna lihat saja. */
     public const STATUS_LIHAT_SAJA = ['confirmed', 'completed'];
 
@@ -56,7 +60,8 @@ class PemesananAula extends Component
 
     public string $alasan = '';
 
-    /* Formulir pemesanan baru */
+    /* Formulir pemesanan baru, tampil sebagai halaman di tempat daftar (?catat=1 bisa dimuat ulang) */
+    #[Url(as: 'catat', except: false)]
     public bool $formBaru = false;
 
     public array $baru = [];
@@ -69,6 +74,12 @@ class PemesananAula extends Component
         }
         if (self::lihatSaja() && $this->tab === 'menunggu') {
             $this->tab = 'terkonfirmasi';
+        }
+        if ($this->formBaru) {
+            $this->formBaru = false;
+            if (Gate::allows('manage-halls')) {
+                $this->bukaBaru();
+            }
         }
     }
 
@@ -93,6 +104,7 @@ class PemesananAula extends Component
 
     public function open(int $id): void
     {
+        $this->formBaru = false;
         $this->selectedId = $this->terlihat()->findOrFail($id)->id;
         $this->tutupAksi();
     }
@@ -176,7 +188,16 @@ class PemesananAula extends Component
         $this->baru = ['aula' => (string) Hall::where('is_active', true)->orderBy('id')->value('id'), 'nama' => '', 'hp' => '', 'instansi' => '',
             'tanggal' => '', 'mulai' => '08:00', 'tanggal_selesai' => '', 'selesai' => '12:00', 'peserta' => '', 'keperluan' => '', 'harga' => '', 'catatan' => ''];
         $this->resetValidation();
+        $this->selectedId = null;
+        $this->tutupAksi();
         $this->formBaru = true;
+    }
+
+    public function tutupBaru(): void
+    {
+        $this->formBaru = false;
+        $this->baru = [];
+        $this->resetValidation();
     }
 
     public function simpanBaru(AulaService $layanan, NotifikasiLayanan $notifikasi): void
@@ -227,7 +248,10 @@ class PemesananAula extends Component
             return;
         }
         $notifikasi->aula($b);
-        $this->formBaru = false;
+        app(NotifikasiManager::class)->pengajuanAula($b, Auth::user());
+        $this->tutupBaru();
+        // Pemesanan baru menunggu persetujuan: tampilkan di tab Menunggu
+        $this->tab = 'menunggu';
         $this->dispatch('toast', teks: "Pemesanan {$b->booking_code} dicatat.");
     }
 
@@ -242,6 +266,16 @@ class PemesananAula extends Component
         abort_if($this->selectedId === null, 404);
 
         return $this->terlihat()->with(['hall', 'customer.institution', 'invoice', 'createdBy'])->findOrFail($this->selectedId);
+    }
+
+    protected function areaDenyut(): array
+    {
+        return ['aula'];
+    }
+
+    protected function sedangSibuk(): bool
+    {
+        return $this->selectedId !== null || $this->formBaru;
     }
 
     public function render(): View

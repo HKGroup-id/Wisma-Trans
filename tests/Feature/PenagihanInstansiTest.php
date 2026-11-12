@@ -92,7 +92,7 @@ class PenagihanInstansiTest extends TestCase
         $layanan = app(ReservasiService::class);
         $r = $layanan->ajukanInstansi($i->primaryContact, $i, CarbonImmutable::parse($masuk), CarbonImmutable::parse($keluar), 1, 'Proyek jaringan', null);
         $layanan->setujui($r, $i, [['room_id' => $this->kamar($kamar)->id, 'price' => 300000]], null, 'satu_nota', null, $this->akun('manager'));
-        $layanan->checkIn($r->fresh(), [], false, null, $this->akun('fo'), $r->fresh()->access_token);
+        $layanan->checkIn($r->fresh(), [], false, null, $this->akun('fo'), $r->fresh()->kodeBuktiMentah());
 
         return $r->fresh();
     }
@@ -134,7 +134,7 @@ class PenagihanInstansiTest extends TestCase
         // Dibayar sebagian tetap overdue (penyaring Nota dan kartu Dashboard)
         app(PembayaranService::class)->catatManual($lima->fresh(), 100000, 'bank_transfer', 'service', $this->akun('manager'));
         $this->assertSame(['overdue', 100000.0], [$lima->fresh()->status, (float) $lima->fresh()->paid_amount]);
-        $this->actingAs($this->akun('manager'))->get(route('staf.dashboard'))->assertSee('Total piutang instansi')->assertSee('Rp1.450.000');
+        $this->actingAs($this->akun('manager'))->get(route('staf.dashboard'))->assertSeeInOrder(['Piutang instansi', 'Total piutang', 'Rp1.450.000']);
     }
 
     /* ---------------- 2. Penyusunan tagihan bulanan ---------------- */
@@ -231,7 +231,7 @@ class PenagihanInstansiTest extends TestCase
             ->assertSee('BS/2026/10/0001')->assertSee('Rp150.000')->assertDontSee($lama->invoice_number)->assertSee('Ref: TRF 0912');
 
         Livewire::actingAs($this->akun('manager'))->test(PiutangInstansi::class)->call('open', $a->id)
-            ->call('mulaiBayar', 'bulanan', $s->id)->assertSet('jumlah', '150000')->set('metode', 'cash')->call('bayar')->assertHasNoErrors();
+            ->call('mulaiBayar', 'bulanan', $s->id)->assertSet('jumlah', '150.000')->set('metode', 'cash')->set('diterima', '150000')->call('bayar')->assertHasNoErrors();
         $this->assertSame('paid', $s->fresh()->status);
         $this->assertSame(['paid', 'paid'], [$lama->fresh()->status, $baru->fresh()->status]);
     }
@@ -327,8 +327,10 @@ class PenagihanInstansiTest extends TestCase
         $internal = BillingReminder::where('reminder_stage', 'internal')->get();
         $this->assertEqualsCanonicalizing(['email', 'whatsapp'], $internal->pluck('channel')->all());
         $this->assertSame(['sent', 'sent'], $internal->pluck('status')->all());
-        Http::assertSent(fn (Request $q) => str_contains((string) $q['target'], '81100000002') && str_contains($q['message'], '1 tagihan instansi menjelang jatuh tempo')
-            && str_contains($q['message'], $n->invoice_number.' Dinas PU Luwu Timur Rp12.400.000, jatuh tempo 9 Okt'));
+        Http::assertSent(fn (Request $q) => str_contains((string) $q['target'], '81100000002') && str_contains($q['message'], "\n1 tagihan instansi menjelang atau sudah lewat jatuh tempo.\n")
+            && str_starts_with($q['message'], '*PENGINGAT PENAGIHAN · Sel, 6 Okt 2026*')
+            && str_contains($q['message'], "*DAFTAR TAGIHAN*\n- ".$n->invoice_number.' Dinas PU Luwu Timur: Rp12.400.000, jatuh tempo Jum, 9 Okt 2026')
+            && str_contains($q['message'], "Periksa:\n".route('staf.keuangan.pengingat')));
         Notification::assertSentTo($this->akun('manager'), PesanReservasi::class);
         $pending = BillingReminder::where('reminder_stage', 'to_institution')->sole();
         $this->assertSame(['pending', $n->id, 'whatsapp'], [$pending->status, $pending->invoice_id, $pending->channel]);
@@ -341,7 +343,9 @@ class PenagihanInstansiTest extends TestCase
         $kirim = BillingReminder::where('reminder_stage', 'to_institution')->orderBy('id')->get();
         $this->assertSame([['whatsapp', 'sent'], ['email', 'sent']], $kirim->map(fn ($b) => [$b->channel, $b->status])->all());
         $this->assertSame([2, 2], $kirim->pluck('verified_by')->all());
-        Http::assertSent(fn (Request $q) => str_contains((string) $q['target'], substr($i->primaryContact->phone, 1)) && str_contains($q['message'], $n->invoice_number));
+        Http::assertSent(fn (Request $q) => str_contains((string) $q['target'], substr($i->primaryContact->phone, 1))
+            && str_starts_with($q['message'], "*PENGINGAT TAGIHAN · {$n->invoice_number}*\nHalo Andi, kami mengingatkan tagihan Wisma Trans atas nama Dinas PU Luwu Timur")
+            && str_contains($q['message'], "*PEMBAYARAN*\nTransfer ke: Bank BRI 0123-01-000456-30-1 a.n. Wisma Trans Malili\nBerita transfer: {$n->invoice_number}"));
         Notification::assertSentOnDemand(PesanReservasi::class, fn ($x, $k, $tujuan) => $tujuan->routes['mail'] === $i->email && $x->cc === [$i->primaryContact->email]);
 
         // Surat untuk tagihan di atas ambang

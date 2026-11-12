@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Staf\Housekeeping;
 
+use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Models\HousekeepingTask;
 use App\Services\SmartCleaning\BatasBebanStaf;
 use App\Services\SmartCleaning\NilaiKriteria;
@@ -16,6 +17,8 @@ use Livewire\Component;
 /** Tugas Saya (Housekeeping): daftar kamar hari ini urut prioritas, tombol Mulai dan Selesai. */
 class TugasSaya extends Component
 {
+    use DengarDenyut;
+
     /** Tugas yang sedang diisi catatan selesainya. */
     #[Locked]
     public ?int $selesaiId = null;
@@ -65,6 +68,16 @@ class TugasSaya extends Component
         $peringatan
             ? $this->dispatch('toast', teks: $peringatan, peringatan: true)
             : $this->dispatch('toast', teks: "Kamar {$t->room->fresh()->room_number} selesai dibersihkan ({$t->room->fresh()->status->label()}).");
+    }
+
+    protected function areaDenyut(): array
+    {
+        return ['housekeeping', 'kamar'];
+    }
+
+    protected function sedangSibuk(): bool
+    {
+        return $this->selesaiId !== null;
     }
 
     public function render(NilaiKriteria $nilai, PembagianTugasService $pembagian): View

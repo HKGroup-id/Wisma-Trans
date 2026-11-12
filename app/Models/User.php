@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Notifications\AturUlangKataSandi;
+use App\Support\FotoProfil;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -14,7 +15,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'password', 'phone', 'is_active'])]
+#[Fillable(['name', 'email', 'photo', 'password', 'phone', 'is_active'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -55,6 +56,19 @@ class User extends Authenticatable
     public function sendPasswordResetNotification($token): void
     {
         $this->notify(new AturUlangKataSandi($token));
+    }
+
+    /** URL publik foto profil (kolom photo berisi nama berkas di storage/app/public/avatars), null bila tidak ada. */
+    public function urlFoto(): ?string
+    {
+        return FotoProfil::url($this->photo);
+    }
+
+    /** Inisial dua kata pertama nama, untuk avatar tanpa foto. */
+    public function inisial(): string
+    {
+        return collect(preg_split('/\s+/', trim((string) $this->name)))->filter()->take(2)
+            ->map(fn ($k) => mb_strtoupper(mb_substr($k, 0, 1)))->implode('');
     }
 
     /** Staf = punya peran apa pun selain customer. */

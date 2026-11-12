@@ -1,4 +1,5 @@
 @php
+    use App\Services\Layanan\JadwalResto;
     use App\Services\Layanan\PesananMakananService as PM;
     use App\Support\GayaPesanan;
 
@@ -41,6 +42,52 @@
         @endunless
     </div>
 
+    {{-- Menunggu pembayaran: pesanan bayar sekarang yang belum lunas. Bukan antrean dapur (tanpa tombol proses); setelah
+         lunas (webhook Midtrans atau kasir) pindah ke kolom Antre dan memicu suara pesanan baru lewat denyut. Kosong: tidak tampil. --}}
+    @if ($menungguBayar->isNotEmpty())
+        <details class="wt-card group mb-4 p-4" open data-menunggu-bayar-papan>
+            <summary class="flex cursor-pointer list-none items-center gap-2">
+                <h2 class="m-0 flex-1 font-display text-[13px] font-bold uppercase tracking-[.06em]">Menunggu pembayaran ({{ $menungguBayar->count() }})</h2>
+                <span class="text-ink-500 transition group-open:rotate-180" aria-hidden="true">▾</span>
+            </summary>
+            <p class="mb-0 mt-1 text-xs text-ink-500">Belum boleh diproses. Masuk kolom Antre otomatis setelah dibayar.</p>
+            <ul class="m-0 mt-3 flex list-none flex-col p-0 text-[13px]">
+                @foreach ($menungguBayar as $x)
+                    @php $sisaMenit = max(0, (int) now()->diffInMinutes($x->batasBayar(), false)); @endphp
+                    <li wire:key="bayar-{{ $x->id }}" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-cream-300 py-2 first:border-t-0" data-pesanan-belum-bayar="{{ $x->order_code }}">
+                        <button type="button" wire:click="open({{ $x->id }})" class="border-0 bg-transparent p-0 font-semibold tabular-nums text-brown-800 hover:underline">{{ $x->order_code }}</button>
+                        <span class="wt-lencana bg-cream-200 text-ink-500">Belum dibayar · jangan diproses</span>
+                        <span class="min-w-0 text-ink-500">{{ $x->reservationRoom?->room ? 'Kamar '.$x->reservationRoom->room->room_number : $x->customer?->full_name }} · {{ PM::ringkasMenu($x) }}</span>
+                        <span class="ml-auto tabular-nums">{{ $rp(PM::total($x)) }}</span>
+                        <span class="text-[11px] tabular-nums text-ink-500">sisa {{ $sisaMenit >= 60 ? intdiv($sisaMenit, 60).' jam '.($sisaMenit % 60).' menit' : $sisaMenit.' menit' }} · batas {{ $x->batasBayar()->format('H.i') }}</span>
+                    </li>
+                @endforeach
+            </ul>
+        </details>
+    @endif
+
+    {{-- Terjadwal: pesan nanti dan pra-pesan yang belum waktunya; masuk kolom Antre 30 menit sebelum waktunya --}}
+    @if ($terjadwal->isNotEmpty())
+        <section class="wt-card mb-4 p-4" aria-labelledby="judul-terjadwal" data-kolom-terjadwal>
+            <div class="flex items-center gap-2">
+                <h2 id="judul-terjadwal" class="m-0 flex-1 font-display text-[13px] font-bold uppercase tracking-[.06em]">Terjadwal ({{ $terjadwal->count() }})</h2>
+                <span class="text-[12px] text-ink-500">Masuk kolom Antre {{ JadwalResto::MENIT_SIAPKAN }} menit sebelum waktunya</span>
+            </div>
+            <ul class="m-0 mt-2 flex list-none flex-col p-0 text-[13px]">
+                @foreach ($terjadwal as $x)
+                    @php $praPesan = $x->reservationRoom?->reservation && $x->reservationRoom->reservation->status !== 'checked_in'; @endphp
+                    <li wire:key="jadwal-{{ $x->id }}" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-cream-300 py-2 first:border-t-0">
+                        <span class="w-[118px] flex-none font-display font-extrabold tabular-nums text-brown-800">{{ JadwalResto::label($x->order_date) }}</span>
+                        <button type="button" wire:click="open({{ $x->id }})" class="border-0 bg-transparent p-0 font-semibold tabular-nums text-brown-800 hover:underline">{{ $x->order_code }}</button>
+                        <span class="min-w-0 text-ink-500">{{ PM::jenis($x) }} · {{ PM::ringkasMenu($x) }}</span>
+                        @if ($praPesan)<span class="wt-lencana bg-[rgba(232,172,69,.2)] text-[#8A5E10]">Pra-pesan · belum check-in</span>@endif
+                        <span class="ml-auto tabular-nums">{{ $rp(PM::total($x)) }}</span>
+                    </li>
+                @endforeach
+            </ul>
+        </section>
+    @endif
+
     {{-- Kolom dapur. Di bawah lg kolom berjajar dan digeser horizontal di dalam wadahnya. --}}
     <div class="wt-geser -mx-4 flex gap-4 px-4 pb-2 sm:-mx-6 sm:px-6 lg:mx-0 lg:grid lg:grid-cols-3 lg:overflow-visible lg:px-0 lg:pb-0">
         @foreach ($kolom as $s => $daftar)
@@ -68,8 +115,21 @@
                                         </span>
                                     </span>
                                 </div>
-                                <div class="mt-2 font-display text-[15px] font-extrabold">{{ PM::jenis($x) }}</div>
+                                <div class="mt-2 flex flex-wrap items-center gap-2">
+                                    <span class="font-display text-[15px] font-extrabold">{{ PM::jenis($x) }}</span>
+                                    @if ($meja = $x->nomorMeja())
+                                        {{-- Nomor meja makan di tempat (awal catatan pesanan) --}}
+                                        <span class="rounded-md bg-brown-800 px-2 py-0.5 font-display text-[15px] font-extrabold tabular-nums text-cream-50" data-nomor-meja>Meja {{ $meja }}</span>
+                                    @endif
+                                </div>
                                 <div class="truncate text-[13px] text-ink-500">{{ $x->customer?->full_name }}</div>
+                                @if (JadwalResto::terjadwal($x))
+                                    <span class="mt-1.5 inline-block rounded bg-cream-200 px-2 py-0.5 text-[11px] font-semibold text-brown-800" data-label-terjadwal>Terjadwal {{ JadwalResto::label($x->order_date) }}</span>
+                                @endif
+                                {{-- Antar ke kamar jatuh tempo tetapi tamu belum check-in: tahan pengantaran --}}
+                                @if ($x->serving_type === 'room_service' && $x->reservationRoom?->reservation && $x->reservationRoom->reservation->status !== 'checked_in')
+                                    <span class="mt-1.5 block rounded bg-[rgba(232,172,69,.2)] px-2 py-1 text-[12px] font-semibold text-[#8A5E10]" role="alert" data-belum-checkin>Tamu belum check-in</span>
+                                @endif
 
                                 <ul class="m-0 mt-3 flex list-none flex-col gap-1.5 border-t border-dashed border-cream-300 p-0 pt-3 text-[13px]">
                                     @foreach ($x->items as $i)
@@ -81,8 +141,8 @@
                                         </li>
                                     @endforeach
                                 </ul>
-                                @if ($x->note)
-                                    <p class="m-0 mt-2.5 rounded bg-cream-100 px-2.5 py-1.5 text-[12px] italic text-ink-900">“{{ $x->note }}”</p>
+                                @if ($catatanPesanan = $x->catatanTanpaMeja())
+                                    <p class="m-0 mt-2.5 rounded bg-cream-100 px-2.5 py-1.5 text-[12px] italic text-ink-900">“{{ $catatanPesanan }}”</p>
                                 @endif
                             </button>
                             <div class="flex items-center gap-2 px-4 pb-4">
@@ -102,29 +162,6 @@
     </div>
 
     <div class="mt-4 grid gap-4 lg:grid-cols-2">
-        {{-- Menunggu pembayaran: hanya informasi, belum boleh dimasak --}}
-        <details class="wt-card group p-4" @if ($menungguBayar->isNotEmpty()) open @endif>
-            <summary class="flex cursor-pointer list-none items-center gap-2">
-                <h2 class="m-0 flex-1 font-display text-[13px] font-bold uppercase tracking-[.06em]">Menunggu pembayaran ({{ $menungguBayar->count() }})</h2>
-                <span class="text-ink-500 transition group-open:rotate-180" aria-hidden="true">▾</span>
-            </summary>
-            <p class="mb-0 mt-1 text-xs text-ink-500">Pesanan 24 jam terakhir yang belum lunas. Masuk kolom Antre otomatis setelah dibayar.</p>
-            @if ($menungguBayar->isEmpty())
-                <p class="mb-0 mt-3 text-[13px] text-ink-500">Tidak ada.</p>
-            @else
-                <ul class="m-0 mt-3 flex list-none flex-col p-0 text-[13px]">
-                    @foreach ($menungguBayar as $x)
-                        <li wire:key="bayar-{{ $x->id }}" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-cream-300 py-2 first:border-t-0">
-                            <button type="button" wire:click="open({{ $x->id }})" class="border-0 bg-transparent p-0 font-semibold tabular-nums text-brown-800 hover:underline">{{ $x->order_code }}</button>
-                            <span class="text-ink-500">{{ $x->customer?->full_name }} · {{ PM::ringkasMenu($x) }}</span>
-                            <span class="ml-auto tabular-nums">{{ $rp(PM::total($x)) }}</span>
-                            <span class="text-[11px] text-ink-500">batas {{ $x->batasBayar()->format('H.i') }}</span>
-                        </li>
-                    @endforeach
-                </ul>
-            @endif
-        </details>
-
         {{-- Menu sedang habis, supaya tidak terlupa ditandai tersedia lagi --}}
         <div class="wt-card p-4">
             <div class="flex items-center gap-2">

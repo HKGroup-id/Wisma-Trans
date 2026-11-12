@@ -108,14 +108,16 @@ class KalenderRiwayatStatusTest extends TestCase
     {
         $id = $this->pesan('RSV-T3', 'Hasan Basri', '107', 'STD');
         $this->kalender('hk')->assertDontSee('Hasan Basri')->assertSee('RSV-T3')
-            ->assertDontSeeHtml(e(route('staf.reservasi', ['buka' => $id])))->assertDontSeeHtml('data-sel-kosong');
-        $this->kalender('manager')->assertSee('Hasan Basri')->assertSeeHtml(e(route('staf.reservasi', ['buka' => $id])));
+            ->assertDontSeeHtml(e(route('staf.reservasi.detail', ['kode' => 'RSV-T3'])))->assertDontSeeHtml('data-sel-kosong');
+        $this->kalender('manager')->assertSee('Hasan Basri')->assertSeeHtml(e(route('staf.reservasi.detail', ['kode' => 'RSV-T3'])));
 
-        // ?buka= membuka detail; id yang tidak ada diabaikan; menutup detail menghapus parameternya
+        // Tautan lama ?buka= diteruskan ke halaman detail; id yang tidak ada diabaikan
         Livewire::actingAs($this->akun('manager'))->withQueryParams(['buka' => (string) $id])->test(DaftarReservasi::class)
-            ->assertSet('selectedId', $id)->assertSee('RSV-T3')->call('close')->assertSet('buka', '');
+            ->assertRedirect(route('staf.reservasi.detail', ['kode' => 'RSV-T3']));
         Livewire::actingAs($this->akun('manager'))->withQueryParams(['buka' => '99999'])->test(DaftarReservasi::class)
-            ->assertOk()->assertSet('selectedId', null)->assertSet('buka', '');
+            ->assertOk()->assertNoRedirect()->assertSet('buka', '');
+        Livewire::withQueryParams([]);
+        $this->actingAs($this->akun('manager'))->get(route('staf.reservasi.detail', ['kode' => 'RSV-T3']))->assertOk()->assertSee('Hasan Basri');
         $this->actingAs($this->akun('manager'))->get(route('staf.reservasi', ['buka' => 'abc']))->assertOk();
     }
 
@@ -123,7 +125,8 @@ class KalenderRiwayatStatusTest extends TestCase
 
     public function test_KK05_satu_menu_papan_dan_kalender_judul_sesuai_tampilan(): void
     {
-        $aktif = fn (string $html, string $label) => (bool) preg_match('/aria-current="page"\s*>'.preg_quote($label, '/').'</', $html);
+        // Label submenu dibungkus span (lencana denyut di sebelahnya)
+        $aktif = fn (string $html, string $label) => (bool) preg_match('/aria-current="page"\s*>\s*(<span[^>]*>)?'.preg_quote($label, '/').'</', $html);
         $menu = fn (string $peran) => collect(MenuStaf::untuk($this->akun($peran)));
 
         // Papan dan kalender satu menu di grup Kamar; grup Operasional dan menu Kalender Ketersediaan tidak ada lagi

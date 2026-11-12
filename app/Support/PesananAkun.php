@@ -70,7 +70,8 @@ final class PesananAkun
             ->concat(self::kamar($kamar))
             ->concat(self::layanan($layanan))
             ->concat(self::aula($aula))
-            ->sortByDesc('urut')
+            // Terbaru dibuat di atas (created_at), lalu id terbesar bila waktunya sama; bukan tanggal menginap atau jam siap
+            ->sort(fn ($a, $b) => [$b['urut'], $b['urutId']] <=> [$a['urut'], $a['urutId']])
             // Tanggal dan bulan pemesanan: untuk penyaring periode dan pengelompokan, misalnya "Oktober 2026"
             ->map(function ($p) {
                 $waktu = CarbonImmutable::createFromTimestamp($p['urut'], config('app.timezone'));
@@ -89,12 +90,12 @@ final class PesananAkun
             ->pluck('id');
     }
 
-    /** Reservasi yang akan atau sedang menginap, untuk kartu kode kamar (salin dan bagikan). */
-    public static function kodeKamar(User $user): Collection
+    /** Reservasi yang sedang menginap, untuk kartu Pesan makanan dan Pesan laundry (tautan bertoken reservasi). */
+    public static function sedangMenginap(User $user): Collection
     {
         return Reservation::with(['rooms' => fn ($q) => $q->where('status', '!=', 'moved')->with('room')])
-            ->whereIn('customer_id', self::pelanggan($user))->whereIn('status', ['confirmed', 'checked_in'])
-            ->whereNotNull('access_token')->orderByRaw("FIELD(status, 'checked_in', 'confirmed')")->orderBy('id')->get();
+            ->whereIn('customer_id', self::pelanggan($user))->where('status', 'checked_in')
+            ->whereNotNull('access_token')->orderBy('id')->get();
     }
 
     private static function kamar(Closure $saring): Collection
@@ -164,6 +165,7 @@ final class PesananAkun
                     default => [['Lihat detail', $url, false]],
                 },
                 'urut' => CarbonImmutable::parse($r->created_at ?? $masuk)->getTimestamp(),
+                'urutId' => (int) $r->id,
             ];
         });
     }
@@ -207,7 +209,8 @@ final class PesananAkun
                         default => null,
                     },
                     'aksi' => $aksi,
-                    'urut' => $o->order_date->getTimestamp(),
+                    'urut' => CarbonImmutable::parse($o->created_at ?? $o->order_date)->getTimestamp(),
+                    'urutId' => (int) $o->id,
                 ];
             })
             ->values();
@@ -245,6 +248,7 @@ final class PesananAkun
                     'catatan' => $keadaan === 'diproses' && $b->status === 'pending' ? 'Kami menghubungi Anda setelah jadwal diperiksa' : null,
                     'aksi' => [],
                     'urut' => CarbonImmutable::parse($b->created_at ?? $b->start_at)->getTimestamp(),
+                    'urutId' => (int) $b->id,
                 ];
             });
     }

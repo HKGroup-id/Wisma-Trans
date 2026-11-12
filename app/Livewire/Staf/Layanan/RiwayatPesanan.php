@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Staf\Layanan;
 
+use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Livewire\Staf\Layanan\Concerns\DetailPesanan;
 use App\Models\ServiceOrderItem;
 use App\Services\Layanan\PesananMakananService;
@@ -16,6 +17,7 @@ use Livewire\WithPagination;
 /** Riwayat pesanan makanan (F&B, Manager): penyaring, ringkasan sesuai saringan, dan detail pesanan. Tanpa laundry. */
 class RiwayatPesanan extends Component
 {
+    use DengarDenyut;
     use DetailPesanan, WithPagination;
 
     public const BAYAR = ['lunas' => 'Lunas', 'tagihan-kamar' => 'Tagihan kamar', 'belum-dibayar' => 'Belum dibayar', 'dibatalkan' => 'Dibatalkan'];
@@ -102,6 +104,11 @@ class RiwayatPesanan extends Component
                 ->groupBy('s.id', 's.name')->selectRaw('s.name, SUM(service_order_items.quantity) porsi')
                 ->orderByDesc('porsi')->orderBy('s.name')->limit(5)->get(),
         ];
+    }
+
+    protected function areaDenyut(): array
+    {
+        return ['layanan'];
     }
 
     public function render(): View

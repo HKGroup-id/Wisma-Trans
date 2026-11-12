@@ -45,7 +45,7 @@
         @endif
     </section>
 
-    {{-- Cari satu pesanan: kode pesanan dan nomor WhatsApp pemesan (reservasi juga bisa dengan kode kamar) --}}
+    {{-- Cari satu pesanan: kode pesanan dan nomor WhatsApp pemesan (reservasi juga bisa dengan token) --}}
     <section id="panel-cari" role="tabpanel" x-show="tab === 'cari'" @style(['display: none' => $tabAwal !== 'cari']) class="mt-6">
         <p class="mb-0 text-sm leading-relaxed text-ink-500">
             Berlaku untuk reservasi kamar, pesanan makanan, laundry, dan sewa aula. Masukkan kode pesanan dan nomor WhatsApp
@@ -55,11 +55,11 @@
             @csrf
             <label class="block">
                 <span class="wt-field-label mb-1.5 block">Kode pesanan</span>
-                <input type="text" name="kode" value="{{ old('kode') }}" placeholder="Contoh: RSV-0016 atau ORD/2026/10/0084" autocomplete="off" maxlength="30"
+                <input type="text" name="kode" value="{{ old('kode') }}" placeholder="Kode reservasi atau kode pesanan" autocomplete="off" maxlength="30"
                        autocapitalize="characters" spellcheck="false" @error('kode') aria-invalid="true" @enderror
                        class="wt-input h-11 text-[15px] uppercase tracking-[.06em] placeholder:normal-case placeholder:tracking-normal @error('kode') is-invalid @enderror">
                 @error('kode')
-                    <span class="mt-1.5 flex text-xs font-medium leading-snug text-status-dirty" role="alert">{{ $message }}</span>
+                    <span class="mt-1.5 flex text-xs font-medium leading-snug text-status-dirty" role="alert" data-error>{{ $message }}</span>
                 @enderror
             </label>
             <label class="block">
@@ -68,7 +68,7 @@
                        spellcheck="false" @error('kunci') aria-invalid="true" @enderror
                        class="wt-input h-11 text-[15px] @error('kunci') is-invalid @enderror">
                 @error('kunci')
-                    <span class="mt-1.5 flex text-xs font-medium leading-snug text-status-dirty" role="alert">{{ $message }}</span>
+                    <span class="mt-1.5 flex text-xs font-medium leading-snug text-status-dirty" role="alert" data-error>{{ $message }}</span>
                 @enderror
             </label>
             <button class="h-12 rounded border-0 bg-clay-500 font-display text-[13px] font-bold uppercase tracking-[.08em] text-cream-50 hover:bg-clay-600">Cari pesanan</button>

@@ -25,11 +25,51 @@ class LaundryService
     /** Berat minimal yang ditagihkan, sesuai keterangan layanan "minimal 2 kg". */
     public const MIN_KG = 2;
 
+    /** Batas perkiraan berat yang boleh diisi tamu di formulir pesan laundry. */
+    public const MAKS_PERKIRAAN_KG = 50;
+
     public function __construct(private NotaService $nota) {}
 
     public static function layanan(): ?Service
     {
         return Service::where('category', 'laundry')->where('is_active', true)->orderBy('id')->first();
+    }
+
+    /**
+     * Hitungan tagihan laundry kiloan: berat dibulatkan 0,1 kg dan ditagih minimal MIN_KG. Satu-satunya rumus untuk
+     * perkiraan saat memesan (terima), hasil timbang staf (timbang), dan perkiraan di halaman tamu (perkiraan), supaya
+     * angkanya selalu sama. Rumus yang sama ditiru Alpine di formulir pesan laundry (livewire.tamu.pesan-laundry).
+     *
+     * @return array{berat: float, ditagih: float, harga: float, subtotal: float, minimum: bool}
+     */
+    public static function hitung(float $beratKg, float $hargaPerKg): array
+    {
+        $berat = round($beratKg, 1);
+        $ditagih = (float) max(self::MIN_KG, $berat);
+
+        return ['berat' => $berat, 'ditagih' => $ditagih, 'harga' => $hargaPerKg, 'subtotal' => $ditagih * $hargaPerKg, 'minimum' => $ditagih > $berat];
+    }
+
+    /** Perkiraan biaya untuk berat yang diisi tamu, memakai harga layanan laundry aktif; null bila layanan tidak tersedia. */
+    public static function perkiraan(float $beratKg, ?Service $layanan = null): ?array
+    {
+        $layanan ??= self::layanan();
+
+        return $layanan && $layanan->price !== null ? self::hitung($beratKg, (float) $layanan->price) : null;
+    }
+
+    /**
+     * Ketentuan untuk hitungan perkiraan di browser (tanpa permintaan ke server setiap ketik).
+     *
+     * @return array{harga: float, min: float, maks: float}|null
+     */
+    public static function ketentuan(?Service $layanan = null): ?array
+    {
+        $layanan ??= self::layanan();
+
+        return $layanan && $layanan->price !== null
+            ? ['harga' => (float) $layanan->price, 'min' => (float) self::MIN_KG, 'maks' => (float) self::MAKS_PERKIRAAN_KG]
+            : null;
     }
 
     /** Pesanan laundry baru. $kamar diisi untuk tamu menginap (baris reservasi yang sedang check-in). */
@@ -42,9 +82,9 @@ class LaundryService
         if ($kamar && ($kamar->status !== 'checked_in' || $kamar->reservation?->status !== 'checked_in')) {
             throw ValidationException::withMessages(['kamar' => 'Kamar ini tidak sedang ditempati.']);
         }
-        $kg = max(self::MIN_KG, round((float) ($perkiraanKg ?? self::MIN_KG), 1));
+        $hitung = self::hitung((float) ($perkiraanKg ?? self::MIN_KG), (float) $layanan->price);
 
-        return DB::transaction(function () use ($pemesan, $kamar, $tagihKeKamar, $kg, $catatan, $oleh, $layanan) {
+        return DB::transaction(function () use ($pemesan, $kamar, $tagihKeKamar, $hitung, $catatan, $oleh, $layanan) {
             // Periksa ulang dengan kunci: check-out yang berjalan bersamaan tidak boleh melewatkan pesanan ini
             $kamar = $kamar ? ReservationRoom::kunciMenginap($kamar->id) : null;
             $order = ServiceOrder::create([
@@ -64,10 +104,10 @@ class LaundryService
             // Perkiraan berat sampai cucian ditimbang
             $order->items()->create([
                 'service_id' => $layanan->id,
-                'quantity' => $kg,
+                'quantity' => $hitung['ditagih'],
                 'unit_price' => $layanan->price,
-                'subtotal' => $kg * (float) $layanan->price,
-                'note' => 'Perkiraan '.self::kg($kg),
+                'subtotal' => $hitung['subtotal'],
+                'note' => 'Perkiraan '.self::kg($hitung['ditagih']),
             ]);
 
             return $order;
@@ -83,12 +123,10 @@ class LaundryService
         if ($beratKg <= 0 || $beratKg > 100) {
             throw ValidationException::withMessages(['berat' => 'Isi berat antara 0,1 dan 100 kg.']);
         }
-        $berat = round($beratKg, 1);
-        $ditagih = max(self::MIN_KG, $berat);
 
-        return DB::transaction(function () use ($order, $berat, $ditagih, $oleh) {
+        return DB::transaction(function () use ($order, $beratKg, $oleh) {
             $item = $order->items()->with('service')->firstOrFail();
-            $subtotal = $ditagih * (float) $item->unit_price;
+            ['berat' => $berat, 'ditagih' => $ditagih, 'subtotal' => $subtotal] = self::hitung($beratKg, (float) $item->unit_price);
             $item->update([
                 'quantity' => $ditagih,
                 'subtotal' => $subtotal,

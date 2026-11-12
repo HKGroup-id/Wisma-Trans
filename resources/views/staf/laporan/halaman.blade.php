@@ -18,8 +18,8 @@
         </label>
         <template x-if="periode === 'rentang'">
             <div class="flex flex-wrap items-end gap-2">
-                <label class="block"><span class="wt-field-label mb-1.5 block">Dari</span><input type="date" name="dari" value="{{ $p->mulai->toDateString() }}" class="wt-input w-full sm:w-[150px]"></label>
-                <label class="block"><span class="wt-field-label mb-1.5 block">Sampai</span><input type="date" name="sampai" value="{{ $p->akhir->toDateString() }}" class="wt-input w-full sm:w-[150px]"></label>
+                <label class="block"><span class="wt-field-label mb-1.5 block">Dari</span><x-input-tanggal name="dari" :value="$p->mulai->toDateString()" label="Dari" class="w-full sm:w-[170px]" /></label>
+                <label class="block"><span class="wt-field-label mb-1.5 block">Sampai</span><x-input-tanggal name="sampai" :value="$p->akhir->toDateString()" label="Sampai" class="w-full sm:w-[170px]" /></label>
                 <button class="h-10 rounded border-0 bg-brown-800 px-4 text-xs font-bold text-cream-50 hover:bg-brown-900">Terapkan</button>
             </div>
         </template>

@@ -84,12 +84,16 @@ class SmartCleaningBatasBebanTest extends TestCase
         $this->assertSame([4.0, 'HK murni'], $this->batas(self::RINA));
     }
 
-    public function test_BB02_isian_manual_mengalahkan_batas_otomatis(): void
+    public function test_BB02_batas_manual_lama_diabaikan_pembagian_tugas_selalu_otomatis(): void
     {
+        // Data lama yang masih berisi max_workload tidak dipakai lagi
         $this->ketersediaan(self::ANTO, ['max_workload' => 3]);
-        $this->assertSame([3.0, 'Manual'], $this->batas(self::ANTO));
-        // Hanya untuk tanggal itu
-        $this->assertSame([2.0, 'Multi-role (HK + F&B)'], $this->batas(self::ANTO, today()->addDay()));
+        $this->ketersediaan(self::RAHMAT, ['max_workload' => 1]);
+        $this->assertSame([2.0, 'Multi-role (HK + F&B)'], $this->batas(self::ANTO));
+        $this->assertSame([4.0, 'HK murni'], $this->batas(self::RAHMAT));
+        $staf = app(PembagianTugasService::class)->staf(today())->keyBy('id');
+        $this->assertSame([2.0, 'multirole', 4.0, 'murni'],
+            [$staf[self::ANTO]['batas'], $staf[self::ANTO]['jenisBatas'], $staf[self::RAHMAT]['batas'], $staf[self::RAHMAT]['jenisBatas']]);
     }
 
     public function test_BB03_settings_multi_role_15_dipakai_anto_dan_dewi(): void
@@ -100,7 +104,7 @@ class SmartCleaningBatasBebanTest extends TestCase
         // Batas kosong tersimpan NULL, jadi tanggal lain juga ikut nilai baru
         $this->assertSame(1.5, $this->batas(self::DEWI, today()->addDays(3))[0]);
         Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)
-            ->assertSee('Batas otomatis: HK murni 4 poin, multi-role 1,5 poin.')->assertSee('placeholder="1,5 (otomatis)"', false);
+            ->assertSee('Dihitung otomatis: HK murni 4 poin, multi-role 1,5 poin.')->assertSee('1,5 poin');
     }
 
     /* ---------------- Halaman Ketersediaan Staf ---------------- */
@@ -108,47 +112,40 @@ class SmartCleaningBatasBebanTest extends TestCase
     public function test_BB04_tugas_rangkap_tampil_dari_peran_dan_staf_tanpa_hk_tidak_muncul(): void
     {
         Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)
-            ->assertSee('Kosongkan bila tidak ada perubahan. Batas otomatis: HK murni 4 poin, multi-role 2 poin.')
+            ->assertDontSee('Kosongkan bila tidak ada perubahan')->assertDontSee('(opsional)')
+            ->assertSee('Dihitung otomatis: HK murni 4 poin, multi-role 2 poin. Kamar kosong kotor 1 poin, kamar terisi kotor 0,5 poin.')
             ->assertDontSee('merangkap tugas hari ini')
             ->assertSeeHtml('data-rangkap="'.self::ANTO.'">F&amp;B</span>')
             ->assertSeeHtml('data-rangkap="'.self::DEWI.'">F&amp;B</span>')
             ->assertSeeHtml('data-rangkap="'.self::RAHMAT.'">—</span>')
             ->assertSeeHtml('data-rangkap="'.self::RINA.'">—</span>')
             ->assertSeeHtml('data-rangkap="'.self::UJI_FO_HK.'">Front Office</span>')
-            ->assertSee('placeholder="2 (otomatis)"', false)->assertSee('placeholder="4 (otomatis)"', false)
-            ->assertSeeHtml('data-sumber-batas="'.self::ANTO.'" data-awal="otomatis"')
-            ->assertSee('Otomatis · multi-role')->assertSee('Otomatis · HK murni')
+            // Kolom Batas beban baca saja: angka dan lencana dari BatasBebanStaf, tanpa isian
+            ->assertDontSeeHtml('wire:model="baris.'.self::ANTO.'.batas"')->assertDontSee('(otomatis)')
+            ->assertSeeHtml('data-jenis-batas="multirole">Multi-role</span>')->assertSeeHtml('data-jenis-batas="murni">HK murni</span>')
+            ->assertSee('2 poin')->assertSee('4 poin')
             // Sari (FO + F&B) bukan staf Housekeeping
             ->assertDontSee('Sari Puspita')->assertSee('Anto Saputra');
         $this->assertNotContains(self::SARI, PembagianTugasService::stafHousekeeping()->pluck('id')->all());
     }
 
-    public function test_BB05_isian_3_tersimpan_manual_dan_isian_sama_dengan_otomatis_tersimpan_null(): void
+    public function test_BB05_simpan_mengosongkan_batas_manual_lama_dan_isian_batas_tidak_dipakai(): void
     {
-        $l = Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)
-            ->set('baris.'.self::ANTO.'.batas', '3')
-            ->set('baris.'.self::RAHMAT.'.batas', '4')
+        $this->ketersediaan(self::ANTO, ['max_workload' => 3]);
+        Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)
+            ->set('baris.'.self::ANTO.'.batas', '5')->set('baris.'.self::ANTO.'.catatan', 'Bantu resto sore')
             ->call('simpan')->assertHasNoErrors();
-        $this->assertSame('3.00', StaffAvailability::where('user_id', self::ANTO)->value('max_workload'));
-        $this->assertNull(StaffAvailability::where('user_id', self::RAHMAT)->value('max_workload'));
-        $l->assertSeeHtml('data-sumber-batas="'.self::ANTO.'" data-awal="manual"')->assertSee('kembalikan ke otomatis')
-            ->assertSeeHtml('data-sumber-batas="'.self::RAHMAT.'" data-awal="otomatis"')
-            ->assertSet('baris.'.self::RAHMAT.'.batas', '');
-
-        // Isian 2 untuk Anto sama dengan batas otomatis multi-role: kembali NULL
-        $l->set('baris.'.self::ANTO.'.batas', '2')->call('simpan')->assertHasNoErrors()
-            ->assertSeeHtml('data-sumber-batas="'.self::ANTO.'" data-awal="otomatis"');
-        $this->assertNull(StaffAvailability::where('user_id', self::ANTO)->value('max_workload'));
+        $k = StaffAvailability::where('user_id', self::ANTO)->first();
+        $this->assertSame([true, null, 'Bantu resto sore'], [$k->is_available, $k->max_workload, $k->note]);
         $this->assertSame([2.0, 'Multi-role (HK + F&B)'], $this->batas(self::ANTO));
     }
 
-    public function test_BB06_staf_tidak_hadir_batas_nonaktif_catatan_tetap(): void
+    public function test_BB06_staf_tidak_hadir_batas_strip_catatan_tetap(): void
     {
         Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)
-            ->set('baris.'.self::RINA.'.hadir', false)->set('baris.'.self::RINA.'.batas', '3')->set('baris.'.self::RINA.'.catatan', 'Izin keluarga')
+            ->set('baris.'.self::RINA.'.hadir', false)->set('baris.'.self::RINA.'.catatan', 'Izin keluarga')
             ->call('simpan')->assertHasNoErrors()
-            ->assertSeeHtml('data-sumber-batas="'.self::RINA.'" data-awal="tidak-hadir"')
-            ->assertSeeHtml('aria-label="Batas beban Rina Wulandari (tidak hadir)"');
+            ->assertSeeHtml('aria-label="Batas beban Rina Wulandari: tidak hadir">—</span>');
         $k = StaffAvailability::where('user_id', self::RINA)->first();
         $this->assertSame([false, null, 'Izin keluarga'], [$k->is_available, $k->max_workload, $k->note]);
     }
@@ -164,13 +161,13 @@ class SmartCleaningBatasBebanTest extends TestCase
 
         $isi = Setting::all()->pluck('value', 'setting_key')->merge(['hk_max_workload' => '4', 'hk_max_workload_multirole' => '5'])->all();
         $this->actingAs($this->akun('admin'))->putJson(route('staf.pengaturan.update'), $isi)->assertOk()
-            ->assertJsonPath('pesan', 'Pengaturan disimpan (1 diubah). '.PengaturanController::PERINGATAN_MULTIROLE);
+            ->assertJsonPath('pesan', 'Pengaturan disimpan dan langsung berlaku. '.PengaturanController::PERINGATAN_MULTIROLE);
         $this->assertSame([5.0, 'Multi-role (HK + F&B)'], $this->batas(self::ANTO));
 
         // Multi-role tidak melebihi HK murni: tanpa peringatan
         $isi['hk_max_workload_multirole'] = '2';
         $this->actingAs($this->akun('admin'))->putJson(route('staf.pengaturan.update'), $isi)->assertOk()
-            ->assertJsonPath('pesan', 'Pengaturan disimpan (1 diubah).');
+            ->assertJsonPath('pesan', 'Pengaturan disimpan dan langsung berlaku.');
     }
 
     /* ---------------- File SQL ---------------- */

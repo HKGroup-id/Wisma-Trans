@@ -3,7 +3,9 @@
 
     $rp = fn ($n) => 'Rp'.number_format((float) $n, 0, ',', '.');
     $harga = fn ($m) => $m->price === null ? null : $rp($m->price);
-    $minuman = ['Rekomendasi', 'Jus Buah', 'Teh', 'Kopi', 'Non Kafein'];
+    $minuman = ['Jus Buah', 'Teh', 'Kopi', 'Non Kopi'];
+    // Bagian Rekomendasi Chef (services.is_recommended) dari RestoController; menunya tampil juga di kelompok aslinya
+    $namaChef = \App\Http\Controllers\Tamu\RestoController::REKOMENDASI;
     // Keterangan singkat per kelompok, mengikuti menu cetak
     $catatan = [
         'Teh' => 'Tersedia panas atau dingin.',
@@ -16,23 +18,34 @@
         'harga' => $harga($m) ?? 'Sesuai ukuran', 'pesan' => ! $m->habis() && $m->price !== null, 'habis' => $m->habis()];
     $tanyaWa = 'https://wa.me/'.$wisma['whatsapp'].'?text='.rawurlencode('Halo Wisma Trans, saya ingin bertanya tentang menu restoran.');
     // Teks yang dicocokkan pencarian: nama dan deskripsi menu (sama dengan x-show tiap menu)
-    $daftarGrup = $grup->map(fn ($isi, $nama) => ['nama' => $nama, 'slug' => Str::slug($nama), 'menu' => $isi->map(fn ($m) => Str::lower($m->name.' '.$m->description))->values()])->values();
+    $daftarGrup = $grup->map(fn ($isi, $nama) => ['nama' => $nama, 'slug' => Str::slug($nama), 'chef' => $nama === $namaChef, 'menu' => $isi->map(fn ($m) => Str::lower($m->name.' '.$m->description))->values()])->values();
 @endphp
 
 <x-layouts.guest :title="$title">
-<div class="animate-wt-masuk" x-data="menuResto(@js($daftarGrup), @js($katalog), @js(['pemesan' => $pemesan, 'urlPesan' => route('resto.pesan'), 'bayarOnline' => $bayarOnline,
-        'kamarTamu' => $kamarTamu, 'jenisAwal' => $jenisAwal, 'kodeGalat' => $kodeGalat,
-        'urlKodeKamar' => route('resto.kode-kamar'), 'urlLupakan' => route('resto.kode-kamar.lupakan'), 'tamu' => auth()->guest()]))"
+<div class="animate-wt-masuk" x-data="menuResto(@js($daftarGrup), @js($katalog), @js(['pemesan' => $pemesan, 'urlPesan' => route('resto.pesan'), 'tokenSekali' => \App\Support\TokenSekali::buat('pesan-makanan'), 'mulai' => \App\Support\Jebakan::penandaMulai(), 'bayarOnline' => $bayarOnline,
+        'reservasi' => $reservasi, 'reservasiAwal' => $reservasiAwal, 'jenisAwal' => $jenisAwal, 'jadwal' => $jadwal, 'sekarangBisa' => $sekarangBisa,
+        // Batas bayar online (JadwalResto::batasBayar): menit pesan sekarang, menit maksimal pesan nanti, jarak sebelum jam siap
+        'bayar' => ['sekarang' => \App\Services\Layanan\JadwalResto::menitBayarSekarang(), 'nanti' => \App\Services\Layanan\JadwalResto::menitBayarNanti(),
+            'siapkan' => \App\Services\Layanan\JadwalResto::MENIT_SIAPKAN, 'kini' => now()->getTimestampMs(), 'zona' => now()->format('P')],
+        'urlToken' => route('resto.token'), 'urlLupakanToken' => route('resto.token.lupakan'), 'tamu' => auth()->guest()]))"
      x-effect="document.body.style.overflow = (panel || foto) ? 'hidden' : ''"
      @tawar-akun-buka.window="tawarAkun = true" @tawar-akun-tutup.window="tawarAkun = false" @tanpa-akun.window="lanjutTanpaAkun($event.detail.varian)">
 
-    {{-- Datang lewat tautan kode kamar --}}
-    @if ($kodeGalat)
-        <div class="bg-[rgba(212,81,74,.08)] px-4 py-2.5 text-center text-[13px] font-medium text-status-dirty" role="alert">{{ $kodeGalat }}</div>
-    @elseif ($jenisAwal === 'menginap' && $kamarTamu->isNotEmpty())
-        <div class="bg-[rgba(92,158,103,.1)] px-4 py-2.5 text-center text-[13px] font-medium text-status-available" role="status">
-            Kode kamar cocok · Kamar {{ $kamarTamu->pluck('nomor')->join(', ') }}. Pesanan bisa diantar dan ditagihkan ke kamar.
-        </div>
+    {{-- Datang lewat tautan reservasi bertoken (AksesReservasi) --}}
+    @if ($aksesGalat)
+        <div class="bg-[rgba(212,81,74,.08)] px-4 py-2.5 text-center text-[13px] font-medium text-status-dirty" role="alert" data-akses-galat>{{ $aksesGalat }}</div>
+    @elseif ($aksesInfo)
+        <div class="bg-[rgba(232,172,69,.12)] px-4 py-2.5 text-center text-[13px] font-medium text-ink-900" role="status" data-akses-info>{{ $aksesInfo }}</div>
+    @elseif (($awal = $reservasi->firstWhere('kode', $reservasiAwal)) && $jenisAwal === 'menginap')
+        @if ($awal['tahap'] === 'prapesan')
+            <div class="bg-[rgba(92,158,103,.1)] px-4 py-2.5 text-center text-[13px] font-medium text-status-available" role="status" data-banner-prapesan>
+                Pra-pesan untuk {{ $awal['kode'] }} · {{ $awal['tanggal'] }}. Pesanan disiapkan sesuai jadwal; antar ke kamar dikirim setelah Anda check-in.
+            </div>
+        @else
+            <div class="bg-[rgba(92,158,103,.1)] px-4 py-2.5 text-center text-[13px] font-medium text-status-available" role="status" data-banner-menginap>
+                {{ $awal['kode'] }} · Sedang menginap. Pesanan bisa diantar dan ditagihkan ke kamar.
+            </div>
+        @endif
     @endif
 
     {{-- Kepala halaman --}}
@@ -49,6 +62,11 @@
             <x-resto.ornamen terang class="mt-4" />
             <p class="mb-0 mt-4 max-w-[560px] text-[15px] leading-relaxed text-[rgba(242,235,220,.82)] sm:text-base">
                 Kopi, jus, dan masakan rumahan khas Malili. Pesan dan bayar online, lalu ambil pesanan Anda atau nikmati langsung di restoran kami.
+            </p>
+            {{-- Jam operasional dari App\Services\Layanan\JadwalResto (pengaturan resto_open_time / resto_close_time) --}}
+            <p class="mb-0 mt-3 inline-flex items-center gap-2 font-display text-[11px] font-semibold uppercase tracking-[.18em] text-sand-300" data-jam-buka>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                {{ $jamBuka }}
             </p>
             <div class="mt-6 flex flex-wrap justify-center gap-3">
                 <button type="button" @click="lompat(grup[0].slug)"
@@ -70,7 +88,7 @@
                 @foreach ([
                     ['Pesan dari mana saja', 'Bayar praktis dengan QRIS, e-wallet, atau transfer bank'],
                     ['Santap di tempat atau dibawa pulang', 'Hidangan segera disiapkan begitu pembayaran diterima'],
-                    ['Layanan antar ke kamar', 'Tamu menginap cukup memesan lewat telepon kamar'],
+                    ['Layanan antar ke kamar', 'Tamu menginap memesan lewat tautan reservasi dari WhatsApp atau email, biaya masuk tagihan kamar.'],
                 ] as [$judulInfo, $isiInfo])
                     <div class="px-4 py-5 text-center">
                         <div class="font-display text-[10px] font-semibold uppercase tracking-[.24em] text-sand-300">{{ $judulInfo }}</div>
@@ -81,14 +99,15 @@
         </div>
     </section>
 
-    {{-- Pilihan favorit: 5 menu dengan jumlah terjual terbanyak --}}
+    {{-- Menu terlaris: 5 menu dengan jumlah terjual terbanyak sepanjang waktu (Service::terlarisIds, tanpa batas periode) --}}
     @if ($terlaris->isNotEmpty())
         <section class="bg-cream-50 py-14 sm:py-16">
             <div class="wt-container">
                 <div class="mb-8 flex flex-wrap items-end justify-between gap-3">
                     <div>
                         <div class="font-display text-[11px] font-semibold uppercase tracking-[.28em] text-clay-500">Paling sering dipesan</div>
-                        <h2 class="mb-0 mt-2 font-display text-[26px] font-extrabold uppercase leading-tight tracking-[.04em] sm:text-[30px]">Pilihan favorit tamu</h2>
+                        <h2 class="mb-0 mt-2 font-display text-[26px] font-extrabold uppercase leading-tight tracking-[.04em] sm:text-[30px]">Menu terlaris</h2>
+                        <p class="mb-0 mt-1.5 text-[13px] text-ink-500" data-keterangan-terlaris>Lima menu yang paling banyak dipesan tamu.</p>
                     </div>
                 </div>
                 <div class="-mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-3 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-5 sm:overflow-visible sm:px-0 lg:grid-cols-5">
@@ -108,7 +127,10 @@
                                 <span class="absolute left-3 top-3 flex h-7 min-w-7 items-center justify-center rounded-full bg-brown-800 px-2 font-display text-[11px] font-bold text-sand-300 shadow-wt-xs">#{{ $i + 1 }}</span>
                             </div>
                             <div class="flex flex-1 flex-col p-4">
-                                <div class="font-display text-[10px] font-semibold uppercase tracking-[.18em] text-ink-500">{{ $m->menu_group }}</div>
+                                <div class="flex items-center gap-1.5 font-display text-[10px] font-semibold uppercase tracking-[.18em] text-ink-500">
+                                    {{ $m->menu_group }}
+                                    @if ($m->direkomendasikan())<x-resto.lencana-chef ringkas />@endif
+                                </div>
                                 <h3 class="mb-0 mt-1 text-[15px] font-semibold leading-snug">{{ $m->name }}</h3>
                                 @if ($m->description)
                                     <p class="mb-0 mt-1 line-clamp-2 text-[13px] leading-snug text-ink-500">{{ $m->description }}</p>
@@ -134,10 +156,12 @@
                     <div class="contents">
                         <span x-show="i > 0" class="h-3.5 w-px flex-none bg-cream-400" aria-hidden="true"></span>
                         <button type="button" @click="lompat(g.slug)" :data-tab="g.slug"
-                                class="relative h-12 flex-none whitespace-nowrap border-0 bg-transparent p-0 font-display text-[11px] font-semibold uppercase tracking-[.16em] transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-clay-500 after:transition-transform lg:h-14 lg:tracking-[.1em]"
+                                class="relative inline-flex h-12 flex-none items-center gap-1.5 whitespace-nowrap border-0 bg-transparent p-0 font-display text-[11px] font-semibold uppercase tracking-[.16em] transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-clay-500 after:transition-transform lg:h-14 lg:tracking-[.1em]"
                                 :class="aktif === g.slug ? 'text-ink-900 after:scale-x-100' : 'text-ink-500 after:scale-x-0 hover:text-ink-900'"
-                                :aria-current="aktif === g.slug ? 'true' : null"
-                                x-text="g.nama"></button>
+                                :aria-current="aktif === g.slug ? 'true' : null">
+                            @if ($grup->has($namaChef))<template x-if="g.chef"><x-tamu.ikon nama="topi-chef" ukuran="14" class="text-clay-500" /></template>@endif
+                            <span x-text="g.nama"></span>
+                        </button>
                     </div>
                 </template>
             </nav>
@@ -173,6 +197,7 @@
                     $slug = Str::slug($nama);
                     $kanan = $loop->index % 2 === 1;
                     $minum = in_array($nama, $minuman);
+                    $chef = $nama === $namaChef;
                     // Gambar kelompok: foto menu pertama di kelompok ini yang sudah punya foto
                     $menuFotoGrup = $isi->first(fn ($m) => $m->fotoUrl());
                     $fotoGrup = $menuFotoGrup?->fotoUrl();
@@ -195,7 +220,7 @@
                                 @else
                                     <div class="flex h-full flex-col items-center justify-center gap-4 bg-[radial-gradient(circle_at_30%_20%,rgba(228,185,143,.22),transparent_55%),radial-gradient(circle_at_80%_90%,rgba(181,113,74,.30),transparent_50%)] text-sand-300">
                                         <span class="flex h-20 w-20 items-center justify-center rounded-full border border-[rgba(228,185,143,.4)]">
-                                            <x-resto.ikon :minum="$minum" ukuran="34" />
+                                            @if ($chef)<x-tamu.ikon nama="topi-chef" ukuran="34" />@else<x-resto.ikon :minum="$minum" ukuran="34" />@endif
                                         </span>
                                         <span class="font-display text-xs font-semibold uppercase tracking-[.3em] text-[rgba(242,235,220,.8)]">{{ $nama }}</span>
                                     </div>
@@ -206,8 +231,10 @@
 
                         {{-- Daftar menu --}}
                         <div class="min-w-0">
-                            <div x-show="!kata" class="mb-2 font-display text-[11px] font-semibold uppercase tracking-[.28em] text-clay-500">{{ $minum ? 'Minuman' : 'Makanan' }}</div>
-                            <h2 class="m-0 font-display text-[28px] font-extrabold uppercase leading-tight tracking-[.05em] sm:text-[32px]" :class="kata && 'text-lg! tracking-[.12em]!'">{{ $nama }}</h2>
+                            <div x-show="!kata" class="mb-2 font-display text-[11px] font-semibold uppercase tracking-[.28em] text-clay-500">{{ $chef ? 'Pilihan dapur kami' : ($minum ? 'Minuman' : 'Makanan') }}</div>
+                            <h2 class="m-0 font-display text-[28px] font-extrabold uppercase leading-tight tracking-[.05em] sm:text-[32px]" :class="kata && 'text-lg! tracking-[.12em]!'" @if ($chef) data-judul-chef @endif>
+                                @if ($chef)<x-tamu.ikon nama="topi-chef" ukuran="28" class="mr-2 inline-block -translate-y-0.5 align-middle text-clay-500" />@endif{{ $nama }}
+                            </h2>
                             @isset($catatan[$nama])
                                 <p x-show="!kata" class="mb-0 mt-2 text-sm text-ink-500">{{ $catatan[$nama] }}</p>
                             @endisset
@@ -222,11 +249,14 @@
                                         @endif
                                         <div class="min-w-0 flex-1">
                                             <div class="flex items-center gap-3">
-                                                {{-- Nama menu beserta lencana Favorit/Baru; baris di bawahnya khusus deskripsi --}}
+                                                {{-- Nama menu beserta lencana Favorit/Rekomendasi Chef/Baru; baris di bawahnya khusus deskripsi --}}
                                                 <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                                                     <h3 class="m-0 min-w-0 font-display text-[13px] font-bold uppercase leading-snug tracking-[.08em] text-ink-900">{{ $m->name }}</h3>
                                                     @if ($m->isTerlaris())
                                                         <span class="flex-none rounded-full bg-[rgba(181,113,74,.12)] px-2 py-0.5 font-display text-[9px] font-bold uppercase tracking-[.12em] text-clay-600" title="Termasuk 5 menu terlaris">★ Favorit</span>
+                                                    @endif
+                                                    @if ($m->direkomendasikan() && ! $chef)
+                                                        <x-resto.lencana-chef />
                                                     @endif
                                                     @if ($m->isNew())
                                                         <span class="flex-none rounded-full bg-[rgba(92,158,103,.14)] px-2 py-0.5 font-display text-[9px] font-bold uppercase tracking-[.12em] text-status-available">Baru</span>
@@ -365,25 +395,25 @@
                 ['Riwayat pesanan tersimpan', 'Pantau status pesanan kapan saja melalui menu Pesanan saya.'],
             ], 'lanjut' => 'Lanjutkan sebagai tamu', 'ingat' => true, 'catatan' => 'Isi keranjang Anda tetap tersimpan setelah masuk.'],
         'menginap' => ['manfaat' => [
-                ['Kamar langsung dikenali', 'Pesanan berikutnya tidak lagi memerlukan kode kamar.'],
+                ['Kamar langsung dikenali', 'Pesanan berikutnya tidak lagi memerlukan tautan reservasi.'],
                 ['Riwayat pesanan tersimpan', 'Pantau status pesanan kapan saja melalui menu Pesanan saya.'],
             ], 'lanjut' => 'Lanjutkan sebagai tamu', 'ingat' => true, 'catatan' => 'Isi keranjang Anda tetap tersimpan setelah masuk.'],
         'kamar' => ['manfaat' => [
-                ['Kamar langsung dikenali', 'Masuk dengan akun yang dipakai saat memesan kamar, tanpa kode kamar.'],
+                ['Kamar langsung dikenali', 'Masuk dengan akun yang dipakai saat memesan kamar, tanpa tautan reservasi.'],
                 ['Tagihkan ke kamar', 'Pesanan dapat dibayar sekaligus saat check-out.'],
                 ['Riwayat pesanan tersimpan', 'Pantau status pesanan kapan saja melalui menu Pesanan saya.'],
-            ], 'lanjut' => 'Gunakan kode kamar', 'ingat' => false, 'catatan' => 'Isi keranjang Anda tetap tersimpan setelah masuk.'],
+            ], 'lanjut' => 'Pakai tautan reservasi', 'ingat' => false, 'catatan' => 'Isi keranjang Anda tetap tersimpan setelah masuk.'],
     ]" />
 
 
     {{-- Panel pesanan: 1) keranjang dan cara penyajian, 2) data pemesan dan metode bayar --}}
     <div x-show="panel" x-cloak @click="tutupPanel()" x-transition.opacity class="fixed inset-0 z-[340] bg-[rgba(62,42,28,.40)]"></div>
-    <aside x-show="panel" x-cloak x-ref="panel" @keydown.escape.window="panel && !tawarAkun && tutupPanel()"
+    <aside x-show="panel" x-cloak x-ref="panel" @keydown.escape.window="if (lembar) return tutupLembar(); panel && !tawarAkun && tutupPanel()"
            x-transition:enter="transition duration-250 ease-wt" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
            x-transition:leave="transition duration-200 ease-wt" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full"
            role="dialog" aria-modal="true" aria-labelledby="judul-pesanan"
            class="fixed inset-y-0 right-0 z-[345] flex w-[460px] max-w-full flex-col bg-cream-50 shadow-wt-lg">
-        <div class="flex flex-none items-center gap-3 border-b border-cream-300 px-5 py-4 sm:px-6">
+        <div class="flex flex-none items-center gap-3 border-b border-cream-300 px-5 py-4 sm:px-6" :inert="lembar">
             <button type="button" x-show="langkah === 2" @click="langkah = 1" aria-label="Kembali ke keranjang"
                     class="flex h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded border border-cream-300 bg-transparent text-brown-800 hover:bg-cream-200">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
@@ -398,68 +428,78 @@
             </button>
         </div>
 
-        <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+        <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6" :inert="lembar">
             {{-- Langkah 1 --}}
             <div x-show="langkah === 1" class="flex flex-col gap-6">
-                {{-- Tamu menginap memesan ke kamarnya dengan kode kamar; tamu luar membayar di muka --}}
+                {{-- Tamu menginap (pra-pesan sebelum check-in, atau sedang menginap) lewat token reservasi, tautan bertoken (session),
+                     atau akun; tamu luar membayar di muka --}}
                 <div data-isian="kamar">
                     <div class="grid grid-cols-2 gap-1 rounded-lg border border-cream-300 bg-cream-100 p-1" role="radiogroup" aria-label="Jenis tamu">
-                        @foreach (['luar' => 'Tidak menginap', 'menginap' => 'Sedang menginap'] as $nilai => $label)
+                        @foreach (['luar' => 'Tidak menginap', 'menginap' => 'Tamu menginap'] as $nilai => $label)
                             <button type="button" role="radio" :aria-checked="jenis === '{{ $nilai }}'" @click="pilihJenis('{{ $nilai }}')"
                                     class="min-h-10 rounded-md border-0 px-2.5 py-1.5 text-[13px] font-semibold leading-tight transition"
                                     :class="jenis === '{{ $nilai }}' ? 'bg-brown-800 text-cream-50 shadow-wt-xs' : 'bg-transparent text-ink-500 hover:text-ink-900'">{{ $label }}</button>
                         @endforeach
                     </div>
                     <p class="mb-0 mt-2 text-xs leading-relaxed text-ink-500" data-keterangan-jenis
-                       x-text="jenis === 'menginap' ? 'Masukkan kode kamar, tagihan masuk ke nota kamar Anda.' : 'Bayar langsung saat memesan.'">{{ $jenisAwal === 'menginap' ? 'Masukkan kode kamar, tagihan masuk ke nota kamar Anda.' : 'Bayar langsung saat memesan.' }}</p>
+                       x-text="jenis === 'menginap' ? 'Tagihan bisa masuk ke nota kamar Anda.' : 'Bayar langsung saat memesan.'">{{ $jenisAwal === 'menginap' ? 'Tagihan bisa masuk ke nota kamar Anda.' : 'Bayar langsung saat memesan.' }}</p>
 
-                    <div x-show="jenis === 'menginap'" x-cloak class="mt-3">
-                        {{-- Kamar terpilih --}}
-                        <template x-if="kamarDipilih">
-                            <div class="flex items-center gap-3 rounded-lg border border-[rgba(92,158,103,.4)] bg-[rgba(92,158,103,.08)] px-3.5 py-3">
-                                <svg class="flex-none text-status-available" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
-                                <span class="min-w-0 flex-1 text-sm font-semibold" x-text="'Kamar ' + kamarDipilih.nomor"></span>
-                                <button type="button" @click="gantiKamar()" class="border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-600 hover:underline">Ganti</button>
-                            </div>
-                        </template>
-                        {{-- Beberapa kamar: pilih salah satu --}}
-                        <template x-if="!kamarDipilih && kamarList.length">
-                            <div data-pilih-kamar>
-                                <div class="mb-2 flex items-baseline justify-between gap-3">
-                                    <span class="wt-field-label">Pilih kamar Anda</span>
-                                    <span class="text-[11px] tabular-nums text-ink-500" x-text="kamarList.length + ' kamar'"></span>
-                                </div>
-                                <div class="grid grid-cols-3 gap-2">
-                                    <template x-for="k in kamarList" :key="k.id">
-                                        <button type="button" @click="kamarId = k.id; delete galat.kamar" :aria-label="'Kamar ' + k.nomor"
-                                                class="group flex flex-col items-start rounded-lg border bg-cream-50 px-3 py-2.5 text-left transition hover:-translate-y-0.5 hover:border-clay-500 hover:shadow-wt-xs"
-                                                :class="galat.kamar ? 'border-status-dirty' : 'border-cream-300'">
-                                            <span class="text-[10px] font-semibold uppercase tracking-[.14em] text-ink-500 group-hover:text-clay-600">Kamar</span>
-                                            <span class="font-display text-xl font-extrabold leading-tight tabular-nums text-ink-900" x-text="k.nomor"></span>                                        </button>
-                                    </template>
-                                </div>
-                                <button type="button" @click="lupakanKode()" class="mt-2.5 inline-flex items-center gap-1.5 border-0 bg-transparent p-0 text-xs font-semibold text-clay-600 hover:underline">
-                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M17 6l3 3M15 8l2 2"/></svg>
-                                    Pakai kode kamar lain
-                                </button>
-                            </div>
-                        </template>
-                        {{-- Belum ada kamar: ketik kode kamar --}}
-                        <template x-if="!kamarList.length">
-                            <form @submit.prevent="cocokkan()" novalidate>
-                                <label class="wt-field-label mb-1.5 block" for="kode-kamar">Kode kamar</label>
+                    <div x-show="jenis === 'menginap'" x-cloak class="mt-3 flex flex-col gap-3">
+                        {{-- Belum ada reservasi aktif: isian token reservasi --}}
+                        <template x-if="!reservasiList.length">
+                            <form @submit.prevent="cekToken()" novalidate data-isian-token>
+                                <label class="wt-field-label mb-1.5 block" for="token-reservasi">Token reservasi</label>
                                 <div class="flex gap-2">
-                                    <input id="kode-kamar" type="text" x-model="kodeIsian" @input="kodeGalat = null" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false"
-                                           placeholder="Contoh: LK7Q-2M9X" class="wt-input h-11 min-w-0 flex-1 uppercase tracking-[.08em] placeholder:normal-case placeholder:tracking-normal"
-                                           :class="kodeGalat && 'is-invalid'">
-                                    <button type="submit" :disabled="cocokkanProses" class="h-11 flex-none rounded border-0 bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900 disabled:opacity-70"
-                                            x-text="cocokkanProses ? 'Mencocokkan…' : 'Cocokkan'">Cocokkan</button>
+                                    <input id="token-reservasi" type="text" x-model="tokenIsian" @input="tokenGalat = null" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                                           placeholder="Misalnya H3ET-867W" class="wt-input h-11 min-w-0 flex-1 uppercase tracking-[.08em] placeholder:normal-case placeholder:tracking-normal"
+                                           :class="tokenGalat && 'is-invalid'">
+                                    <button type="submit" :disabled="!!cekProses" class="h-11 flex-none rounded border-0 bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900 disabled:opacity-70"
+                                            x-text="cekProses ? 'Memeriksa…' : 'Cek'">Cek</button>
                                 </div>
-                                <span x-show="kodeGalat" x-text="kodeGalat" x-cloak class="mt-1.5 block text-xs font-medium text-status-dirty" role="alert"></span>
-                                <p class="mb-0 mt-1.5 text-xs leading-snug text-ink-500">Kode kamar ada di pesan WhatsApp saat check-in dan di halaman reservasi Anda.</p>
+                                <span x-show="tokenGalat" x-text="tokenGalat" x-cloak class="mt-1.5 block text-xs font-medium text-status-dirty" role="alert" data-galat-token></span>
+                                <p class="mb-0 mt-1.5 text-xs leading-snug text-ink-500">{{ \App\Services\Reservasi\AksesReservasi::TANPA_AKSES }} Lupa token? <a href="{{ $urlCekPesanan }}" class="font-semibold text-clay-600 hover:underline">Cek Pesanan</a></p>
                             </form>
                         </template>
-                        <span x-show="galat.kamar" x-text="galat.kamar" x-cloak class="mt-1.5 block text-xs font-medium text-status-dirty" role="alert"></span>
+                        {{-- Akun dengan beberapa reservasi aktif: pilih reservasi dulu --}}
+                        <template x-if="reservasiList.length > 1">
+                            <div role="radiogroup" aria-label="Reservasi" class="flex flex-col gap-1.5" data-pilih-reservasi>
+                                <span class="wt-field-label">Pilih reservasi</span>
+                                <template x-for="r in reservasiList" :key="r.kode">
+                                    <button type="button" role="radio" :aria-checked="(reservasiKode === r.kode).toString()" @click="pilihReservasi(r.kode)"
+                                            class="flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2.5 text-left text-[13px] transition"
+                                            :class="reservasiKode === r.kode ? 'border-brown-800 bg-cream-200' : 'border-cream-300 bg-cream-50 hover:bg-cream-200'">
+                                        <span class="font-semibold tabular-nums" x-text="r.kode"></span>
+                                        <span class="text-ink-500" x-text="r.tanggal + ' · ' + r.status"></span>
+                                    </button>
+                                </template>
+                            </div>
+                        </template>
+                        {{-- Ringkasan reservasi terpilih dan pilihan kamar --}}
+                        <template x-if="res">
+                            <div class="rounded-lg border border-[rgba(92,158,103,.4)] bg-[rgba(92,158,103,.06)] px-3.5 py-3" data-ringkasan-reservasi>
+                                <div class="flex items-start justify-between gap-3">
+                                    <div class="min-w-0">
+                                        <div class="text-sm font-semibold tabular-nums text-ink-900" x-text="res.kode + ' · ' + res.nama"></div>
+                                        <div class="text-xs text-ink-500" x-text="res.tanggal"></div>
+                                        <div class="mt-1 text-xs font-semibold" :class="prapesan ? 'text-[#7A520C]' : 'text-status-available'" x-text="res.status"></div>
+                                    </div>
+                                    <button type="button" x-show="dariSesi" @click="gantiToken()" class="flex-none border-0 bg-transparent p-0 text-xs font-semibold text-clay-600 hover:underline" data-ganti-token>Ganti token</button>
+                                </div>
+                                <div class="mt-3" role="radiogroup" aria-label="Kamar" data-pilih-kamar>
+                                    <span class="wt-field-label mb-1.5 block">Kamar</span>
+                                    <div class="flex flex-col gap-1.5">
+                                        <template x-for="k in kamarList" :key="k.id">
+                                            <label class="flex cursor-pointer items-center gap-2.5 rounded-lg border bg-cream-50 px-3 py-2 text-[13px] transition hover:border-brown-800 has-[:checked]:border-brown-800 has-[:checked]:bg-cream-200"
+                                                   :class="galat.kamar ? 'border-status-dirty' : 'border-cream-300'">
+                                                <input type="radio" name="reservation_room_id" :value="k.id" :checked="kamarId === k.id" @change="kamarId = k.id; delete galat.kamar" class="accent-brown-800">
+                                                <span class="font-semibold" x-text="k.label"></span>
+                                            </label>
+                                        </template>
+                                    </div>
+                                </div>
+                            </div>
+                        </template>
+                        <span x-show="galat.kamar" x-text="galat.kamar" x-cloak class="block text-xs font-medium text-status-dirty" role="alert"></span>
                     </div>
                 </div>
 
@@ -498,7 +538,7 @@
                             <template x-if="ubahCatatan === b.id">
                                 <div>
                                     <div class="flex items-center gap-2">
-                                        <input type="text" x-model="catatan[b.id]" maxlength="150" placeholder="Contoh: tidak pedas, tanpa bawang"
+                                        <input type="text" x-model="catatan[b.id]" maxlength="150" placeholder="Permintaan untuk menu ini"
                                                x-init="$nextTick(() => $el.focus())" @keydown.enter.prevent="simpanCatatan()" @keydown.escape.stop="simpanCatatan()"
                                                class="wt-input h-9 min-w-0 flex-1 text-[13px]" :aria-label="'Catatan untuk ' + b.nama">
                                         <button type="button" @click="simpanCatatan()"
@@ -525,7 +565,7 @@
                             ['take_away', 'Ambil di tempat', 'Dibungkus, diambil di restoran', '<path d="M6 8h12l1 13H5L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>'],
                             ['dine_in', 'Makan di tempat', 'Disajikan di restoran', '<path d="M7 3v8a2 2 0 0 0 2 2v8"/><path d="M11 3v8a2 2 0 0 1-2 2"/><path d="M17 21V3c-1.7 1-3 3.2-3 6v4h3"/>'],
                         ] as [$nilai, $label, $ket, $ikon])
-                            <label @if ($nilai === 'room_service') x-show="jenis === 'menginap'" x-cloak @endif
+                            <label @if ($nilai === 'room_service') x-show="jenis !== 'luar'" x-cloak @endif
                                    class="group flex cursor-pointer items-center gap-3.5 px-3.5 py-3 transition hover:bg-row-hover has-[:checked]:bg-[rgba(181,113,74,.07)]">
                                 <input type="radio" name="serving_type" value="{{ $nilai }}" x-model="isi.serving_type" @change="delete galat.serving_type" class="peer sr-only">
                                 <span class="flex h-10 w-10 flex-none items-center justify-center rounded-lg bg-cream-200 text-clay-600 transition group-has-[:checked]:bg-clay-500 group-has-[:checked]:text-cream-50" aria-hidden="true">
@@ -533,7 +573,7 @@
                                 </span>
                                 <span class="min-w-0 flex-1">
                                     <span class="block text-sm font-semibold text-ink-900">{{ $label }}</span>
-                                    <span class="mt-0.5 block text-xs leading-snug text-ink-500">{{ $ket }}</span>
+                                    <span class="mt-0.5 block text-xs leading-snug text-ink-500" @if ($nilai === 'room_service') x-text="prapesan ? 'Diantar setelah Anda check-in' : @js($ket)" @endif>{{ $ket }}</span>
                                 </span>
                                 <span class="flex h-5 w-5 flex-none items-center justify-center rounded-full border border-cream-400 text-transparent transition peer-checked:border-clay-500 peer-checked:bg-clay-500 peer-checked:text-cream-50" aria-hidden="true">
                                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
@@ -541,11 +581,67 @@
                             </label>
                         @endforeach
                     </div>
+                    {{-- Makan di tempat: nomor meja (opsional), disimpan di awal catatan pesanan ("Meja 5 · ...") --}}
+                    <div x-show="isi.serving_type === 'dine_in'" x-cloak class="mt-2" data-isian-meja>
+                        <input type="text" x-model="isi.meja" @input="delete galat.meja" maxlength="{{ \App\Models\ServiceOrder::MAKS_MEJA }}" placeholder="Nomor meja"
+                               aria-label="Nomor meja (opsional)" autocomplete="off" class="wt-input h-11" :class="galat.meja && 'is-invalid'">
+                        <span x-show="galat.meja" x-text="galat.meja" x-cloak class="mt-1 block text-[11px] font-medium text-status-dirty"></span>
+                    </div>
+                </div>
+
+                {{-- Kapan disiapkan: sekarang atau dijadwalkan. Waktu dipilih di lembar pilih (slot 30 menit dari App\Services\Layanan\JadwalResto);
+                     pilihan awal tanggal pertama yang tersedia dan slot pertamanya --}}
+                @php
+                    // Tampilan awal (sebelum Alpine): jadwal reservasi awal bila tab Tamu menginap aktif, selain itu jadwal umum
+                    $resAwal = $jenisAwal === 'menginap' ? $reservasi->firstWhere('kode', $reservasiAwal) : null;
+                    $praAwal = ($resAwal['tahap'] ?? null) === 'prapesan';
+                    $jadwalAwal = $resAwal['jadwal'] ?? $jadwal;
+                    $jamAwal = $jadwalAwal ? collect($jadwalAwal[0]['bagian'])->flatMap(fn ($b) => $b['slot'])->first() : null;
+                    $teksWaktuAwal = $jamAwal ? $jadwalAwal[0]['teks'].' · '.str_replace(':', '.', $jamAwal) : 'Belum ada jadwal yang bisa dipilih';
+                    $nantiAwal = $praAwal || ! $sekarangBisa;
+                @endphp
+                <div data-isian="jadwal" data-kapan-disiapkan>
+                    <span class="wt-field-label mb-2 block">Kapan disiapkan?</span>
+                    {{-- Pra-pesan selalu dijadwalkan (rentang JadwalResto::batasReservasi): cukup keterangan, tanpa pilihan Sekarang --}}
+                    <p x-show="prapesan" @unless ($praAwal) x-cloak @endunless class="m-0 flex items-start gap-2 rounded-lg border border-cream-300 bg-cream-100 px-3 py-2.5 text-[13px] leading-snug text-ink-900" data-prapesan-jadwal>
+                        <x-tamu.ikon nama="kalender" ukuran="16" class="mt-px text-clay-600" />
+                        <span x-text="res?.keterangan">{{ $resAwal['keterangan'] ?? '' }}</span>
+                    </p>
+                    {{-- Kontrol segmen: Sekarang nonaktif selama Resto tutup (JadwalResto::sekarangBisa) --}}
+                    <div x-show="!prapesan" @if ($praAwal) x-cloak @endif class="grid grid-cols-2 gap-1 rounded-lg border border-cream-300 bg-cream-100 p-1" role="radiogroup" aria-label="Kapan disiapkan" data-pilih-waktu>
+                        <button type="button" role="radio" :aria-checked="(waktu === 'sekarang').toString()" @click="pilihWaktu('sekarang')" @disabled(! $sekarangBisa) data-waktu-sekarang
+                                class="min-h-10 rounded-md border-0 px-2.5 py-1 text-left leading-tight transition disabled:cursor-not-allowed disabled:opacity-60"
+                                :class="waktu === 'sekarang' ? 'bg-brown-800 text-cream-50 shadow-wt-xs' : 'bg-transparent text-ink-500 enabled:hover:text-ink-900'">
+                            <span class="block text-[13px] font-semibold">Sekarang</span>
+                            <span class="block text-[11px] opacity-80">{{ $sekarangBisa ? 'Siap sekitar 20–30 menit' : $bukaLagi }}</span>
+                        </button>
+                        <button type="button" role="radio" :aria-checked="(waktu === 'nanti').toString()" @click="pilihWaktu('nanti')"
+                                class="min-h-10 rounded-md border-0 px-2.5 py-1 text-left leading-tight transition"
+                                :class="waktu === 'nanti' ? 'bg-brown-800 text-cream-50 shadow-wt-xs' : 'bg-transparent text-ink-500 hover:text-ink-900'">
+                            <span class="block text-[13px] font-semibold">Jadwalkan</span>
+                            <span class="block text-[11px] opacity-80">Pilih tanggal dan jam</span>
+                        </button>
+                    </div>
+                    {{-- Kotak waktu: seluruh kotak membuka lembar pilih --}}
+                    <div x-show="waktu === 'nanti'" @unless ($nantiAwal) x-cloak @endunless class="mt-3" data-pilih-jadwal>
+                        <span id="label-waktu-disiapkan" class="wt-field-label mb-1.5 block">Waktu disiapkan</span>
+                        <button type="button" x-ref="kotakWaktu" @click="bukaLembar()" :disabled="!jadwalAktif.length" aria-haspopup="dialog"
+                                aria-labelledby="label-waktu-disiapkan teks-waktu-disiapkan" aria-describedby="galat-jadwal" :aria-invalid="(!!galat.jadwal).toString()"
+                                class="flex min-h-14 w-full items-center gap-3 rounded-[10px] border bg-white px-3.5 py-2 text-left transition hover:border-brown-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clay-500 disabled:cursor-not-allowed disabled:opacity-60"
+                                :class="galat.jadwal ? 'border-status-dirty' : 'border-cream-400'" data-kotak-waktu>
+                            <span id="teks-waktu-disiapkan" class="min-w-0 flex-1">
+                                <span class="block text-[15px] font-bold leading-tight tabular-nums text-ink-900" x-text="kotakWaktu" data-teks-waktu>{{ $teksWaktuAwal }}</span>
+                                <span x-show="jadwalAktif.length" class="block text-[11px] text-ink-500">WITA</span>
+                            </span>
+                            <span x-show="jadwalAktif.length" class="flex-none text-[13px] font-semibold text-clay-600">Ubah</span>
+                        </button>
+                        <span x-show="galat.jadwal" id="galat-jadwal" x-text="galat.jadwal" x-cloak class="mt-1.5 block text-xs font-medium text-status-dirty" role="alert"></span>
+                    </div>
                 </div>
 
                 <label class="block">
                     <span class="wt-field-label mb-1.5 block">Catatan untuk restoran (opsional)</span>
-                    <textarea x-model="isi.note" rows="2" maxlength="255" placeholder="Contoh: minta sendok plastik, diambil pukul 12.00" class="wt-input"></textarea>
+                    <textarea x-model="isi.note" rows="2" maxlength="255" placeholder="Permintaan khusus untuk restoran (opsional)" class="wt-input"></textarea>
                 </label>
             </div>
 
@@ -553,7 +649,7 @@
             <div x-show="langkah === 2" x-cloak class="flex flex-col gap-4">
                 {{-- Keranjang tersimpan di peramban; setelah masuk panel pesanan dibuka lagi (?lanjut) --}}
                 {{-- Tamu menginap: pemesan = pemesan reservasi, tinggal memilih cara bayar --}}
-                <template x-if="jenis === 'menginap'">
+                <template x-if="jenis !== 'luar'">
                     <fieldset class="m-0 min-w-0 border-0 p-0">
                         <legend class="wt-field-label mb-2 p-0">Pembayaran</legend>
                         <div class="flex flex-col gap-2">
@@ -580,13 +676,14 @@
                                data-isian="{{ $f }}" class="wt-input h-11 text-[15px]" :class="galat.{{ $f }} && 'is-invalid'">
                         {{-- Pesan galat di bawah kolom agar tampil utuh --}}
                         <span x-show="galat.{{ $f }}" x-text="galat.{{ $f }}" x-cloak class="mt-1.5 flex text-xs font-medium leading-snug text-status-dirty" role="alert"></span>
+                        @if ($f === 'email')<span class="mt-1.5 block text-xs leading-snug text-ink-500" data-bantuan-email>Bukti pemesanan dan nota dikirim ke email ini.</span>@endif
                     </label>
                 @endforeach
 
                 <div class="rounded-lg bg-cream-200 p-4 text-sm">
                     <div class="flex justify-between gap-3"><span class="text-ink-500">Pesanan</span><span class="font-semibold" x-text="totalItem + ' item'"></span></div>
                     <div class="mt-1 flex justify-between gap-3"><span class="text-ink-500">Penyajian</span><span class="font-semibold" x-text="{ dine_in: 'Makan di tempat', take_away: 'Ambil di tempat', room_service: 'Antar ke kamar' }[isi.serving_type]"></span></div>
-                    <div x-show="kamarDipilih && jenis === 'menginap'" class="mt-1 flex justify-between gap-3"><span class="text-ink-500">Kamar</span><span class="font-semibold" x-text="kamarDipilih?.nomor"></span></div>
+                    <div x-show="kamarDipilih && jenis !== 'luar'" class="mt-1 flex justify-between gap-3"><span class="text-ink-500">Kamar</span><span class="font-semibold" x-text="kamarDipilih?.label"></span></div>
                 </div>
                 {{-- Metode bayar: nomor VA atau QRIS langsung dibuat bersama pesanan --}}
                 <fieldset x-show="perluBayar" class="m-0 mt-1 min-w-0 border-0 p-0">
@@ -594,27 +691,21 @@
                         <span class="wt-field-label">Metode pembayaran</span>
                         <span x-show="galat.metode" x-text="galat.metode" x-cloak class="text-[11px] font-medium text-status-dirty"></span>
                     </legend>
-                    <div class="flex flex-col divide-y divide-cream-300 overflow-hidden rounded-lg border border-cream-300" :class="galat.metode && 'border-status-dirty'" data-isian="metode">
-                        @foreach (\App\Services\Keuangan\PembayaranMidtrans::METODE as $kunci => [$nama, $ket])
-                            <label class="relative flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition hover:bg-row-hover has-[:checked]:bg-[rgba(181,113,74,.07)]">
-                                <input type="radio" name="metode" value="{{ $kunci }}" x-model="isi.metode" @change="delete galat.metode" class="peer sr-only">
-                                <span class="flex h-9 w-16 flex-none items-center justify-center rounded border border-cream-300 bg-white px-1.5">
-                                    <img src="{{ asset('ds/bank/'.$kunci.'.svg') }}" alt="" class="max-h-5 max-w-full object-contain">
-                                </span>
-                                <span class="min-w-0 flex-1">
-                                    <span class="block text-sm font-semibold leading-snug">{{ $nama }}</span>
-                                    <span class="block truncate text-xs text-ink-500">{{ $ket }}</span>
-                                </span>
-                                <span class="h-4 w-4 flex-none rounded-full border border-cream-400 peer-checked:border-[5px] peer-checked:border-clay-500"></span>
-                            </label>
-                        @endforeach
+                    {{-- Accordion bersama; pilihan (dan pilihan tersimpan yang masih aktif) masuk ke isi.metode --}}
+                    <div class="rounded-lg" :class="galat.metode && 'ring-1 ring-status-dirty'" data-isian="metode">
+                        <x-pilih-metode-bayar id="metode-resto" :kecuali="\App\Services\Keuangan\PembayaranMidtrans::kecualiMakanan()" @metode-dipilih="isi.metode = $event.detail; delete galat.metode" />
                     </div>
-                    <p class="mb-0 mt-2 text-xs leading-relaxed text-ink-500">Nomor pembayaran langsung tampil setelah pesanan dibuat. Pesanan diproses dapur setelah pembayaran berhasil.</p>
+                    <p class="mb-0 mt-2 text-xs leading-relaxed text-ink-500">Nomor pembayaran langsung tampil setelah pesanan dibuat.</p>
+                    <p class="mb-0 mt-2 text-xs font-medium leading-relaxed text-[#7A520C]" data-catatan-proses>Pesanan diproses dapur setelah pembayaran berhasil.</p>
+                    <p class="mb-0 mt-1 text-xs leading-relaxed text-ink-500" data-batas-bayar-resto>Selesaikan pembayaran dalam <span class="font-semibold text-ink-900" x-text="menitBayar">{{ \App\Services\Layanan\JadwalResto::menitBayarSekarang() }}</span> menit setelah pesanan dibuat.</p>
                 </fieldset>
             </div>
         </div>
 
-        <div class="flex-none border-t border-cream-300 px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-4 sm:px-6">
+        <div class="flex-none border-t border-cream-300 px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-4 sm:px-6" :inert="lembar">
+            {{-- Ringkasan waktu di atas tombol Lanjut/Bayar, ikut berubah setelah "Pakai waktu ini" --}}
+            <p class="mb-2 mt-0 text-[13px] font-semibold text-ink-900" x-show="waktu === 'nanti' && jam" @unless ($nantiAwal) x-cloak @endunless data-ringkas-jadwal
+               x-text="'Disiapkan ' + jadwalTeks">@if ($jamAwal)Disiapkan {{ $jadwalAwal[0]['teks'] }} pukul {{ str_replace(':', '.', $jamAwal) }} WITA @endif</p>
             <div class="mb-3 flex items-baseline justify-between">
                 <span class="text-sm text-ink-500">Total</span>
                 <span class="font-display text-xl font-extrabold tabular-nums" x-text="rupiah(total)"></span>
@@ -624,6 +715,64 @@
             <button type="button" x-show="langkah === 2" x-cloak @click="bayar()" :disabled="proses"
                     class="h-12 w-full rounded border-0 bg-clay-500 font-display text-[13px] font-bold uppercase tracking-[.08em] text-cream-50 hover:bg-clay-600 disabled:cursor-wait disabled:opacity-70"
                     x-text="proses ? 'Membuat pesanan…' : (perluBayar ? 'Bayar ' : 'Pesan · ') + rupiah(total)"></button>
+        </div>
+
+        {{-- Lembar pilih waktu: muncul dari bawah panel (di HP panel selebar layar, jadi dari bawah layar). Perubahan disimpan
+             di draf dan baru dipakai lewat "Pakai waktu ini"; ditutup dengan cara lain berarti batal. Hanya slot tersedia. --}}
+        <div x-show="lembar" x-cloak x-transition.opacity @click="tutupLembar()" class="absolute inset-0 z-20 bg-[rgba(62,42,28,.45)]" data-latar-lembar></div>
+        <div x-show="lembar" x-cloak x-ref="lembar" @keydown.tab="kurungTab($event)"
+             x-transition:enter="transition duration-250 ease-wt" x-transition:enter-start="translate-y-full" x-transition:enter-end="translate-y-0"
+             x-transition:leave="transition duration-200 ease-wt" x-transition:leave-start="translate-y-0" x-transition:leave-end="translate-y-full"
+             :style="tarik ? { transform: `translateY(${tarik}px)`, transition: 'none' } : {}"
+             role="dialog" aria-modal="true" aria-labelledby="judul-lembar-waktu"
+             class="absolute inset-x-0 bottom-0 z-30 flex max-h-[70dvh] flex-col rounded-t-2xl bg-cream-50 shadow-wt-lg" data-lembar-waktu>
+            {{-- Pegangan: geser ke bawah untuk menutup --}}
+            <div class="flex-none touch-none px-5 pb-2.5 pt-2 sm:px-6" @touchstart.passive="mulaiTarik($event)" @touchmove.passive="geserTarik($event)" @touchend="akhirTarik()" @touchcancel="akhirTarik()">
+                <div class="mx-auto h-1 w-10 rounded-full bg-cream-400" aria-hidden="true"></div>
+                <div class="mt-2 flex items-center justify-between gap-3">
+                    <h2 id="judul-lembar-waktu" class="wt-field-label m-0 text-ink-900">Pilih waktu</h2>
+                    <button type="button" @click="tutupLembar()" aria-label="Tutup pilihan waktu"
+                            class="flex h-10 w-10 items-center justify-center rounded border border-cream-300 bg-transparent text-brown-800 hover:bg-cream-200">
+                        <x-tamu.ikon nama="tutup" ukuran="16" />
+                    </button>
+                </div>
+            </div>
+            <div class="grid min-h-0 flex-1 grid-cols-[minmax(0,5fr)_minmax(0,7fr)] border-y border-cream-300">
+                <div class="flex min-h-0 flex-col gap-1 overflow-y-auto border-r border-cream-300 p-2" role="radiogroup" aria-label="Tanggal" @keydown="geserRadio($event, 1)" data-lembar-tanggal>
+                    <template x-for="d in jadwalAktif" :key="d.tanggal">
+                        <button type="button" role="radio" :aria-checked="(draf.tanggal === d.tanggal).toString()" :tabindex="draf.tanggal === d.tanggal ? 0 : -1"
+                                @click="drafTanggal(d.tanggal)" :data-tanggal="d.tanggal"
+                                class="min-h-11 w-full flex-none rounded-lg border-0 px-3 py-2 text-left text-[13px] font-semibold leading-snug transition focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-clay-500"
+                                :class="draf.tanggal === d.tanggal ? 'bg-brown-800 text-white' : 'bg-transparent text-ink-900 hover:bg-cream-200'"
+                                x-text="['Hari ini', 'Besok'].includes(d.label) ? d.label + ', ' + d.teks.replace(',', '') : d.teks"></button>
+                    </template>
+                </div>
+                <div class="min-h-0 overflow-y-auto p-3" data-lembar-jam>
+                    <template x-for="d in jadwalAktif" :key="d.tanggal">
+                        <div x-show="draf.tanggal === d.tanggal" role="radiogroup" :aria-label="'Jam, ' + d.teks"
+                             @keydown="geserRadio($event, 2)" class="flex flex-col gap-3" :data-jam-tanggal="d.tanggal">
+                            <template x-for="b in d.bagian.filter((b) => b.slot.length)" :key="b.kunci">
+                                <div :data-bagian="b.kunci">
+                                    <h3 class="wt-field-label mb-1.5 mt-0" x-text="b.label"></h3>
+                                    <div class="grid grid-cols-2 gap-1.5">
+                                        <template x-for="s in b.slot" :key="s">
+                                            <button type="button" role="radio" :aria-checked="(kunciDraf === d.tanggal + ' ' + s).toString()" :tabindex="kunciDraf === d.tanggal + ' ' + s ? 0 : -1"
+                                                    @click="draf.jam = s" :aria-label="'Pukul ' + s.replace(':', '.') + ' WITA'" :data-slot="s"
+                                                    class="h-10 rounded-md border text-[13px] font-semibold tabular-nums transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clay-500"
+                                                    :class="kunciDraf === d.tanggal + ' ' + s ? 'border-clay-500 bg-clay-500 text-white' : 'border-cream-300 bg-white text-ink-900 hover:border-brown-800'"
+                                                    x-text="s.replace(':', '.')"></button>
+                                        </template>
+                                    </div>
+                                </div>
+                            </template>
+                        </div>
+                    </template>
+                </div>
+            </div>
+            <div class="flex-none px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3 sm:px-6">
+                <button type="button" @click="pakaiLembar()" :disabled="!draf.jam" data-pakai-waktu
+                        class="h-12 w-full rounded border-0 bg-clay-500 font-display text-[13px] font-bold uppercase tracking-[.08em] text-cream-50 hover:bg-clay-600 disabled:opacity-60">Pakai waktu ini</button>
+            </div>
         </div>
     </aside>
 </div>
@@ -638,7 +787,6 @@
         const simpanan = simpananDari('wt.keranjang');
         const simpananCatatan = simpananDari('wt.keranjang.catatan');
         // Metode bayar terakhir dipilih di perangkat ini diingat untuk pesanan berikutnya
-        const metodeTerakhir = () => { try { return localStorage.getItem('wt.metode-bayar') || ''; } catch { return ''; } };
 
         Alpine.data('menuResto', (grup, katalog, cfg) => ({
             grup,
@@ -659,18 +807,119 @@
             zoom: false,
             asalZoom: '50% 50%',
             langkah: 1,
-            isi: { ...cfg.pemesan, serving_type: cfg.jenisAwal === 'menginap' ? 'room_service' : '', note: '', metode: metodeTerakhir() },
+            isi: { ...cfg.pemesan, serving_type: cfg.jenisAwal !== 'luar' ? 'room_service' : '', note: '', meja: '', metode: '' },
+            cfg,
+            // Kapan disiapkan: sekarang atau dijadwalkan; pra-pesan selalu dijadwalkan, begitu juga saat Resto tutup
+            waktu: !cfg.sekarangBisa ? 'nanti' : 'sekarang',
+            // Pilihan awal: tanggal pertama yang tersedia dan slot pertamanya (server hanya mengirim slot yang tersedia)
+            tanggal: cfg.jadwal[0]?.tanggal ?? null,
+            jam: cfg.jadwal[0]?.bagian.flatMap((b) => b.slot)[0] ?? null,
+            // Jadwal yang berlaku: reservasi terpilih (pra-pesan dibatasi jam check-in dan check-out) atau umum (tamu luar)
+            get jadwalAktif() { return this.jenis === 'menginap' && this.res ? this.res.jadwal : cfg.jadwal; },
+            // Ganti reservasi atau jenis tamu: pilihan waktu kembali ke slot pertama jadwal yang berlaku; pra-pesan selalu dijadwalkan
+            aturJadwal() {
+                const j = this.jadwalAktif;
+                this.tanggal = j[0]?.tanggal ?? null;
+                this.jam = j[0]?.bagian.flatMap((b) => b.slot)[0] ?? null;
+                if (this.prapesan || !cfg.sekarangBisa) this.waktu = 'nanti';
+            },
+            slotDari(t) { return (this.jadwalAktif.find((d) => d.tanggal === t)?.bagian ?? []).flatMap((b) => b.slot); },
+            get hariDipilih() { return this.jadwalAktif.find((d) => d.tanggal === this.tanggal) ?? null; },
+            // "Rab, 4 Nov pukul 18.30 WITA"
+            get jadwalTeks() { return this.hariDipilih && this.jam ? `${this.hariDipilih.teks} pukul ${this.jam.replace(':', '.')} WITA` : ''; },
+            // Isi kotak waktu: "Rab, 4 Nov · 18.30"
+            get kotakWaktu() { return this.hariDipilih && this.jam ? `${this.hariDipilih.teks} · ${this.jam.replace(':', '.')}` : (this.jadwalAktif.length ? 'Pilih waktu' : 'Belum ada jadwal yang bisa dipilih'); },
+            pilihWaktu(w) { if (w === 'sekarang' && (!cfg.sekarangBisa || this.prapesan)) return; this.waktu = w; delete this.galat.jadwal; },
+            // Lama waktu bayar (sama dengan JadwalResto::batasBayar): pesan sekarang 15 menit; pesan nanti yang lebih awal
+            // antara 60 menit dan (jam siap - 30 menit), paling sedikit 15 menit. Jam server dipakai lewat selisihJam.
+            selisihJam: cfg.bayar.kini - Date.now(),
+            get menitBayar() {
+                const b = this.cfg.bayar;
+                if (this.waktu !== 'nanti' || !this.tanggal || !this.jam) return b.sekarang;
+                const siap = new Date(`${this.tanggal}T${this.jam}:00${b.zona}`).getTime();
+                const sisa = Math.floor((siap - (Date.now() + this.selisihJam)) / 60000) - b.siapkan;
+                return Math.max(b.sekarang, Math.min(b.nanti, sisa));
+            },
+
+            // Lembar pilih waktu: perubahan di draf, baru dipakai lewat "Pakai waktu ini"
+            lembar: false,
+            draf: { tanggal: null, jam: null },
+            get kunciDraf() { return `${this.draf.tanggal} ${this.draf.jam}`; },
+            tarik: 0,
+            yTarik: null,
+            bukaLembar() {
+                if (!this.jadwalAktif.length) return;
+                this.draf = { tanggal: this.tanggal, jam: this.jam };
+                this.lembar = true;
+                this.$nextTick(() => {
+                    const el = this.$refs.lembar;
+                    el.querySelector(`[data-jam-tanggal="${this.draf.tanggal}"] [aria-checked="true"]`)?.scrollIntoView({ block: 'nearest' });
+                    const tgl = el.querySelector('[data-lembar-tanggal] [aria-checked="true"]');
+                    tgl?.scrollIntoView({ block: 'nearest' });
+                    tgl?.focus();
+                });
+            },
+            tutupLembar() {
+                if (!this.lembar) return;
+                this.lembar = false;
+                this.tarik = 0;
+                this.yTarik = null;
+                this.$nextTick(() => this.$refs.kotakWaktu?.focus());
+            },
+            pakaiLembar() {
+                if (!this.draf.jam) return;
+                this.tanggal = this.draf.tanggal;
+                this.jam = this.draf.jam;
+                delete this.galat.jadwal;
+                this.tutupLembar();
+            },
+            // Ganti tanggal: jam yang tidak tersedia di tanggal baru diganti slot pertamanya
+            drafTanggal(t) {
+                const slot = this.slotDari(t);
+                this.draf = { tanggal: t, jam: slot.includes(this.draf.jam) ? this.draf.jam : (slot[0] ?? null) };
+            },
+            // Panah memindah pilihan di radiogroup (kolom = jumlah kolom grid), Home/End ke ujung
+            geserRadio(e, kolom) {
+                const geser = { ArrowDown: kolom, ArrowUp: -kolom, ArrowRight: 1, ArrowLeft: -1, Home: -Infinity, End: Infinity }[e.key];
+                if (geser === undefined) return;
+                e.preventDefault();
+                const semua = [...e.currentTarget.querySelectorAll('[role="radio"]')];
+                const tujuan = semua[Math.min(semua.length - 1, Math.max(0, Math.max(0, semua.indexOf(document.activeElement)) + geser))];
+                tujuan?.focus();
+                tujuan?.click();
+            },
+            // Tab tetap di dalam lembar selama terbuka
+            kurungTab(e) {
+                const fokus = [...this.$refs.lembar.querySelectorAll('button:not([disabled])')].filter((b) => b.tabIndex >= 0 && b.offsetParent);
+                const [awal, akhir] = [fokus[0], fokus[fokus.length - 1]];
+                if (e.shiftKey && document.activeElement === awal) { e.preventDefault(); akhir?.focus(); }
+                else if (!e.shiftKey && document.activeElement === akhir) { e.preventDefault(); awal?.focus(); }
+            },
+            // Geser pegangan ke bawah lebih dari 80 px untuk menutup (batal)
+            mulaiTarik(e) { this.yTarik = e.touches[0].clientY; },
+            geserTarik(e) { if (this.yTarik !== null) this.tarik = Math.max(0, e.touches[0].clientY - this.yTarik); },
+            akhirTarik() {
+                if (this.tarik > 80) return this.tutupLembar();
+                this.tarik = 0;
+                this.yTarik = null;
+            },
             galat: {},
             proses: false,
 
-            // Tamu menginap: kamar dari kode kamar (session) atau dari akun pemilik reservasi
+            // Tamu menginap: reservasi aktif dari token/tautan (session) atau akun; ringkasan, kamar, dan jadwal dari server
             jenis: cfg.jenisAwal,
-            kamarList: cfg.kamarTamu,
-            kamarId: cfg.kamarTamu.length === 1 ? cfg.kamarTamu[0].id : null,
-            kodeIsian: '',
-            kodeGalat: cfg.kodeGalat,
-            cocokkanProses: false,
+            reservasiList: cfg.reservasi,
+            reservasiKode: cfg.reservasiAwal,
+            kamarId: null,
             tagih: 'kamar',
+            tokenIsian: '',
+            tokenGalat: null,
+            cekProses: false,
+            get res() { return this.reservasiList.find((r) => r.kode === this.reservasiKode) ?? null; },
+            get prapesan() { return this.jenis === 'menginap' && this.res?.tahap === 'prapesan'; },
+            get kamarList() { return this.res?.kamar ?? []; },
+            // Ringkasan dari token atau tautan (bukan hanya akun) bisa diganti
+            get dariSesi() { return !!this.res?.sesi; },
             get kamarDipilih() { return this.kamarList.find((k) => k.id === this.kamarId) ?? null; },
             get perluBayar() { return this.jenis === 'luar' || this.tagih === 'sekarang'; },
             pilihJenis(j) {
@@ -678,6 +927,13 @@
                 delete this.galat.kamar;
                 if (j === 'menginap' && !this.isi.serving_type) this.isi.serving_type = 'room_service';
                 if (j === 'luar' && this.isi.serving_type === 'room_service') this.isi.serving_type = '';
+                this.aturJadwal();
+            },
+            pilihReservasi(kode) {
+                this.reservasiKode = kode;
+                this.kamarId = this.kamarList.length === 1 ? this.kamarList[0].id : null;
+                delete this.galat.kamar;
+                this.aturJadwal();
             },
             async kirimJson(url, body) {
                 const res = await fetch(url, {
@@ -690,40 +946,33 @@
                 });
                 return [res, await res.json().catch(() => ({}))];
             },
-            async cocokkan() {
-                if (this.cocokkanProses) return;
-                if (!this.kodeIsian.trim()) { this.kodeGalat = 'Isi kode kamar.'; return; }
-                this.cocokkanProses = true;
+            async cekToken() {
+                if (this.cekProses) return;
+                if (!this.tokenIsian.trim()) { this.tokenGalat = 'Isi token reservasi.'; return; }
+                this.cekProses = true;
                 try {
-                    const [res, data] = await this.kirimJson(cfg.urlKodeKamar, { kode_kamar: this.kodeIsian });
+                    const [res, data] = await this.kirimJson(cfg.urlToken, { token: this.tokenIsian });
                     if (res.ok) {
-                        this.kamarList = data.kamar;
-                        this.kamarId = data.kamar.length === 1 ? data.kamar[0].id : null;
-                        this.kodeIsian = '';
-                        delete this.galat.kamar;
+                        this.reservasiList = data.reservasi;
+                        this.tokenIsian = '';
+                        this.pilihReservasi(data.kode);
                     } else if (res.status === 419) {
-                        this.kodeGalat = 'Sesi Anda sudah berakhir. Muat ulang halaman, lalu coba lagi.';
-                    } else if (res.status === 429) {
-                        this.kodeGalat = 'Terlalu banyak percobaan. Tunggu sebentar, lalu coba lagi.';
+                        this.tokenGalat = 'Sesi Anda sudah berakhir. Muat ulang halaman, lalu coba lagi.';
                     } else {
-                        this.kodeGalat = data.pesan || 'Kode kamar tidak cocok.';
+                        this.tokenGalat = data.pesan || 'Token tidak cocok.';
                     }
                 } catch {
-                    this.kodeGalat = 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
+                    this.tokenGalat = 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
                 }
-                this.cocokkanProses = false;
+                this.cekProses = false;
             },
-            gantiKamar() {
-                if (this.kamarList.length > 1) { this.kamarId = null; return; }
-                this.lupakanKode();
-            },
-            async lupakanKode() {
-                this.kamarId = null;
+            // Ganti token: lupakan reservasi di session; reservasi milik akun yang masuk tetap tersedia
+            async gantiToken() {
                 try {
-                    const [res, data] = await this.kirimJson(cfg.urlLupakan, {});
-                    if (res.ok) this.kamarList = data.kamar;
-                    else if (res.status === 419) Alpine.store('toasts').tampil('Sesi Anda sudah berakhir. Muat ulang halaman, lalu coba lagi.', '#D4514A');
-                } catch { this.kamarList = []; }
+                    const [res, data] = await this.kirimJson(cfg.urlLupakanToken, {});
+                    if (res.ok) this.reservasiList = data.reservasi;
+                } catch { this.reservasiList = []; }
+                this.pilihReservasi(this.reservasiList.length === 1 ? this.reservasiList[0].kode : null);
             },
 
             jumlah(id) { return this.keranjang[id] || 0; },
@@ -785,28 +1034,35 @@
                 if (!this.zoom) this.geserFoto(e);
                 this.zoom = !this.zoom;
             },
-            bukaPanel() { this.langkah = 1; this.panel = true; },
-            tutupPanel() { if (!this.proses) { this.simpanCatatan(); this.panel = false; } },
+            bukaPanel() { this.langkah = 1; this.lembar = false; this.panel = true; },
+            tutupPanel() { if (!this.proses) { this.simpanCatatan(); this.lembar = false; this.panel = false; } },
             lanjut() {
                 this.simpanCatatan();
                 if (this.jenis === 'menginap' && !this.kamarDipilih) {
-                    // Tamu menginap tanpa kode kamar: tawarkan masuk supaya kamarnya tampil sendiri
-                    if (cfg.tamu && !this.kamarList.length) return this.$dispatch('tawar-akun', { varian: 'kamar' });
-                    this.galat = { ...this.galat, kamar: this.kamarList.length ? 'Pilih kamar Anda.' : 'Cocokkan kode kamar dulu.' };
+                    // Tamu menginap tanpa reservasi: tawarkan masuk supaya reservasinya tampil sendiri
+                    if (cfg.tamu && !this.reservasiList.length) return this.$dispatch('tawar-akun', { varian: 'kamar' });
+                    this.galat = { ...this.galat, kamar: !this.reservasiList.length ? 'Masukkan token reservasi dulu.' : (!this.res ? 'Pilih reservasi Anda.' : 'Pilih kamar Anda.') };
                     return;
                 }
                 if (!this.isi.serving_type) {
                     this.galat = { ...this.galat, serving_type: 'Pilih salah satu.' };
                     return;
                 }
+                if (this.waktu === 'nanti' && !this.jam) {
+                    this.galat = { ...this.galat, jadwal: 'Pilih jam pesanan disiapkan.' };
+                    this.$nextTick(() => this.$refs.panel.querySelector('[data-isian="jadwal"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+                    return;
+                }
+                // Tamu menginap yang sudah memakai token atau tautan: tidak perlu masuk akun
+                if (this.jenis === 'menginap' && this.res) return this.keLangkah2();
                 // Tamu belum masuk: tawarkan masuk/daftar; pilihan tanpa akun diingat x-tawaran-akun selama sesi peramban
                 if (cfg.tamu) return this.$dispatch('tawar-akun', { varian: this.jenis === 'luar' ? 'luar' : 'menginap' });
                 this.keLangkah2();
             },
             lanjutTanpaAkun(varian) {
                 if (varian === 'kamar') {
-                    // Tetap tanpa akun: arahkan ke isian kode kamar
-                    this.galat = { ...this.galat, kamar: 'Cocokkan kode kamar dulu.' };
+                    // Tetap tanpa akun: arahkan ke keterangan tautan reservasi
+                    this.galat = { ...this.galat, kamar: 'Masukkan token reservasi dulu.' };
                     this.$nextTick(() => this.$refs.panel.querySelector('[data-isian="kamar"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
                     return;
                 }
@@ -844,10 +1100,14 @@
                         },
                         body: JSON.stringify({
                             ...(this.jenis === 'luar' ? this.isi : {
-                                serving_type: this.isi.serving_type, note: this.isi.note, metode: this.tagih === 'sekarang' ? this.isi.metode : null,
+                                serving_type: this.isi.serving_type, note: this.isi.note, meja: this.isi.serving_type === 'dine_in' ? this.isi.meja : null, metode: this.tagih === 'sekarang' ? this.isi.metode : null,
                                 reservation_room_id: this.kamarId, tagih: this.tagih,
                             }),
+                            jadwal: this.waktu === 'nanti' && this.jam ? `${this.tanggal} ${this.jam}` : null,
                             items: this.daftar.map((b) => ({ id: b.id, qty: b.qty, note: b.note || null })),
+                            // Token sekali pakai: kiriman ganda diarahkan ke pesanan yang sama
+                            _sekali: cfg.tokenSekali,
+                            _mulai: cfg.mulai,
                         }),
                     });
                     const data = await res.json().catch(() => ({}));
@@ -857,7 +1117,6 @@
                         const keStatus = () => {
                             this.keranjang = {}; this.catatan = {};
                             simpanan.tulis({}); simpananCatatan.tulis({});
-                            if (this.perluBayar) { try { localStorage.setItem('wt.metode-bayar', this.isi.metode); } catch { /* mode privat */ } }
                             window.location.href = data.status_url;
                         };
                         // Halaman pesanan langsung menampilkan nomor VA atau QRIS untuk metode yang dipilih
@@ -869,8 +1128,11 @@
                         const pesan = {};
                         for (const [k, v] of Object.entries(data.errors)) pesan[k.split('.')[0]] ??= v[0];
                         if (pesan.items) gagal(pesan.items);
-                        if (pesan.serving_type || pesan.kamar) this.langkah = 1;
-                        if (pesan.kamar) { this.kamarId = null; this.kamarList = []; }
+                        // Penangkal bot atau batas percobaan: pesan di toast, isian tetap
+                        if (pesan.aksi) gagal(pesan.aksi);
+                        if (pesan.serving_type || pesan.kamar || pesan.jadwal) this.langkah = 1;
+                        if (pesan.jadwal) this.waktu = 'nanti';
+                        if (pesan.kamar) gagal(pesan.kamar);
                         this.galat = pesan;
                     } else if (res.status === 422 && data.hapus) {
                         const k = { ...this.keranjang };
@@ -879,9 +1141,9 @@
                         this.langkah = 1;
                         gagal(data.pesan);
                     } else if (res.status === 419) {
-                        gagal('Sesi Anda sudah berakhir. Muat ulang halaman, lalu coba lagi.');
+                        gagal('Halaman sudah terlalu lama dibuka. Muat ulang halaman lalu coba lagi.');
                     } else if (res.status === 429) {
-                        gagal('Terlalu banyak percobaan. Tunggu sebentar, lalu coba lagi.');
+                        gagal(data.pesan || 'Terlalu banyak percobaan. Tunggu sebentar, lalu coba lagi.');
                     } else {
                         gagal(data.pesan || 'Terjadi kesalahan. Silakan coba lagi.');
                     }
@@ -893,11 +1155,14 @@
 
             get kata() { return this.cari.trim().toLowerCase(); },
             cocok(nama) { return !this.kata || nama.includes(this.kata); },
-            jumlahCocok(g) { return g.menu.filter((n) => this.cocok(n)).length; },
+            // Saat mencari, bagian rekomendasi chef disembunyikan: menunya sudah ikut di kelompok aslinya (tidak dihitung dua kali)
+            jumlahCocok(g) { return g.chef && this.kata ? 0 : g.menu.filter((n) => this.cocok(n)).length; },
             get grupTampil() { return this.grup.filter((g) => this.jumlahCocok(g) > 0); },
             get totalCocok() { return this.grup.reduce((a, g) => a + this.jumlahCocok(g), 0); },
 
             init() {
+                // Reservasi awal (tautan, token di session, atau satu-satunya milik akun): kamar dan jadwalnya
+                this.pilihReservasi(this.reservasiKode);
                 // Muat keranjang tersimpan; menu yang sudah tidak tersedia dibuang
                 this.keranjang = Object.fromEntries(Object.entries(simpanan.baca())
                     .filter(([id, qty]) => katalog[id] && Number.isInteger(qty) && qty > 0).map(([id, qty]) => [id, Math.min(qty, 20)]));

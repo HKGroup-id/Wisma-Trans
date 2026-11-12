@@ -18,12 +18,17 @@
 
     window.wtGabung = (...bagian) => Object.defineProperties({}, Object.assign({}, ...bagian.map((b) => Object.getOwnPropertyDescriptors(b))));
 
-    // maksMalam: 30 untuk reservasi umum (ReservasiService::MAKS_MALAM); pengajuan instansi memberi batasnya sendiri dan pesanMaks
-    window.wtRentangInap = ({ hariIni, masuk = null, keluar = null, maksMalam = 30, pesanMaks = null }) => {
+    // maksMalam: 30 untuk reservasi umum (ReservasiService::MAKS_MALAM); pengajuan instansi memberi batasnya sendiri dan pesanMaks.
+    // Batas tambahan (ubah tanggal di halaman status): maks = check-in paling lambat, malamMin = jumlah malam paling sedikit,
+    // pembanding = { masuk, keluar } tanggal menginap saat ini (diberi titik). Tanpa opsi itu perilakunya sama seperti sebelumnya.
+    window.wtRentangInap = ({ hariIni, masuk = null, keluar = null, maksMalam = 30, pesanMaks = null, maks = null, malamMin = 1, pembanding = null }) => {
         const T = window.wtTanggal;
         const awal = masuk && masuk >= hariIni ? masuk : hariIni;
         return {
             hariIni,
+            maks,
+            malamMin,
+            pembanding,
             masuk: awal,
             keluar: keluar && keluar > awal ? keluar : T.tambahHari(awal, 1),
             kalender: false,
@@ -63,7 +68,8 @@
                             : dalam ? 'inset-x-0'
                             : iso === this.masuk && akhir > this.masuk ? 'left-1/2 right-0'
                             : iso === akhir ? 'left-0 right-1/2' : null;
-                        hari.push({ kunci: iso, iso, tgl: d, lalu: iso < this.hariIni, hariIni: iso === this.hariIni, ujung, dalam, pita });
+                        const lama = this.pembanding && iso >= this.pembanding.masuk && iso <= this.pembanding.keluar;
+                        hari.push({ kunci: iso, iso, tgl: d, lalu: iso < this.hariIni, tutup: this.tertutup(iso), hariIni: iso === this.hariIni, lama, ujung, dalam, pita });
                     }
                     return { kunci, judul: new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' }), hari };
                 });
@@ -73,6 +79,14 @@
             namaHari(iso) { return T.tanggal(iso).toLocaleDateString('id-ID', { weekday: 'long', timeZone: 'UTC' }); },
             hariPendek(iso) { return T.tanggal(iso).toLocaleDateString('id-ID', { weekday: 'short', timeZone: 'UTC' }); },
             labelHari(iso) { return T.tanggal(iso).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }); },
+            // Tanggal yang tidak bisa dipilih: sebelum hari ini; saat memilih check-in, setelah batas maks; saat memilih check-out,
+            // yang membuat jumlah malam kurang dari malamMin (tanggal sebelum check-in tetap bisa diklik untuk memilih check-in baru)
+            tertutup(iso) {
+                if (iso < this.hariIni) return true;
+                const pilihKeluar = this.tahap === 'keluar' && iso > this.masuk;
+                if (pilihKeluar) return T.selisih(this.masuk, iso) < this.malamMin;
+                return this.maks !== null && iso > this.maks;
+            },
             bukaKalender(ujung) {
                 this.saatBukaKalender?.();
                 this.tahap = ujung === 'keluar' ? 'keluar' : 'masuk';
@@ -92,7 +106,7 @@
                 this.bulanAwal = T.tambahBulan(this.bulanAwal, n);
             },
             pilih(iso) {
-                if (iso < this.hariIni) return;
+                if (this.tertutup(iso)) return;
                 // Klik pertama = check-in; klik kedua setelahnya = check-out
                 if (this.tahap === 'masuk' || iso <= this.masuk) {
                     this.masuk = iso;
@@ -108,8 +122,19 @@
                 this.tahap = 'masuk';
             },
             setDurasi(n) {
+                if (n < this.malamMin) return;
                 this.keluar = T.tambahHari(this.masuk, n);
                 this.tahap = 'masuk';
+            },
+            // Jumlah malam yang diketik tamu: di luar batas dipotong ke batasnya (dengan pesan bila melebihi maksMalam)
+            aturMalam(nilai) {
+                let n = parseInt(nilai, 10);
+                if (Number.isNaN(n) || n < 1) return;
+                if (n > maksMalam) {
+                    Alpine.store('toasts').tampil(pesanMaks ?? 'Maksimal ' + maksMalam + ' malam per pemesanan. Hubungi kami untuk menginap lebih lama.', '#E8AC45');
+                    n = maksMalam;
+                }
+                this.setDurasi(Math.max(n, this.malamMin));
             },
         };
     };

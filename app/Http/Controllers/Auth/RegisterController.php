@@ -7,6 +7,7 @@ use App\Http\Controllers\Auth\Concerns\RedirectsAfterLogin;
 use App\Http\Controllers\Controller;
 use App\Rules\EmailWajar;
 use App\Rules\NomorHp;
+use App\Support\BatasPublik;
 use App\Support\PersonName;
 use App\Support\Phone;
 use Illuminate\Http\JsonResponse;
@@ -14,6 +15,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class RegisterController extends Controller
 {
@@ -55,6 +57,12 @@ class RegisterController extends Controller
             'password_confirmation.same' => 'Tidak sesuai.',
         ]);
         unset($data['password_confirmation']);
+        // Batas pendaftaran per nomor WhatsApp dan per IP; galat tampil di formulir daftar (bag register)
+        try {
+            BatasPublik::periksa('daftar', $data['phone'], 'phone');
+        } catch (ValidationException $e) {
+            throw $e->errorBag('register');
+        }
 
         [$user, $linkedOrders] = $register->handle($data, 'register');
 

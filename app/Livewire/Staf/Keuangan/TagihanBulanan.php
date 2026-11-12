@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Staf\Keuangan;
 
+use App\Livewire\Staf\Concerns\DengarDenyut;
+use App\Livewire\Staf\Concerns\IsianBayar;
 use App\Models\BillingStatement;
 use App\Models\Institution;
 use App\Models\Invoice;
@@ -24,6 +26,7 @@ use Livewire\WithPagination;
  */
 class TagihanBulanan extends Component
 {
+    use DengarDenyut, IsianBayar;
     use WithPagination;
 
     #[Url(except: '')]
@@ -47,15 +50,19 @@ class TagihanBulanan extends Component
 
     public bool $formBayar = false;
 
-    public string $jumlah = '';
-
-    public string $metode = 'bank_transfer';
-
-    public string $referensi = '';
-
     public function mount(): void
     {
         Gate::authorize('manage-receivables');
+        // Dari "Terima bayar" di halaman Nota: ?lihat=5&bayar=1 membuka tagihan itu beserta isian pembayarannya
+        if ($id = request()->integer('lihat')) {
+            $s = BillingStatement::find($id);
+            if ($s) {
+                $this->open($s->id);
+                if (request()->boolean('bayar') && in_array($s->status, ['issued', 'partially_paid', 'overdue'], true)) {
+                    $this->bukaBayar();
+                }
+            }
+        }
     }
 
     public function updated(string $nama): void
@@ -68,14 +75,28 @@ class TagihanBulanan extends Component
     public function open(int $id): void
     {
         $this->selectedId = BillingStatement::findOrFail($id)->id;
-        $this->reset('formBayar', 'jumlah', 'referensi');
+        $this->tutupBayar();
         $this->resetValidation();
+    }
+
+    /** Form pencatatan pembayaran dari instansi (form bersama IsianBayar), nominal bawaan = sisa tagihan. */
+    public function bukaBayar(): void
+    {
+        Gate::authorize('manage-receivables');
+        $this->formBayar = true;
+        $this->kosongkanIsianBayar($this->terpilih()->sisa(), 'bank_transfer');
+    }
+
+    public function tutupBayar(): void
+    {
+        $this->formBayar = false;
+        $this->kosongkanIsianBayar(null, 'bank_transfer');
     }
 
     public function close(): void
     {
         $this->selectedId = null;
-        $this->reset('formBayar', 'jumlah', 'referensi');
+        $this->tutupBayar();
     }
 
     public function bukaSusun(): void
@@ -137,20 +158,26 @@ class TagihanBulanan extends Component
     public function bayar(PembayaranService $pembayaran): void
     {
         Gate::authorize('manage-receivables');
-        $this->jumlah = preg_replace('/\D/', '', $this->jumlah);
-        $this->validate([
-            'jumlah' => ['required', 'numeric', 'min:1'],
-            'metode' => ['required', Rule::in(array_keys(PiutangInstansi::METODE))],
-            'referensi' => ['nullable', 'string', 'max:100'],
-        ], ['jumlah.*' => 'Isi jumlah yang diterima.']);
-        $pembayaran->catatTagihanBulanan($this->terpilih(), (float) $this->jumlah, $this->metode, Auth::user(), trim($this->referensi) !== '' ? 'Ref: '.trim($this->referensi) : null);
-        $this->reset('formBayar', 'jumlah', 'referensi');
-        $this->dispatch('toast', teks: 'Pembayaran tagihan bulanan dicatat.');
+        $s = $this->terpilih();
+        [$jumlah, $catatan] = $this->periksaIsianBayar($s->sisa(), 'Dari instansi', PiutangInstansi::METODE);
+        $pembayaran->catatTagihanBulanan($s, $jumlah, $this->metode, Auth::user(), $catatan);
+        $this->tutupBayar();
+        $this->dispatch('toast', teks: 'Pembayaran tagihan bulanan '.FolioService::rp($jumlah).' dicatat.');
     }
 
     private function terpilih(): BillingStatement
     {
         return BillingStatement::findOrFail((int) $this->selectedId);
+    }
+
+    protected function areaDenyut(): array
+    {
+        return ['pembayaran', 'tagihan'];
+    }
+
+    protected function sedangSibuk(): bool
+    {
+        return $this->selectedId !== null || $this->formSusun || $this->formBayar;
     }
 
     public function render(): View

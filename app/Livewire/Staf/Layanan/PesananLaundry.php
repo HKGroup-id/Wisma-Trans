@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Staf\Layanan;
 
+use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Models\ReservationRoom;
 use App\Models\ServiceOrder;
 use App\Rules\NomorHp;
@@ -26,6 +27,8 @@ use Livewire\Component;
  */
 class PesananLaundry extends Component
 {
+    use DengarDenyut;
+
     /** aktif | selesai | batal */
     #[Url(except: 'aktif')]
     public string $tab = 'aktif';
@@ -224,6 +227,16 @@ class PesananLaundry extends Component
             ->where('status', 'checked_in')->whereHas('reservation', fn ($q) => $q->where('status', 'checked_in'))
             ->get()->sortBy(fn ($b) => $b->room?->room_number)
             ->mapWithKeys(fn ($b) => [$b->id => 'Kamar '.$b->room?->room_number.' · '.$b->reservation->customer?->full_name]);
+    }
+
+    protected function areaDenyut(): array
+    {
+        return ['layanan'];
+    }
+
+    protected function sedangSibuk(): bool
+    {
+        return $this->selectedId !== null || $this->formTerima;
     }
 
     public function render(): View

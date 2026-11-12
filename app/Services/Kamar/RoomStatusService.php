@@ -17,8 +17,11 @@ use Illuminate\Validation\ValidationException;
  */
 class RoomStatusService
 {
-    /** Proses sistem yang boleh mengganti status tanpa cek peran pengubah; tabel perpindahan tetap berlaku. */
-    public const SUMBER_SISTEM = ['maintenance'];
+    /**
+     * Proses sistem yang boleh mengganti status tanpa cek peran pengubah; tabel perpindahan tetap berlaku.
+     * Check-in, check-out, dan pindah kamar mengubah Siap/Terisi yang tidak boleh diubah bebas dari Papan Status.
+     */
+    public const SUMBER_SISTEM = ['maintenance', 'check-in', 'check-out', 'pindah-kamar'];
 
     /**
      * @param  User|null  $by  pengubah; bila kosong memakai pengguna yang sedang masuk.

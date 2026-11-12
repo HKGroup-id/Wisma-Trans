@@ -36,6 +36,7 @@
         <p>Maaf, ada masalah di server kami. Tim kami sudah mencatatnya. Silakan coba lagi beberapa saat lagi.</p>
         <div class="tombol">
             <a href="{{ url('/') }}" class="utama">Kembali ke beranda</a>
+            <a href="{{ url('/cek-pesanan') }}" class="garis">Cek Pesanan</a>
             <a href="javascript:location.reload()" class="garis">Coba lagi</a>
         </div>
     </main>

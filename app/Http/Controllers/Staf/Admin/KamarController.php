@@ -47,30 +47,45 @@ class KamarController extends MasterController
         ]);
     }
 
+    public function create(): View
+    {
+        $tipe = RoomType::orderBy('base_price')->get();
+
+        return view('staf.admin.form.kamar', ['kamar' => null, 'tipe' => $tipe,
+            // lantaiManual: setelah lantai diisi sendiri, lantai tidak lagi mengikuti nomor kamar
+            'isi' => ['room_number' => '', 'floor' => '', 'room_type_id' => (string) $tipe->first()?->id, 'bed_type' => 'double', 'lantaiManual' => false]]);
+    }
+
+    public function edit(Room $kamar): View
+    {
+        return view('staf.admin.form.kamar', ['kamar' => $kamar, 'tipe' => RoomType::orderBy('base_price')->get(),
+            'isi' => ['room_number' => $kamar->room_number, 'floor' => $kamar->floor, 'room_type_id' => (string) $kamar->room_type_id, 'bed_type' => $kamar->bed_type, 'lantaiManual' => true]]);
+    }
+
     public function store(RoomRequest $request): JsonResponse|RedirectResponse
     {
         // Kamar baru selalu berstatus available (nilai bawaan kolom status)
-        Room::create($request->validated() + ['is_active' => true]);
+        $kamar = Room::create($request->validated() + ['is_active' => true]);
 
-        return $this->selesai($request, 'Kamar berhasil ditambahkan.');
+        return $this->selesai($request, 'Kamar berhasil ditambahkan.', route('staf.kamar.index'), $kamar->id);
     }
 
     public function update(RoomRequest $request, Room $kamar): JsonResponse|RedirectResponse
     {
         $kamar->update($request->validated());
 
-        return $this->selesai($request, 'Kamar berhasil diubah.');
+        return $this->selesai($request, 'Kamar berhasil diubah.', route('staf.kamar.index'), $kamar->id);
     }
 
     /** Nonaktifkan / aktifkan. Mengaktifkan lagi tidak mengubah status kamar. */
-    public function toggle(Room $kamar): RedirectResponse
+    public function toggle(Room $kamar): JsonResponse|RedirectResponse
     {
         if ($kamar->is_active && $kamar->status->isOccupied()) {
-            return back()->with('error', 'Kamar sedang terisi tamu, tidak bisa dinonaktifkan.');
+            return $this->tolakAktif('Kamar sedang terisi tamu, tidak bisa dinonaktifkan.');
         }
         // Kamar yang sudah ditetapkan untuk reservasi mendatang tidak boleh hilang dari daftar
         if ($kamar->is_active && ($pesan = $kamar->pemesananBerjalan(['booked', 'checked_in'])->first())) {
-            return back()->with('error', "Kamar {$kamar->room_number} sudah dipesan untuk {$pesan->keterangan()}. Pindahkan reservasinya dulu.");
+            return $this->tolakAktif("Kamar {$kamar->room_number} sudah dipesan untuk {$pesan->keterangan()}. Pindahkan reservasinya dulu.");
         }
 
         return $this->balikAktif($kamar, 'Kamar '.$kamar->room_number);

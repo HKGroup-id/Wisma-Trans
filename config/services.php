@@ -41,8 +41,7 @@ return [
         'server_key' => env('MIDTRANS_SERVER_KEY'),
         'client_key' => env('MIDTRANS_CLIENT_KEY'),
         'is_production' => (bool) env('MIDTRANS_IS_PRODUCTION', false),
-        // Batas waktu bayar pesanan makanan (menit)
-        'batas_bayar_menit' => 60,
+        // Batas waktu bayar pesanan makanan: App\Services\Layanan\JadwalResto::batasBayar (Pengaturan › Restoran)
     ],
 
     // WhatsApp lewat Fonnte (https://fonnte.com). Kosong = pesan tidak dikirim, hanya dicatat di log.

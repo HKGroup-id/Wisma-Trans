@@ -29,12 +29,37 @@ class UnitFasilitasController extends MasterController
         return 'Lantai '.$kamar->floor;
     }
 
+    public function create(): View
+    {
+        return $this->formulir(null);
+    }
+
+    public function edit(FacilityUnit $unit): View
+    {
+        return $this->formulir($unit);
+    }
+
+    private function formulir(?FacilityUnit $u): View
+    {
+        $fasilitas = Facility::orderBy('name')->get();
+
+        return view('staf.admin.form.unit-fasilitas', [
+            'unit' => $u,
+            'isi' => $u ? [
+                'facility_id' => (string) $u->facility_id, 'unit_label' => $u->unit_label, 'area_label' => $u->area_label,
+                'room_id' => $u->room_id ? (string) $u->room_id : '', 'installed_at' => $u->installed_at?->toDateString() ?? '',
+            ] : ['facility_id' => (string) $fasilitas->firstWhere('is_maintainable', true)?->id, 'unit_label' => '', 'area_label' => '', 'room_id' => '', 'installed_at' => ''],
+            'fasilitas' => $fasilitas,
+            'kamar' => Room::orderBy('room_number')->get(['id', 'room_number', 'floor']),
+        ]);
+    }
+
     public function store(Request $request): JsonResponse|RedirectResponse
     {
         $data = $this->validasi($request);
-        FacilityUnit::create($data + ['is_active' => true]);
+        $unit = FacilityUnit::create($data + ['is_active' => true]);
 
-        return $this->selesai($request, "Unit {$data['unit_label']} ditambahkan.");
+        return $this->selesai($request, "Unit {$data['unit_label']} ditambahkan.", route('staf.unit-fasilitas.index'), $unit->id);
     }
 
     public function update(Request $request, FacilityUnit $unit): JsonResponse|RedirectResponse
@@ -42,16 +67,16 @@ class UnitFasilitasController extends MasterController
         $data = $this->validasi($request, $unit);
         $unit->update($data);
 
-        return $this->selesai($request, "Unit {$data['unit_label']} disimpan.");
+        return $this->selesai($request, "Unit {$data['unit_label']} disimpan.", route('staf.unit-fasilitas.index'), $unit->id);
     }
 
     /** Unit yang masih punya laporan kerusakan terbuka tidak bisa dinonaktifkan, supaya laporannya tidak kehilangan unit. */
-    public function toggle(FacilityUnit $unit): RedirectResponse
+    public function toggle(FacilityUnit $unit): JsonResponse|RedirectResponse
     {
         if ($unit->is_active) {
             $terbuka = $unit->maintenanceRequests()->whereIn('status', ['reported', 'in_progress'])->orderBy('reported_at')->pluck('request_code');
             if ($terbuka->isNotEmpty()) {
-                return back()->with('error', "Unit {$unit->unit_label} masih punya laporan kerusakan yang belum selesai ({$terbuka->implode(', ')}). Selesaikan atau batalkan laporannya dulu.");
+                return $this->tolakAktif("Unit {$unit->unit_label} masih punya laporan kerusakan yang belum selesai ({$terbuka->implode(', ')}). Selesaikan atau batalkan laporannya dulu.");
             }
         }
 

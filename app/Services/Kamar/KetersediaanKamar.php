@@ -4,6 +4,7 @@ namespace App\Services\Kamar;
 
 use App\Enums\RoomStatus;
 use App\Models\Room;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -111,6 +112,14 @@ class KetersediaanKamar
     public function bebas(int $roomId, CarbonInterface $masuk, CarbonInterface $keluar, ?int $kecuali = null): bool
     {
         return ! $this->pemakaian($masuk, $keluar, $kecuali)->where('rr.room_id', $roomId)->exists();
+    }
+
+    /** Malam pertama kamar itu dipakai reservasi lain di rentang itu (null bila bebas), misalnya untuk perpanjangan yang bentrok. */
+    public function dipesanMulai(int $roomId, CarbonInterface $masuk, CarbonInterface $keluar, ?int $kecuali = null): ?CarbonImmutable
+    {
+        $mulai = $this->pemakaian($masuk, $keluar, $kecuali)->where('rr.room_id', $roomId)->min('rr.check_in_date');
+
+        return $mulai ? CarbonImmutable::parse(max($mulai, $masuk->toDateString())) : null;
     }
 
     private function kamarSiapJual(?array $tipe)

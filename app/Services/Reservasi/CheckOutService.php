@@ -14,6 +14,7 @@ use App\Services\Keuangan\PembayaranService;
 use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Services\Pelanggan\ProfilPelanggan;
 use App\Services\SmartCleaning\TugasHousekeepingService;
+use App\Support\KunciAksi;
 use App\Support\Nomor;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -43,6 +44,11 @@ class CheckOutService
      * @return array{akhir: bool, lebih: float}
      */
     public function proses(Reservation $r, array $kamarIds, array $opsi, User $oleh): array
+    {
+        return KunciAksi::jalankan('checkout:reservasi:'.$r->id, 60, fn () => $this->prosesTanpaKunci($r, $kamarIds, $opsi, $oleh));
+    }
+
+    private function prosesTanpaKunci(Reservation $r, array $kamarIds, array $opsi, User $oleh): array
     {
         $kamarIds = array_values(array_unique(array_map('intval', $kamarIds)));
         if ($kamarIds === []) {
@@ -155,7 +161,7 @@ class CheckOutService
             foreach ($keluar as $b) {
                 $room = $b->room;
                 if ($room && $room->status->canTransitionTo(RoomStatus::VacantDirty)) {
-                    $this->statusKamar->change($room, RoomStatus::VacantDirty, 'Check-out '.$r->reservation_code, $oleh);
+                    $this->statusKamar->change($room, RoomStatus::VacantDirty, 'Check-out '.$r->reservation_code, $oleh, 'check-out');
                     app(TugasHousekeepingService::class)->sinkron($room, $room->fresh()->status, $oleh);
                 }
             }

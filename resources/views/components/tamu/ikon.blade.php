@@ -15,7 +15,7 @@
         };
     }
 @endphp
-<svg {{ $attributes->merge(['class' => 'flex-none']) }} width="{{ $ukuran }}" height="{{ $ukuran }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<svg {{ $attributes->merge(['class' => 'flex-none']) }} width="{{ $ukuran }}" height="{{ $ukuran }}" viewBox="0 0 24 24" @if ($nama === 'topi-chef-isi') fill="currentColor" @else fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" @endif aria-hidden="true">
     @switch($nama)
         @case('orang')
             <path d="M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>
@@ -50,6 +50,12 @@
         @case('dompet')
             <rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>
             @break
+        @case('kartu')
+            <rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M2.5 10h19M6.5 15h4"/>
+            @break
+        @case('centang')
+            <path d="m5 12.5 4.5 4.5L19 7.5"/>
+            @break
         @case('gedung')
             <path d="M3 21h18M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M10 21v-3h4v3"/>
             @break
@@ -58,6 +64,9 @@
             @break
         @case('kanan')
             <path d="m9 18 6-6-6-6"/>
+            @break
+        @case('bawah')
+            <path d="m6 9 6 6 6-6"/>
             @break
         @case('perbesar')
             <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>
@@ -88,6 +97,57 @@
             @break
         @case('antar')
             <circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>
+            @break
+        @case('sarapan')
+            <path d="M4 8h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6Z"/><path d="M17 9h1a3 3 0 0 1 0 6h-1.3M8 2v3M12 2v3"/>
+            @break
+        @case('extra-bed')
+            <path d="M2 19v-6a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v6M2 16h15"/><path d="M5 11V9a1.5 1.5 0 0 1 1.5-1.5H9A1.5 1.5 0 0 1 10.5 9v2"/><path d="M20 3v6M17 6h6"/>
+            @break
+        @case('kalender-silang')
+            <rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M10 14l4 4M14 14l-4 4"/>
+            @break
+        @case('kalender-panah')
+            <rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 16h8M13 13l3 3-3 3"/>
+            @break
+        @case('panah-kanan')
+            <path d="M5 12h14M13 6l6 6-6 6"/>
+            @break
+        @case('gembok')
+            <rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+            @break
+        @case('mata')
+            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>
+            @break
+        @case('mata-tutup')
+            <path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6A17.4 17.4 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M2 2l20 20M9.9 9.9a3 3 0 0 0 4.2 4.2"/>
+            @break
+        @case('kamera')
+            <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3Z"/><circle cx="12" cy="13" r="3.5"/>
+            @break
+        @case('batal')
+            <circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>
+            @break
+        @case('tautan')
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+            @break
+        @case('perangkat')
+            <rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/>
+            @break
+        @case('telepon')
+            <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/>
+            @break
+        @case('grid')
+            <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+            @break
+        @case('topi-chef')
+            {{-- Topi chef (toque): rekomendasi chef --}}
+            <path d="M7 17v-2.8a3.5 3.5 0 0 1 .6-6.9 4.5 4.5 0 0 1 8.8 0 3.5 3.5 0 0 1 .6 6.9V17Z"/><path d="M7 17v3a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-3M10.5 17v-2.5M13.5 17v-2.5"/>
+            @break
+        @case('topi-chef-isi')
+            {{-- Topi chef versi isi (tanpa garis tepi) untuk lencana Rekomendasi Chef di samping nama menu --}}
+            <path d="M16.5 6.1A4.5 4.5 0 0 0 7.5 6.1 4 4 0 0 0 7 14v1h10v-1a4 4 0 0 0-.5-7.9Z"/>
+            <path d="M7 16.5h10V19a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19Z"/>
             @break
         @default
             <path d="M20 6 9 17l-5-5"/>

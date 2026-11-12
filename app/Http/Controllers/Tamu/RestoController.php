@@ -3,17 +3,24 @@
 namespace App\Http\Controllers\Tamu;
 
 use App\Http\Controllers\Controller;
+use App\Models\Reservation;
 use App\Models\Service;
+use App\Models\User;
 use App\Services\Keuangan\PembayaranMidtrans;
-use App\Services\Reservasi\KodeKamar;
+use App\Services\Layanan\JadwalResto;
+use App\Services\Reservasi\AksesReservasi;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Validation\ValidationException;
-use Illuminate\View\View;
 
-/** Katalog menu restoran untuk tamu. Tamu hanya melihat; pemesanan lewat staf, telepon kamar, atau WhatsApp. */
+/** Katalog menu restoran untuk tamu, pemesanan online (tamu luar dan tamu menginap lewat token reservasi). */
 class RestoController extends Controller
 {
-    public function __invoke(Request $request, KodeKamar $kodeKamar): View
+    /** Judul bagian menu rekomendasi chef di halaman Resto (bukan menu_group). */
+    public const REKOMENDASI = 'Rekomendasi Chef';
+
+    public function __invoke(Request $request, AksesReservasi $akses): Response
     {
         // Urutan kelompok mengikuti urutan menu di basis data (sama dengan menu cetak)
         $menu = Service::menuKafe()->orderBy('id')->get();
@@ -27,30 +34,84 @@ class RestoController extends Controller
             'email' => $user?->email ?? '',
         ];
 
-        // Tamu menginap: tautan /resto?t=KODE langsung dicocokkan (batas percobaan sama dengan isian kode kamar)
-        $kodeGalat = null;
-        $dariTautan = false;
-        if ($request->filled('t')) {
+        // Tautan bertoken reservasi /resto?reservasi=RSV-…&t=token (atau akun pemilik tanpa t): disimpan di session,
+        // jadi Laundry mengenali reservasi yang sama. Token salah dibatasi 10 kali per menit per IP (429).
+        $aksesGalat = null;
+        $statusHttp = 200;
+        $dibuka = null;
+        if ($request->filled('reservasi')) {
             try {
-                $dariTautan = (bool) $kodeKamar->cocokkan((string) $request->query('t'), (string) $request->ip());
+                $dibuka = $akses->buka(AksesReservasi::teks($request->input('reservasi')), AksesReservasi::teks($request->input('t')), $user, (string) $request->ip());
             } catch (ValidationException $e) {
-                $kodeGalat = collect($e->errors())->flatten()->first();
+                $aksesGalat = collect($e->errors())->flatten()->first();
+                $statusHttp = $e->status === 429 ? 429 : 200;
             }
         }
-        $kamarTamu = $kodeKamar->kamarUntuk($user, $kodeKamar->reservasiSesi());
+        // Reservasi yang dibuka tetapi statusnya belum atau tidak lagi berhak: keterangan, tetap bisa pesan sebagai tamu luar
+        $aksesInfo = $dibuka ? AksesReservasi::keterangan($dibuka) : null;
+        // Reservasi aktif dari session (tautan atau token) dan akun: ringkasan, kamar, dan jadwal masing-masing
+        $reservasi = self::daftar($akses, $user);
+        $aktifDibuka = $dibuka && $reservasi->contains('kode', $dibuka->reservation_code);
+        // Tab "Tamu menginap" langsung aktif bila dibuka lewat tautan, sudah cocok di session, atau akun sedang menginap
+        $jenisAwal = $aktifDibuka || $akses->reservasiSesi() && $reservasi->isNotEmpty() || $reservasi->contains('tahap', 'menginap') ? 'menginap' : 'luar';
+        $reservasiAwal = $aktifDibuka ? $dibuka->reservation_code : ($reservasi->count() === 1 ? $reservasi->first()['kode'] : null);
 
-        return view('tamu.resto', [
+        return response()->view('tamu.resto', [
             'title' => 'Resto dan Kafe',
-            'grup' => $menu->groupBy(fn (Service $s) => $s->menu_group ?: 'Lainnya'),
+            // Rekomendasi Chef (is_recommended) di urutan pertama; menunya tetap tampil juga di kelompok aslinya
+            'grup' => collect($menu->contains->direkomendasikan() ? [self::REKOMENDASI => $menu->filter->direkomendasikan()->values()] : [])
+                ->union(Service::kelompokkan($menu)),
             'terlaris' => $menu->whereIn('id', $ids)->sortBy(fn (Service $s) => array_search($s->id, $ids))->values(),
             // Hanya menu berharga tetap yang tidak sedang habis yang dapat dipesan online; menu sesuai ukuran dipesan di tempat
             'katalog' => $menu->whereNotNull('price')->reject(fn (Service $s) => $s->habis())->mapWithKeys(fn (Service $s) => [$s->id => ['nama' => $s->name, 'harga' => (int) $s->price]]),
             'pemesan' => $pemesan,
             'bayarOnline' => PembayaranMidtrans::siap(),
-            'kamarTamu' => $kamarTamu,
-            // Datang lewat tautan kode kamar: pilihan tamu menginap langsung aktif
-            'jenisAwal' => $dariTautan || $kodeGalat ? 'menginap' : 'luar',
-            'kodeGalat' => $kodeGalat,
-        ]);
+            'reservasi' => $reservasi,
+            'reservasiAwal' => $reservasiAwal,
+            'jenisAwal' => $jenisAwal,
+            'aksesGalat' => $aksesGalat,
+            'aksesInfo' => $aksesInfo,
+            // Pilihan "Jadwalkan": slot 30 menit di jam operasional; pra-pesan dibatasi jam check-in dan check-out
+            'jadwal' => JadwalResto::pilihan(),
+            // Pesan sekarang hanya selama Resto buka (pesanan siap sebelum tutup); di luar itu pilihan Sekarang nonaktif
+            'sekarangBisa' => JadwalResto::sekarangBisa(),
+            'bukaLagi' => JadwalResto::teksBukaLagi(),
+            'jamBuka' => JadwalResto::teksJamBuka(),
+            'urlCekPesanan' => route('cek'),
+        ], $statusHttp);
+    }
+
+    /**
+     * Isian "Token reservasi" di tab Tamu menginap (AksesReservasi::cocokkanToken). Mengembalikan daftar reservasi aktif
+     * (yang baru cocok di urutan pertama) beserta kamar dan jadwalnya.
+     */
+    public function cocokkanToken(Request $request, AksesReservasi $akses): JsonResponse
+    {
+        try {
+            $r = $akses->cocokkanToken(AksesReservasi::teks($request->input('token')), (string) $request->ip());
+        } catch (ValidationException $e) {
+            return response()->json(['pesan' => collect($e->errors())->flatten()->first()], $e->status === 429 ? 429 : 422);
+        }
+
+        return response()->json(['reservasi' => self::daftar($akses, $request->user()), 'kode' => $r->reservation_code]);
+    }
+
+    /** "Ganti token": lupakan reservasi di session; reservasi milik akun yang masuk tetap tersedia. */
+    public function lupakanToken(Request $request, AksesReservasi $akses): JsonResponse
+    {
+        $akses->lupakan();
+
+        return response()->json(['reservasi' => self::daftar($akses, $request->user())]);
+    }
+
+    /** Reservasi aktif untuk Resto: ringkasan, kamar, keterangan pra-pesan, dan pilihan jadwal (JadwalResto::pilihan). */
+    private static function daftar(AksesReservasi $akses, ?User $user)
+    {
+        return $akses->daftarAktif($user)->map(fn (Reservation $r) => $akses->ringkas($r) + [
+            'keterangan' => AksesReservasi::tahap($r) === 'prapesan' ? JadwalResto::teksPraPesan($r) : null,
+            'jadwal' => JadwalResto::pilihan($r),
+            // Dari token atau tautan di session (bukan hanya akun): tautan "Ganti token"
+            'sesi' => $r->id === $akses->reservasiSesi(),
+        ])->values();
     }
 }

@@ -195,6 +195,40 @@ class PembagianTugasService
     }
 
     /**
+     * Satu kamar yang baru kotor dari Papan Status (tamu minta dibersihkan, atau kamar Siap perlu dibersihkan ulang):
+     * langsung ditugaskan ke staf Housekeeping hadir dengan beban paling ringan (Greedy yang sama dengan pembagian harian).
+     * Null bila kamar sudah punya tugas terbuka hari itu atau belum ada staf yang bisa menerima; kamar tetap masuk
+     * Prioritas Pembersihan untuk dibagi Manager.
+     */
+    public function tugaskanSatu(Room $room, User $oleh, ?Carbon $tanggal = null): ?HousekeepingTask
+    {
+        $tanggal ??= today();
+
+        return DB::transaction(function () use ($room, $oleh, $tanggal) {
+            $hari = $tanggal->toDateString();
+            $ada = HousekeepingTask::where('room_id', $room->id)->whereDate('task_date', $hari)->whereIn('status', HousekeepingTask::TERBUKA)->exists();
+            if ($ada || ! $room->status->isDirty()) {
+                return null;
+            }
+            $t = $this->tugas($room->loadMissing('roomType'), null);
+            $hasil = $this->greedy->bagi([$t], $this->staf($tanggal)->all(), (bool) config('housekeeping.greedy_rasio'));
+            foreach ($hasil['penugasan'] as $userId => $daftar) {
+                if ($daftar !== []) {
+                    $tugas = HousekeepingTask::create([
+                        'room_id' => $room->id, 'task_date' => $hari, 'cleaning_priority_item_id' => null, 'workload_point' => $t['poin'],
+                        'assignment_method' => 'greedy', 'status' => 'assigned', 'assigned_by' => $oleh->id,
+                    ]);
+                    $tugas->assignees()->create(['user_id' => $userId, 'workload_share' => $t['poin']]);
+
+                    return $tugas;
+                }
+            }
+
+            return null;
+        });
+    }
+
+    /**
      * Bagi ulang: tugas assigned (belum dimulai) hari itu dilepas lalu dibagi lagi bersama kamar yang belum terbagi.
      * Baris tugas dipakai ulang; tugas yang dilepas tetapi tidak muat atau kamarnya sudah tidak kotor dibatalkan.
      * Tugas yang sudah dimulai atau selesai tidak disentuh.

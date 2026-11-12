@@ -22,10 +22,12 @@
 
 <div>
     <div class="mb-4 flex flex-wrap items-center gap-3">
-        <button type="button" wire:click="hitung" wire:loading.attr="disabled" wire:target="hitung"
-                class="inline-flex h-10 items-center gap-2 rounded border-0 bg-clay-500 px-4 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70">
-            <span wire:loading.remove wire:target="hitung">Hitung prioritas sekarang</span><span wire:loading wire:target="hitung">Menghitung…</span>
-        </button>
+        @if ($bolehKelola)
+            <button type="button" wire:click="hitung" wire:loading.attr="disabled" wire:target="hitung"
+                    class="inline-flex h-10 items-center gap-2 rounded border-0 bg-clay-500 px-4 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70">
+                <span wire:loading.remove wire:target="hitung">Hitung prioritas sekarang</span><span wire:loading wire:target="hitung">Menghitung…</span>
+            </button>
+        @endif
         <span class="text-[13px] text-ink-500">
             @if ($batch)
                 Dihitung {{ $batch->generated_at->translatedFormat('j M Y, H.i') }} WITA oleh {{ $batch->generatedBy?->name ?? 'sistem' }} · {{ $batch->note }}
@@ -33,25 +35,31 @@
                 Belum ada perhitungan hari ini.
             @endif
         </span>
-        @if ($batch)
+        @if ($batch && $bolehKelola)
             <a href="{{ route('staf.housekeeping.pembagian') }}" class="ml-auto inline-flex h-10 items-center rounded bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900 hover:text-cream-50 hover:no-underline">Lanjut ke pembagian tugas</a>
         @endif
     </div>
 
     @error('batch')
-        <p class="mb-4 rounded-md border border-[rgba(212,81,74,.3)] bg-[rgba(212,81,74,.06)] px-4 py-3 text-[13px] text-status-dirty" role="alert">{{ $message }}</p>
+        <p class="mb-4 rounded-md border border-[rgba(212,81,74,.3)] bg-[rgba(212,81,74,.06)] px-4 py-3 text-[13px] text-status-dirty" role="alert" data-error>{{ $message }}</p>
     @enderror
 
     @if (count($kotorBaru))
         <div class="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-4 py-3 text-[13px] text-[#7A520C]" role="status">
-            <span class="flex-1">Ada {{ count($kotorBaru) }} kamar kotor sejak perhitungan terakhir ({{ implode(', ', $kotorBaru) }}). Hitung ulang?</span>
-            <button type="button" wire:click="hitung" class="wt-btn-sm">Hitung ulang</button>
+            <span class="flex-1">Ada {{ count($kotorBaru) }} kamar kotor sejak perhitungan terakhir ({{ implode(', ', $kotorBaru) }}).{{ $bolehKelola ? ' Hitung ulang?' : ' Manager akan menghitung ulang.' }}</span>
+            @if ($bolehKelola)
+                <button type="button" wire:click="hitung" class="wt-btn-sm">Hitung ulang</button>
+            @endif
         </div>
     @endif
 
+    @unless ($bolehKelola)
+        <p class="mb-4 mt-0 text-[13px] text-ink-500" data-keterangan-hk>Urutan kamar yang perlu dibersihkan lebih dulu. Perhitungan diatur oleh Manager.</p>
+    @endunless
+
     @if ($items->isEmpty())
         <div class="wt-card px-6 py-12 text-center text-sm text-ink-500">
-            {{ $batch ? 'Tidak ada kamar pada perhitungan terakhir.' : 'Tekan "Hitung prioritas sekarang" untuk menyusun urutan kamar yang perlu dibersihkan.' }}
+            {{ $batch ? 'Tidak ada kamar pada perhitungan terakhir.' : ($bolehKelola ? 'Tekan "Hitung prioritas sekarang" untuk menyusun urutan kamar yang perlu dibersihkan.' : 'Prioritas hari ini belum dihitung Manager.') }}
         </div>
     @else
         <div class="wt-card overflow-x-auto">

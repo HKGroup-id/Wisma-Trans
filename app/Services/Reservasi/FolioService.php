@@ -15,7 +15,7 @@ use Illuminate\Support\Collection;
 
 /**
  * Tagihan berjalan (folio) satu reservasi: kamar, layanan yang ditagihkan ke kamar, dan biaya terlambat check-out.
- * Hanya menghitung, tidak menyimpan apa pun. Dipakai layar Check-out, detail Daftar Reservasi, dan halaman tamu.
+ * Hanya menghitung, tidak menyimpan apa pun. Dipakai layar Check-out, halaman detail reservasi, dan halaman tamu.
  *
  * Tujuan layanan mengikuti skema layanan reservasi (perorangan selalu satu_nota):
  *   satu_nota  = ikut nota menginap
@@ -73,7 +73,7 @@ class FolioService
         return $r->invoices()->where('invoice_type', 'stay')->whereNull('period_start')->where('status', '!=', 'cancelled')->orderByDesc('id')->first();
     }
 
-    /** Nota periode menginap panjang instansi (tagihan bulanan), urut periode. */
+    /** Nota periode menginap panjang instansi (tagihan bulanan, atau per 30 malam untuk jatuh tempo setelah check-out), urut periode. */
     public function notaPeriode(Reservation $r): Collection
     {
         return $r->invoices()->where('invoice_type', 'stay')->whereNotNull('period_start')->where('status', '!=', 'cancelled')->orderBy('period_start')->get();
@@ -149,6 +149,7 @@ class FolioService
             ->filter(fn (?ReservationRoom $b) => $b && $b->malam() > 0)
             ->sortBy(fn (ReservationRoom $b) => [$b->check_in_date->toDateString(), $b->id])
             ->map(fn (ReservationRoom $b) => [
+                'baris' => $b->id,
                 'deskripsi' => $b->labelKamar().', '.$b->malam().' malam',
                 'tanggal' => $b->check_in_date,
                 'jumlah' => $b->malam(),
@@ -241,11 +242,36 @@ class FolioService
             'peringatan' => $peringatan,
             'akhir' => $akhir,
             'kredit' => $this->keteranganKredit($r, $hari),
-            'periode' => $this->notaPeriode($r)->map(fn (Invoice $n) => [
-                'nomor' => $n->invoice_number, 'mulai' => $n->period_start, 'akhir' => $n->period_end, 'total' => (float) $n->total_amount,
-            ])->values(),
+            'periode' => $this->daftarPeriode($r),
         ];
     }
+
+    /**
+     * Nota periode menginap panjang yang sudah terbit, untuk detail reservasi staf dan halaman tamu.
+     *
+     * @return Collection<int, array{model: Invoice, nomor: string, mulai: Carbon, akhir: Carbon, total: float, sisa: float,
+     *                               status: string, label_status: string, jatuh_tempo: ?Carbon}>
+     */
+    public function daftarPeriode(Reservation $r): Collection
+    {
+        return $this->notaPeriode($r)->map(fn (Invoice $n) => [
+            'model' => $n,
+            'nomor' => $n->invoice_number,
+            'mulai' => $n->period_start,
+            'akhir' => $n->period_end,
+            'total' => (float) $n->total_amount,
+            'sisa' => max(0, (float) $n->total_amount - (float) $n->paid_amount),
+            'status' => $n->status,
+            'label_status' => self::LABEL_STATUS_NOTA[$n->status] ?? $n->status,
+            'jatuh_tempo' => $n->due_date,
+        ])->values();
+    }
+
+    /** Label status nota untuk daftar nota periode. */
+    public const LABEL_STATUS_NOTA = [
+        'open' => 'Terbuka', 'issued' => 'Belum dibayar', 'partially_paid' => 'Dibayar sebagian', 'paid' => 'Lunas',
+        'overdue' => 'Lewat jatuh tempo', 'cancelled' => 'Dibatalkan',
+    ];
 
     /** Sisa yang harus dibayar untuk satu nota folio, dihitung dari folio selama tamu masih menginap. */
     public function sisaNota(Invoice $nota, array $opsi = []): ?array

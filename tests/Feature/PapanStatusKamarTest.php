@@ -7,6 +7,7 @@ use App\Livewire\Staf\Kamar\RoomStatusBoard;
 use App\Services\Kamar\RoomStatusService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Livewire\Exceptions\MethodNotFoundException;
 use Livewire\Livewire;
 use Tests\Concerns\DataContohWisma;
 use Tests\TestCase;
@@ -51,11 +52,12 @@ class PapanStatusKamarTest extends TestCase
             ->assertViewHas('floors', fn ($floors) => ! in_array('101', self::nomorDiPapan($floors), true));
     }
 
-    public function test_PS07_pilihan_status_hk_untuk_kamar_kosong_kotor(): void
+    public function test_PS07_papan_hanya_pemantauan_kamar_kotor_menuju_prioritas(): void
     {
-        $this->papan('hk')
+        $this->papan('hk')->assertSee('Status kamar berubah otomatis dari check-in, check-out, tugas housekeeping, dan laporan kerusakan.')
             ->call('open', $this->kamar('105')->id)
-            ->assertViewHas('options', fn ($opsi) => array_map(fn (RoomStatus $s) => $s->value, $opsi) === ['cleaning', 'maintenance']);
+            ->assertSee('data-aksi="prioritas"', false)->assertSee('Lihat di Prioritas Pembersihan')
+            ->assertDontSeeHtml('wire:submit="save"')->assertDontSee('Ubah status menjadi')->assertDontSee('data-aksi="minta-dibersihkan"', false);
     }
 
     public function test_PS08_manager_hanya_melihat_tanpa_pilihan_status(): void
@@ -63,36 +65,25 @@ class PapanStatusKamarTest extends TestCase
         $this->papan('manager')
             ->call('open', $this->kamar('105')->id)
             ->assertViewHas('canChange', false)
-            ->assertViewHas('options', [])
             ->assertDontSeeHtml('wire:submit="save"')
-            ->assertSee('Anda dapat melihat status kamar.');
+            ->assertSee('data-aksi="prioritas"', false)
+            ->assertDontSee('data-aksi="bersihkan-ulang"', false)->assertDontSee('data-aksi="minta-dibersihkan"', false)->assertDontSee('data-aksi="lapor"', false);
     }
 
-    public function test_ST04_dari_sedang_dibersihkan_disarankan_kembali_terisi(): void
+    public function test_ST04_tidak_ada_lagi_method_simpan_status_bebas(): void
     {
-        $id = $this->kamar('203')->id;
-
-        $this->papan('hk')
-            ->call('open', $id)->set('status', 'cleaning')->call('save')
-            ->assertHasNoErrors()
-            ->assertDispatched('toast', teks: 'Status kamar 203 diubah menjadi Sedang dibersihkan.')
-            ->call('open', $id)
-            ->assertSet('status', 'occupied_clean')
-            ->assertViewHas('suggested', RoomStatus::OccupiedClean);
+        $this->assertFalse(method_exists(RoomStatusBoard::class, 'save'));
+        $this->expectException(MethodNotFoundException::class);
+        $this->papan('fo')->call('open', $this->kamar('101')->id)->call('save');
     }
 
-    public function test_ST15_manager_memanggil_method_simpan_langsung_mendapat_403(): void
+    public function test_ST15_manager_memanggil_aksi_papan_langsung_mendapat_403(): void
     {
-        $this->papan('manager')
-            ->call('open', $this->kamar('105')->id)
-            ->set('status', 'cleaning')
-            ->call('save')
-            ->assertForbidden();
-
-        $this->assertSame(RoomStatus::VacantDirty, $this->kamar('105')->status);
+        $this->papan('manager')->call('open', $this->kamar('204')->id)->call('mintaDibersihkan')->assertForbidden();
+        $this->assertSame(RoomStatus::OccupiedClean, $this->kamar('204')->status);
     }
 
-    public function test_RW02_riwayat_menampilkan_10_perubahan_terbaru_di_atas(): void
+    public function test_RW02_riwayat_menampilkan_5_perubahan_terbaru_di_atas(): void
     {
         $kamar = $this->kamar('101');
         $awal = now()->subDays(3);
@@ -105,9 +96,10 @@ class PapanStatusKamarTest extends TestCase
 
         $this->papan('fo')
             ->call('open', $kamar->id)
-            ->assertViewHas('history', fn ($riwayat) => $riwayat->count() === 10
+            ->assertViewHas('history', fn ($riwayat) => $riwayat->count() === 5
                 && $riwayat->first()->note === 'Perubahan 11'
-                && $riwayat->last()->note === 'Perubahan 2');
+                && $riwayat->last()->note === 'Perubahan 7')
+            ->assertSee('5 riwayat status terakhir');
     }
 
     public function test_KL01_kalender_menampilkan_nama_pemesan_per_kamar(): void

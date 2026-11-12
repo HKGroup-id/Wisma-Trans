@@ -6,6 +6,9 @@
     </template>
 </div>
 
+{{-- Bilah offline dan toast koneksi/sesi (resources/js/koneksi.js) --}}
+@include('partials.koneksi')
+
 {{-- Pesan kilat dari server; dibaca skrip di bawah --}}
 <script type="application/json" id="pesan-kilat">@json(array_filter(['status' => session('status'), 'error' => session('error')]))</script>
 <script>

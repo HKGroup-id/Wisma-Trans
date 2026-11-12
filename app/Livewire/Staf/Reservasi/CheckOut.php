@@ -2,187 +2,63 @@
 
 namespace App\Livewire\Staf\Reservasi;
 
-use App\Livewire\Staf\Concerns\QrisMeja;
+use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Models\Reservation;
 use App\Services\Keuangan\NotaPdf;
-use App\Services\Keuangan\PembayaranMidtrans;
-use App\Services\Keuangan\PembayaranService;
-use App\Services\Reservasi\CheckOutService;
+use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Services\Reservasi\FolioService;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
- * Check-out untuk Front Office (Manager melihat): tamu yang terlambat, yang keluar hari ini, lalu yang masih menginap.
- * Panel rincian menampilkan folio, penghalang, pilihan kamar yang keluar, biaya terlambat atau keluar lebih awal,
- * dan pembayaran (manual atau QRIS Midtrans yang dipindai tamu di meja).
+ * Daftar Check-out untuk Front Office (Manager melihat): tamu yang terlambat, yang keluar hari ini, lalu yang masih
+ * menginap. Klik baris membuka halaman check-out reservasi itu (ProsesCheckOut, /staf/check-out/{kode}). Setelah check-out
+ * terakhir, daftar menampilkan tawaran cetak atau kirim nota untuk reservasi itu.
  */
 class CheckOut extends Component
 {
-    use QrisMeja;
+    use DengarDenyut;
 
     #[Url(except: '')]
     public string $cari = '';
 
+    /** Reservasi yang baru saja check-out (dari ProsesCheckOut): tawaran cetak/kirim nota. */
     #[Locked]
-    public ?int $selectedId = null;
-
-    /** id baris reservasi => ikut keluar */
-    public array $kamar = [];
-
-    /** dipakai | pesanan */
-    public string $keluarAwal = 'dipakai';
-
-    /** id baris reservasi => biaya terlambat dibebaskan */
-    public array $bebas = [];
-
-    /** id baris reservasi => alasan pembebasan */
-    public array $alasan = [];
-
-    public bool $ktpKembali = false;
-
-    /* Pembayaran */
-    public string $jumlah = '';
-
-    public string $metode = 'cash';
-
-    /** stay | service */
-    public string $notaBayar = 'stay';
+    public ?int $baruSelesai = null;
 
     public function mount(): void
     {
         Gate::authorize('view-reservations');
+        $this->baruSelesai = session('checkout_selesai');
     }
 
-    public function open(int $id): void
+    public function tutupTawaran(): void
     {
-        Gate::authorize('view-reservations');
-        $r = Reservation::with('rooms')->where('status', 'checked_in')->findOrFail($id);
-        $this->selectedId = $r->id;
-        $this->kamar = $r->rooms->where('status', 'checked_in')->mapWithKeys(fn ($b) => [$b->id => true])->all();
-        $this->reset('keluarAwal', 'bebas', 'alasan', 'ktpKembali', 'jumlah', 'metode', 'notaBayar', 'qris');
-        $this->resetValidation();
+        $this->baruSelesai = null;
     }
 
-    public function close(): void
-    {
-        $this->selectedId = null;
-        $this->qris = null;
-        $this->resetValidation();
-    }
-
-    public function bayar(PembayaranService $pembayaran, CheckOutService $checkOut): void
+    public function kirimNota(NotifikasiReservasi $notifikasi, FolioService $folio): void
     {
         Gate::authorize('manage-reservations');
-        $this->validate([
-            'notaBayar' => ['required', Rule::in(['stay', 'service'])],
-            'metode' => ['required', Rule::in(array_keys(PembayaranService::METODE))],
-            'jumlah' => ['nullable', 'regex:/^[0-9.\s]+$/'],
-        ], ['metode.*' => 'Pilih metode pembayaran.', 'jumlah.regex' => 'Isi angka, misalnya 350000.']);
-        $r = $this->terpilih();
-        $ringkas = $this->folio($r)['nota'][$this->notaBayar] ?? null;
-        if (! $ringkas || $ringkas['termin'] !== 'immediate') {
-            $this->addError('jumlah', 'Nota ini tidak dibayar di meja.');
+        $n = $this->baruSelesai ? $folio->notaMenginap(Reservation::findOrFail($this->baruSelesai)) : null;
+        abort_if(! $n, 404);
+        if (! Cache::add('kirim-ulang-nota:'.$n->id, true, 10)) {
+            $this->dispatch('toast', teks: 'Nota ini baru saja dikirim.', peringatan: true);
 
             return;
         }
-        $sisa = $ringkas['sisa'];
-        $nota = DB::transaction(fn () => $checkOut->siapkanNota($r, $this->notaBayar, Auth::user()));
-        $jumlah = $this->jumlah === '' ? $sisa : (float) preg_replace('/\D/', '', $this->jumlah);
-        $pembayaran->catatManual($nota, $jumlah, $this->metode, 'settlement', Auth::user(), 'Pelunasan check-out '.$r->reservation_code);
-        $this->reset('jumlah');
-        $this->qris = null;
-        $this->dispatch('toast', teks: 'Pembayaran '.FolioService::rp($jumlah).' dicatat.');
+        $hasil = $notifikasi->kirimNota($n);
+        $this->dispatch('toast', teks: $hasil['kanal'] === [] ? 'Tamu tidak punya WhatsApp atau email yang bisa dihubungi.' : 'Nota dikirim ke '.$hasil['tujuan'].'.',
+            peringatan: $hasil['kanal'] === []);
     }
 
-    /** Kembalikan kelebihan bayar ke tamu (dicatat sebagai refund manual). */
-    public function kembalikan(string $kunci, PembayaranService $pembayaran): void
+    protected function areaDenyut(): array
     {
-        Gate::authorize('manage-reservations');
-        $this->validate(['metode' => ['required', Rule::in(array_keys(PembayaranService::METODE))]], ['metode.*' => 'Pilih metode pengembalian.']);
-        $r = Reservation::findOrFail((int) $this->selectedId);
-        $ringkas = $this->folio($r)['nota'][$kunci] ?? null;
-        if (! $ringkas || ! $ringkas['model'] || $ringkas['lebih'] <= 0) {
-            $this->addError('jumlah', 'Tidak ada kelebihan bayar.');
-
-            return;
-        }
-        $pembayaran->kembalikanDiMeja($ringkas['model'], $this->metode, Auth::user(), 'Lebih bayar saat check-out '.$r->reservation_code);
-        $this->dispatch('toast', teks: FolioService::rp($ringkas['lebih']).' dikembalikan ke tamu.');
-        if ($r->status !== 'checked_in') {
-            $this->close();
-        }
-    }
-
-    /** Tampilkan QRIS Midtrans senilai sisa saat ini untuk dipindai tamu; status dipantau setiap 5 detik. */
-    public function mulaiQris(CheckOutService $checkOut): void
-    {
-        Gate::authorize('manage-reservations');
-        $r = $this->terpilih();
-        $ringkas = $this->folio($r)['nota'][$this->notaBayar] ?? null;
-        if (! $ringkas || $ringkas['termin'] !== 'immediate') {
-            $this->addError('jumlah', 'Nota ini tidak dibayar di meja.');
-
-            return;
-        }
-        $this->tampilkanQris(fn () => DB::transaction(fn () => $checkOut->siapkanNota($r, $this->notaBayar, Auth::user())), (int) round($ringkas['sisa']));
-    }
-
-    public function checkOut(CheckOutService $checkOut): void
-    {
-        Gate::authorize('manage-reservations');
-        $r = $this->terpilih();
-        $ids = array_keys(array_filter($this->kamar));
-        $bebas = collect($this->bebas)->filter()->keys()->mapWithKeys(fn ($id) => [$id => trim((string) ($this->alasan[$id] ?? ''))])->all();
-        foreach ($bebas as $id => $alasan) {
-            if ($alasan === '') {
-                $this->addError("alasan.{$id}", 'Isi alasan pembebasan.');
-            }
-        }
-        if ($this->getErrorBag()->isNotEmpty()) {
-            return;
-        }
-
-        $hasil = $checkOut->proses($r, $ids, ['keluar_awal' => $this->keluarAwal, 'bebas_terlambat' => $bebas, 'ktp_kembali' => $this->ktpKembali], Auth::user());
-        $this->qris = null;
-        if ($hasil['akhir'] && $hasil['lebih'] > 0) {
-            // Panel tetap terbuka untuk mencatat pengembalian kelebihan bayar
-            $this->dispatch('toast', teks: "Check-out {$r->reservation_code} selesai. Kembalikan ".FolioService::rp($hasil['lebih']).' ke tamu.', peringatan: true);
-
-            return;
-        }
-        $this->dispatch('toast', teks: $hasil['akhir'] ? "Check-out {$r->reservation_code} selesai." : 'Check-out sebagian kamar berhasil.');
-        $hasil['akhir'] ? $this->close() : $this->open($r->id);
-    }
-
-    private function terpilih(): Reservation
-    {
-        $r = $this->selectedId ? Reservation::with('rooms.room', 'institution', 'customer')->find($this->selectedId) : null;
-        abort_if(! $r || $r->status !== 'checked_in', 404);
-
-        return $r;
-    }
-
-    private function opsi(Reservation $r): array
-    {
-        $menginap = $r->rooms->where('status', 'checked_in')->pluck('id')->all();
-
-        return [
-            'kamar' => array_values(array_intersect($menginap, array_keys(array_filter($this->kamar)))),
-            'keluar_awal' => $this->keluarAwal,
-            'bebas_terlambat' => array_keys(array_filter($this->bebas)),
-        ];
-    }
-
-    private function folio(Reservation $r): array
-    {
-        return app(FolioService::class)->rincian($r, null, $r->status === 'checked_in' ? $this->opsi($r) : []);
+        return ['reservasi', 'pembayaran'];
     }
 
     public function render(FolioService $folio): View
@@ -217,20 +93,17 @@ class CheckOut extends Component
             ->sortBy(fn ($x) => [$x['keluar'], $x['r']->id])
             ->groupBy('kelompok');
 
-        $r = $this->selectedId ? Reservation::with('rooms.room', 'rooms.roomType', 'institution', 'customer')->find($this->selectedId) : null;
-        $f = $r ? $this->folio($r) : null;
+        $selesai = $this->baruSelesai ? Reservation::with('customer')->find($this->baruSelesai) : null;
+        $notaSelesai = $selesai ? $folio->notaMenginap($selesai) : null;
 
         return view('livewire.staf.reservasi.check-out', [
             'kelompok' => collect(['terlambat' => 'Terlambat', 'hari-ini' => 'Keluar hari ini', 'menginap' => 'Masih menginap'])
                 ->map(fn ($label, $k) => ['label' => $label, 'isi' => $daftar->get($k, collect())]),
             'jumlahTamu' => $daftar->flatten(1)->count(),
-            'r' => $r,
-            'f' => $f,
             'bolehKelola' => Gate::allows('manage-reservations'),
             'jamKeluar' => str_replace(':', '.', FolioService::jamKeluar()),
-            'metodeBayar' => PembayaranService::METODE,
-            'midtransSiap' => PembayaranMidtrans::siap(),
-            'urlNota' => $r && $r->status === 'checked_out' && ($n = $folio->notaMenginap($r)) ? app(NotaPdf::class)->tautan($n) : null,
+            'selesai' => $selesai,
+            'urlNotaSelesai' => $notaSelesai ? app(NotaPdf::class)->tautan($notaSelesai) : null,
         ])->layout('components.layouts.staf', ['title' => 'Check-out']);
     }
 }

@@ -48,7 +48,7 @@
                         {{-- Galat di samping label, sama seperti formulir daftar --}}
                         <span class="flex items-baseline justify-between gap-3">
                             <span class="wt-field-label flex-none">{{ $label }}</span>
-                            @error($field)<span class="min-w-0 truncate text-[11px] font-medium text-status-dirty" title="{{ $message }}">{{ $message }}</span>@enderror
+                            @error($field)<span class="min-w-0 truncate text-[11px] font-medium text-status-dirty" title="{{ $message }}" data-error>{{ $message }}</span>@enderror
                         </span>
                         <span @class(['wt-line-field h-10', 'is-invalid' => $errors->has($field)])>
                             <img src="{{ asset("ds/icons/{$icon}.svg") }}" alt="" width="16" height="16" class="flex-none">

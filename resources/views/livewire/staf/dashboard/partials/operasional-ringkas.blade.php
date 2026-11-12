@@ -1,0 +1,118 @@
+{{--
+    Kartu "Operasional" Dashboard Admin (baca saja): Hari ini dan Bulan ini digabung dalam satu kartu dengan pilihan
+    segmen, masing-masing grid 2 x 2 berpemisah tipis. Angka dari RingkasanDashboard dan PiutangService (sama dengan
+    kartu Manager), tanpa tautan. $manager, $piutang.
+--}}
+@php
+    use App\Services\Laporan\Format;
+    use App\Services\Reservasi\FolioService;
+
+    $h = collect($manager['hariIni'])->keyBy(fn ($k) => $k['kunci'] ?? $k['label']);
+    $b = collect($manager['bulanIni'])->keyBy('label');
+    $tamu = $h['tamu']['angka'];
+    $terisi = $h['terisi']['angka'];
+    $datang = $h['kedatangan']['angka'];
+    $berangkat = $h['keberangkatan']['angka'];
+    $transaksi = $h['transaksi'] ?? null;
+    // Pendapatan bulan ini: kamar + F&B + laundry (jumlah tampilan dari angka yang sudah ada)
+    $kunciUang = ['Pendapatan kamar', 'Pendapatan F&B', 'Pendapatan laundry'];
+    $uang = ['label' => 'Pendapatan', 'nilai' => $b->only($kunciUang)->sum('nilai'), 'sebelum' => $b->only($kunciUang)->sum('sebelum'), 'format' => 'rp',
+        'ket' => 'kamar, F&B, dan laundry'];
+    $bulan = array_values(array_filter([
+        $uang,
+        isset($b['Pendapatan kamar']) ? $b['Pendapatan kamar'] + ['ket' => 'malam yang diakui bulan ini'] : null,
+        isset($b['Okupansi rata-rata']) ? $b['Okupansi rata-rata'] + ['ket' => '1–'.today()->translatedFormat('j M')] : null,
+        isset($b['ADR']) ? $b['ADR'] + ['ket' => 'rata-rata harga kamar per malam'] : null,
+    ]));
+    $sel = 'min-w-0 border-cream-200 p-3.5';
+    $grid = 'grid grid-cols-2 [&>*:nth-child(odd)]:border-r [&>*:nth-child(-n+2)]:border-b';
+    $angka = 'mt-1 font-display text-[22px] font-extrabold leading-none tabular-nums';
+    $label = 'block truncate text-[12px] text-ink-500';
+@endphp
+
+<section class="wt-card rounded-xl" x-data="{ tab: 'hari' }" aria-labelledby="judul-operasional" data-operasional-ringkas>
+    <header class="flex flex-wrap items-center justify-between gap-2 border-b border-cream-300 px-4 py-3">
+        <h2 id="judul-operasional" class="m-0 font-sans text-[15px] font-semibold normal-case tracking-normal text-ink-900">Operasional</h2>
+        <div role="tablist" aria-label="Periode" class="inline-flex rounded-lg bg-cream-200 p-0.5 text-[12px]">
+            @foreach (['hari' => 'Hari ini', 'bulan' => 'Bulan ini'] as $k => $l)
+                <button type="button" role="tab" @click="tab = '{{ $k }}'" :aria-selected="(tab === '{{ $k }}').toString()" aria-selected="{{ $k === 'hari' ? 'true' : 'false' }}"
+                        :class="tab === '{{ $k }}' ? 'bg-white font-semibold text-ink-900 shadow-wt-xs' : 'text-ink-500'"
+                        class="rounded-md border-0 bg-transparent px-3 py-1 pointer-coarse:py-2" data-segmen="{{ $k }}">{{ $l }}</button>
+            @endforeach
+        </div>
+    </header>
+
+    {{-- Hari ini --}}
+    <div x-show="tab === 'hari'" role="tabpanel" data-panel-hari>
+        <div class="{{ $grid }}">
+            <div class="{{ $sel }}" data-kotak="tamu">
+                <span class="{{ $label }}">Tamu menginap</span>
+                <div class="{{ $angka }}">{{ $tamu['reservasi'] }}</div>
+                <span class="mt-1 block text-[12px] text-ink-500">reservasi · {{ $tamu['kamar'] }} kamar</span>
+            </div>
+            <div class="{{ $sel }}" data-kotak="okupansi">
+                <span class="{{ $label }}">Okupansi malam ini</span>
+                <div class="{{ $angka }}">{{ $h['okupansi']['nilai'] }}</div>
+                <span class="mt-1 block text-[12px] text-ink-500">{{ $h['okupansi']['angka']['proyeksi'] }} bila semua datang · {{ $terisi['terisi'] }}/{{ $terisi['tersedia'] }} kamar terisi</span>
+            </div>
+            <div class="{{ $sel }}" data-kotak="kedatangan">
+                <span class="{{ $label }}">Kedatangan</span>
+                <div class="{{ $angka }}">{{ $datang['sudah'] }}<span class="text-[15px] font-bold text-ink-500"> / {{ $datang['sudah'] + $datang['belum'] }}</span></div>
+                <span class="mt-1 block text-[12px] text-ink-500">{{ $datang['belum'] }} belum check-in</span>
+            </div>
+            <div class="{{ $sel }}" data-kotak="keberangkatan">
+                <span class="{{ $label }}">Keberangkatan</span>
+                <div class="{{ $angka }}">{{ $berangkat['sudah'] }}</div>
+                <span class="mt-1 block text-[12px] text-ink-500">sudah keluar · {{ $berangkat['lagi'] }} lagi</span>
+                @if ($berangkat['terlambat'] > 0)
+                    <span class="block text-[12px] font-semibold text-status-dirty" data-terlambat-check-out>{{ $berangkat['terlambat'] }} terlambat check-out</span>
+                @endif
+            </div>
+        </div>
+        @if ($transaksi)
+            <div class="flex items-center justify-between gap-3 border-t border-cream-300 px-4 py-3 text-[13px]" data-transaksi-hari-ini>
+                <span class="group relative min-w-0">
+                    <span class="font-semibold">Transaksi hari ini</span> <span class="text-ink-500">· {{ $transaksi['ket'] }}</span>
+                    @if (! empty($transaksi['rincian']))
+                        <button type="button" class="ml-1 inline-flex h-4 w-4 items-center justify-center rounded-full border-0 bg-transparent p-0 align-middle text-ink-500 hover:text-ink-900" aria-label="Rincian metode: {{ implode(', ', $transaksi['rincian']) }}">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+                        </button>
+                        <span role="tooltip" class="pointer-events-none invisible absolute bottom-full left-0 z-20 mb-1 flex w-56 flex-col gap-0.5 rounded-md bg-ink-900 px-3 py-2 text-[12px] tabular-nums text-cream-50 opacity-0 shadow-wt-md transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100" data-rincian-metode>
+                            @foreach ($transaksi['rincian'] as $r)<span>{{ $r }}</span>@endforeach
+                        </span>
+                    @endif
+                </span>
+                <span class="flex-none font-display text-[15px] font-extrabold tabular-nums">{{ $transaksi['nilai'] }}</span>
+            </div>
+        @endif
+    </div>
+
+    {{-- Bulan ini: 1 sampai hari ini dibanding tanggal yang sama bulan lalu --}}
+    <div x-show="tab === 'bulan'" x-cloak role="tabpanel" data-panel-bulan>
+        <div class="{{ $grid }}">
+            @foreach ($bulan as $k)
+                @php $u = Format::perubahan($k['nilai'], $k['sebelum']); $teks = Format::teksPerubahan($k['nilai'], $k['sebelum']); @endphp
+                <div class="{{ $sel }}" data-kotak-bulan="{{ $k['label'] }}">
+                    <span class="{{ $label }}">{{ $k['label'] }}</span>
+                    <div class="mt-1 truncate font-display text-[18px] font-extrabold leading-tight tabular-nums">{{ Format::tampil($k['nilai'], $k['format']) }}</div>
+                    <span class="mt-1 flex flex-wrap items-center gap-x-1.5 text-[12px] text-ink-500">
+                        @if ($teks)
+                            <span @class(['inline-flex items-center gap-0.5 font-semibold', 'text-status-available' => $u['arah'] === 'naik', 'text-status-dirty' => $u['arah'] === 'turun'])
+                                  title="Bulan lalu {{ Format::tampil($k['sebelum'], $k['format']) }}">{{ $u['arah'] === 'naik' ? '↑' : ($u['arah'] === 'turun' ? '↓' : '→') }} {{ $teks }}</span>
+                        @else
+                            <span>{{ $k['ket'] }}</span>
+                        @endif
+                    </span>
+                </div>
+            @endforeach
+        </div>
+        @if ($piutang)
+            <div class="flex items-center justify-between gap-3 border-t border-cream-300 px-4 py-3 text-[13px]" data-kartu-piutang>
+                <span class="min-w-0"><span class="font-semibold">Piutang instansi</span>
+                    <span @class(['block text-[12px]', 'font-semibold text-status-dirty' => $piutang['lewat'] > 0, 'text-ink-500' => $piutang['lewat'] <= 0])>{{ $piutang['jumlahLewat'] }} tagihan lewat jatuh tempo{{ $piutang['lewat'] > 0 ? ' · '.FolioService::rp($piutang['lewat']) : '' }}</span></span>
+                <span class="flex-none font-display text-[15px] font-extrabold tabular-nums">{{ FolioService::rp($piutang['total']) }}</span>
+            </div>
+        @endif
+    </div>
+</section>
+<p class="m-0 mt-2 text-[12px] text-ink-500">Tampilan baca saja · laporan lengkap ada di menu Manager</p>

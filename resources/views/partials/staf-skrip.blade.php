@@ -175,6 +175,8 @@
         // Perubahan dikirim lewat isian tersembunyi (event input untuk wire:model, change untuk formulir biasa).
         const fIsian = new Intl.DateTimeFormat('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
         const fBatas = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' });
+        const fTgl = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+        const fHari = new Intl.DateTimeFormat('id-ID', { weekday: 'long' });
         Alpine.data('isianTanggal', (cfg) => ({
             nilai: cfg.nilai || '',
             hariIni: cfg.hariIni,
@@ -182,6 +184,9 @@
             bulan: dariYmd(cfg.nilai || cfg.hariIni),
             get judul() { return fBulan.format(this.bulan); },
             get tampil() { return this.nilai ? fIsian.format(dariYmd(this.nilai)) : ''; },
+            // Mode "hari" (x-staf.tanggal hari): "8 Nov 2026" di kiri, nama hari ("Minggu") di kanan
+            get tampilTgl() { return this.nilai ? fTgl.format(dariYmd(this.nilai)) : ''; },
+            get tampilHari() { return this.nilai ? fHari.format(dariYmd(this.nilai)) : ''; },
             // Keterangan rentang yang boleh dipilih, misalnya "13 Okt – 20 Okt"
             get batas() {
                 if (cfg.min && cfg.max) return fBatas.format(dariYmd(cfg.min)) + ' – ' + fBatas.format(dariYmd(cfg.max));
@@ -330,12 +335,145 @@
             },
         }, Object.getOwnPropertyDescriptors(awal)));
 
-        Alpine.data('dataMaster', (cfg) => ({
+        /**
+         * Halaman Pengaturan: menghitung isian yang berubah (dibanding nilai awal), Batalkan, format rupiah, teks "Saat ini" untuk
+         * batas ubah tanggal/pembatalan, dan penanda bagian yang sedang terlihat. Kirim lewat fetch (PUT); galat 422 tampil di bawah isian.
+         * cfg.nilai: { kunci: nilai }; nilai berupa array juga dibandingkan (urutan diabaikan).
+         */
+        Alpine.data('pengaturanWisma', (cfg) => ({
+            awal: salin(cfg.nilai),
+            isi: salin(cfg.nilai),
+            galat: {},
+            proses: false,
+            aktif: cfg.bagian?.[0] || '',
+            init() {
+                const pengamat = new IntersectionObserver((entri) => {
+                    entri.forEach((e) => { if (e.isIntersecting) this.aktif = e.target.id; });
+                }, { rootMargin: '-30% 0px -65% 0px' });
+                this.$root.querySelectorAll('[data-bagian]').forEach((el) => pengamat.observe(el));
+            },
+            sama(a, b) {
+                if (Array.isArray(a) || Array.isArray(b)) return [...(a || [])].sort().join(',') === [...(b || [])].sort().join(',');
+                return String(a ?? '').trim() === String(b ?? '').trim();
+            },
+            beda(k) { return !this.sama(this.isi[k], this.awal[k]); },
+            get jumlahUbah() { return Object.keys(this.awal).filter((k) => this.beda(k)).length; },
+            pesan(f) { return this.galat[f] || ''; },
+            hapus(f) { delete this.galat[f]; },
+            batalkan() { this.isi = salin(this.awal); this.galat = {}; },
+            // Rupiah tampil 250.000; yang disimpan tetap angka (input tersembunyi)
+            rupiah(v) {
+                const s = String(v ?? '').trim();
+                if (s === '') return '';
+                const n = /^\d+(\.\d+)?$/.test(s) ? Math.round(Number(s)) : Number(s.replace(/\D/g, ''));
+                return n.toLocaleString('id-ID');
+            },
+            ketikRupiah(k, ev) {
+                const el = ev.target;
+                const dariAkhir = el.value.length - (el.selectionStart ?? el.value.length);
+                this.isi[k] = el.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+                el.value = this.rupiah(this.isi[k]);
+                const pos = Math.max(0, el.value.length - dariAkhir);
+                el.setSelectionRange(pos, pos);
+                this.hapus(k);
+            },
+            jam(k) { return String(this.isi[k] || '').slice(0, 5).replace(':', '.'); },
+            // Terjemahan nilai batas saat ini (sama dengan ReservasiService::batasUbahDari dan batasBatalDari)
+            saatIni(k) {
+                const s = String(this.isi[k] ?? '').trim();
+                if (!/^\d+$/.test(s)) return '';
+                const n = Number(s);
+                const pukul = ' pukul ' + this.jam('check_in_time');
+                if (k === 'reschedule_min_days') return 'Saat ini: paling lambat ' + (n === 0 ? 'hari kedatangan' : 'H-' + n) + pukul;
+                if (k === 'reschedule_max_days') return 'Saat ini: paling jauh ' + n + ' hari setelah tanggal masuk awal';
+                if (k === 'cancellation_min_days') return 'Saat ini: paling lambat H-' + (n + 1) + pukul;
+                return '';
+            },
+            gulir(id) {
+                this.aktif = id;
+                document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+            },
+            async kirim(form) {
+                if (this.proses || !this.jumlahUbah) return;
+                const gagal = (teks) => Alpine.store('toasts').tampil(teks, '#D4514A');
+                this.proses = true;
+                try {
+                    const res = await fetch(form.action, {
+                        method: 'POST',
+                        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                        body: new FormData(form),
+                    });
+                    if (res.ok) {
+                        window.location.reload(); // "Pengaturan disimpan dan langsung berlaku" tampil sebagai notifikasi setelah dimuat
+                        return;
+                    }
+                    if (res.status === 422) {
+                        const { errors } = await res.json();
+                        const g = {};
+                        for (const [kunci, pesan] of Object.entries(errors)) g[kunci.split('.')[0]] ??= pesan[0];
+                        this.galat = g;
+                        this.$nextTick(() => form.querySelector('[data-galat]:not([style*="display: none"])')?.closest('[data-baris]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+                    } else if (res.status === 419) {
+                        gagal('Sesi Anda sudah berakhir. Muat ulang halaman, lalu coba lagi.');
+                    } else if (res.status === 403) {
+                        gagal('Anda tidak berhak melakukan tindakan ini.');
+                    } else {
+                        gagal('Terjadi kesalahan. Silakan coba lagi.');
+                    }
+                } catch {
+                    gagal('Tidak dapat terhubung ke server. Periksa koneksi Anda, lalu coba lagi.');
+                }
+                this.proses = false;
+            },
+        }));
+
+        /**
+         * Tab Menu Rekomendasi (Admin › Layanan): sakelar per menu langsung tersimpan lewat PATCH; gagal = dikembalikan.
+         * cfg.pilih: { idMenu: true/false }.
+         */
+        Alpine.data('menuRekomendasi', (cfg) => ({
+            pilih: cfg.pilih,
+            proses: {},
+            cariMenu: '',
+            disimpan: null,
+            get jumlah() { return Object.values(this.pilih).filter(Boolean).length; },
+            cocok(teks) { const q = this.cariMenu.trim().toLowerCase(); return !q || teks.includes(q); },
+            adaCocok(daftar) { return daftar.some((t) => this.cocok(t)); },
+            async ubah(id, url) {
+                if (this.proses[id]) return;
+                const baru = !this.pilih[id];
+                this.pilih[id] = baru;
+                this.proses[id] = true;
+                try {
+                    const res = await fetch(url, {
+                        method: 'PATCH',
+                        headers: {
+                            'Content-Type': 'application/json', Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest',
+                            'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').content,
+                        },
+                        body: JSON.stringify({ rekomendasi: baru }),
+                    });
+                    const j = await res.json().catch(() => ({}));
+                    if (!res.ok) throw new Error(j.pesan || (res.status === 419 ? 'Sesi berakhir. Muat ulang halaman.' : 'Gagal menyimpan. Coba lagi.'));
+                    this.pilih[id] = !!j.rekomendasi;
+                    this.disimpan = id;
+                    clearTimeout(this.waktuDisimpan);
+                    this.waktuDisimpan = setTimeout(() => { if (this.disimpan === id) this.disimpan = null; }, 2000);
+                } catch (e) {
+                    this.pilih[id] = !baru;
+                    Alpine.store('toasts').tampil(e instanceof TypeError ? 'Tidak dapat terhubung ke server. Coba lagi.' : e.message, '#D4514A');
+                } finally {
+                    this.proses[id] = false;
+                }
+            },
+        }));
+
+        const dataMasterIsi = (cfg) => ({
             baris: cfg.baris,
             cari: '',
             saring: '',
             saringGrup: '',
-            saringPeran: [],
+            saringPeran: cfg.saringPeran || [],
             buka: false,
             rekam: null,
             isi: salin(cfg.kosong),
@@ -371,13 +509,45 @@
             nonaktifkan(i) {
                 const b = this.baris[i];
                 Alpine.store('konfirmasi').tanya({
-                    judul: 'Nonaktifkan data',
+                    judul: b.judulNonaktif || `Nonaktifkan ${b.nama}?`,
                     pesan: b.pesanNonaktif || `"${b.nama}" tidak akan tampil untuk dipilih lagi. Riwayat transaksi tetap tersimpan.`,
                     label: 'Nonaktifkan',
                     url: b.urlAktif,
                 });
             },
             aktifkan(i) { Alpine.store('konfirmasi').kirim(this.baris[i].urlAktif); },
+
+            /*
+             * Sakelar Aktif/Nonaktif di baris tabel: langsung tersimpan, toast singkat dengan "Urungkan" selama 5 detik.
+             * Konfirmasi hanya bila menonaktifkan berdampak ke tamu yang memesan (b.terdampak: jumlah pemesanan mendatang).
+             */
+            sakelar(i) {
+                const b = this.baris[i];
+                if (b.aktif && b.terdampak) {
+                    Alpine.store('konfirmasi').tanya({ judul: `Nonaktifkan ${b.nama}?`, pesan: b.pesanTerdampak, label: 'Nonaktifkan', aksi: () => this.ubahAktif(i) });
+                    return;
+                }
+                this.ubahAktif(i);
+            },
+            async ubahAktif(i, urung = false) {
+                const b = this.baris[i];
+                if (b.memproses) return;
+                b.memproses = true;
+                const data = new FormData();
+                data.set('_method', 'PATCH');
+                data.set('_token', document.querySelector('meta[name=csrf-token]').content);
+                try {
+                    const res = await fetch(b.urlAktif, { method: 'POST', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, body: data });
+                    const j = await res.json().catch(() => ({}));
+                    if (!res.ok) throw new Error(j.pesan || (res.status === 419 ? 'Sesi berakhir. Muat ulang halaman.' : 'Gagal menyimpan. Coba lagi.'));
+                    b.aktif = !!j.aktif;
+                    urung ? Alpine.store('toasts').tampil(j.pesan) : Alpine.store('urungkan').tampil(j.pesan, () => this.ubahAktif(i, true));
+                } catch (e) {
+                    Alpine.store('toasts').tampil(e instanceof TypeError ? 'Tidak dapat terhubung ke server. Coba lagi.' : e.message, '#D4514A');
+                } finally {
+                    b.memproses = false;
+                }
+            },
             // b.tolakHapus: alasan data tidak boleh dihapus (server tetap memeriksa ulang)
             hapusData(i) {
                 const b = this.baris[i];
@@ -386,7 +556,7 @@
                     return;
                 }
                 Alpine.store('konfirmasi').tanya({
-                    judul: 'Hapus data',
+                    judul: b.judulHapus || `Hapus ${b.nama}?`,
                     pesan: b.pesanHapus || `"${b.nama}" akan dihapus permanen.`,
                     label: 'Hapus',
                     url: b.urlHapus,
@@ -437,7 +607,10 @@
                         body: data,
                     });
                     if (res.ok) {
-                        window.location.reload(); // pesan berhasil tampil sebagai notifikasi setelah dimuat
+                        // Halaman formulir: kembali ke daftar (baris disorot); panel: muat ulang. Pesan tampil sebagai notifikasi.
+                        const j = await res.json().catch(() => ({}));
+                        this.pergi = true;
+                        if (j.redirect) window.location.href = j.redirect; else window.location.reload();
                         return;
                     }
                     if (res.status === 422) {
@@ -449,7 +622,11 @@
                             g[f] ??= pesan[0];
                         }
                         this.galat = g;
-                        this.$nextTick(() => form.querySelector('.is-invalid, [data-galat]:not([style*="display: none"])')?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+                        // Gulir ke isian pertama yang salah lalu fokuskan
+                        this.$nextTick(() => {
+                            form.querySelector('.is-invalid, [data-galat]:not([style*="display: none"])')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                            form.querySelector('.is-invalid')?.focus({ preventScroll: true });
+                        });
                     } else if (res.status === 419) {
                         gagal('Sesi Anda sudah berakhir. Muat ulang halaman, lalu coba lagi.');
                     } else if (res.status === 413) {
@@ -462,6 +639,54 @@
                 }
                 this.proses = false;
             },
-        }));
+        });
+        Alpine.data('dataMaster', dataMasterIsi);
+
+        /*
+         * Halaman formulir data master (x-staf.halaman-form): dataMaster tanpa tabel, mode ubah dari cfg.metode (PUT), kembali ke
+         * daftar setelah simpan. Batal atau meninggalkan halaman saat ada isian berubah meminta konfirmasi.
+         */
+        Alpine.data('halamanMaster', (cfg) => {
+            const dasar = dataMasterIsi({ baris: [], kosong: cfg.kosong, urlSimpan: cfg.urlSimpan, metode: cfg.metode });
+            const tanda = (isi) => JSON.stringify(isi, (k, v) => (v instanceof File ? v.name : v));
+
+            return Object.defineProperties(dasar, Object.getOwnPropertyDescriptors({
+                awalTanda: '',
+                pergi: false,
+                init() {
+                    this.awalTanda = tanda(this.isi);
+                    window.addEventListener('beforeunload', (e) => {
+                        if (this.berubah && !this.pergi) { e.preventDefault(); e.returnValue = ''; }
+                    });
+                },
+                get berubah() { return tanda(this.isi) !== this.awalTanda; },
+                get sedangUbah() { return cfg.metode === 'PUT'; },
+                get urlForm() { return cfg.urlSimpan; },
+                tinggalkan(url) {
+                    const pergi = () => { this.pergi = true; window.location.href = url; };
+                    if (!this.berubah) { pergi(); return; }
+                    Alpine.store('konfirmasi').tanya({ judul: 'Tinggalkan halaman?', pesan: 'Perubahan belum disimpan. Tinggalkan halaman?', label: 'Tinggalkan', aksi: pergi });
+                },
+                batal() { this.tinggalkan(cfg.urlKembali); },
+            }));
+        });
+
+        // Toast dengan tombol "Urungkan" selama 5 detik (sakelar aktif di tabel data master)
+        Alpine.store('urungkan', {
+            item: null,
+            waktu: null,
+            tampil(teks, aksi) {
+                clearTimeout(this.waktu);
+                this.item = { teks, aksi, id: Date.now() };
+                this.waktu = setTimeout(() => { this.item = null; }, 5000);
+            },
+            urungkan() {
+                const aksi = this.item?.aksi;
+                clearTimeout(this.waktu);
+                this.item = null;
+                if (aksi) aksi();
+            },
+            tutup() { clearTimeout(this.waktu); this.item = null; },
+        });
     });
 </script>

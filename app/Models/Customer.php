@@ -13,7 +13,7 @@ class Customer extends Model
 
     protected $fillable = [
         'user_id', 'institution_id', 'full_name', 'phone', 'email',
-        'gender', 'date_of_birth', 'address', 'is_active',
+        'gender', 'date_of_birth', 'is_active',
     ];
 
     protected function casts(): array

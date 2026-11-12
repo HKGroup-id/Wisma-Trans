@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\User;
+use App\Services\Realtime\Denyut;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 
@@ -56,7 +57,7 @@ class MenuStaf
                 ['label' => 'Pembagian Tugas', 'route' => 'staf.housekeeping.pembagian', 'gate' => 'manage-housekeeping'],
                 ['label' => 'Ketersediaan Staf', 'route' => 'staf.housekeeping.ketersediaan', 'gate' => 'manage-housekeeping'],
                 ['label' => 'Tugas Saya', 'route' => 'staf.housekeeping.tugas-saya', 'gate' => 'do-housekeeping-task'],
-                ['label' => 'Bobot Kriteria', 'route' => 'staf.housekeeping.bobot', 'gate' => 'view-cleaning-priority'],
+                ['label' => 'Bobot Kriteria', 'route' => 'staf.housekeeping.bobot', 'gate' => 'manage-cleaning-priority'],
             ]],
 
             ['label' => 'Layanan', 'ikon' => 'layanan', 'anak' => [
@@ -144,11 +145,12 @@ class MenuStaf
             }
 
             $anak = collect($grup['anak'])->filter($boleh)
-                ->map(fn ($item) => ['label' => $item['label'], 'url' => self::url($item), 'aktif' => self::aktif($item)])
+                ->map(fn ($item) => ['label' => $item['label'], 'url' => self::url($item), 'aktif' => self::aktif($item), 'lencana' => self::lencana($item)])
                 ->values()->all();
 
             if ($anak) {
-                $hasil[] = ['label' => $grup['label'], 'ikon' => $grup['ikon'], 'aktif' => collect($anak)->contains('aktif', true), 'anak' => $anak];
+                $hasil[] = ['label' => $grup['label'], 'ikon' => $grup['ikon'], 'aktif' => collect($anak)->contains('aktif', true), 'anak' => $anak,
+                    'lencana' => collect($anak)->pluck('lencana')->filter()->values()->all()];
             }
         }
 
@@ -183,6 +185,18 @@ class MenuStaf
         return null;
     }
 
+    /** Kunci lencana denyut (Denyut::LENCANA) untuk menu ini, bila ada. */
+    private static function lencana(array $item): ?string
+    {
+        foreach (Denyut::LENCANA as $kunci => [, $route]) {
+            if (($item['route'] ?? null) === $route) {
+                return $kunci;
+            }
+        }
+
+        return null;
+    }
+
     public static function slug(array $item): string
     {
         return $item['slug'] ?? Str::slug($item['label']);
@@ -196,7 +210,13 @@ class MenuStaf
     private static function aktif(array $item): bool
     {
         if (isset($item['route'])) {
-            if (Route::currentRouteName() !== $item['route']) {
+            // Halaman formulir tambah/ubah (….create/….edit) ikut menandai menu daftarnya (….index)
+            $sekarang = (string) Route::currentRouteName();
+            $formulir = (str_ends_with($item['route'], '.index')
+                && in_array($sekarang, [substr($item['route'], 0, -6).'.create', substr($item['route'], 0, -6).'.edit'], true))
+                // Halaman proses satu data (misalnya staf.check-out.proses) ikut menandai menu daftarnya
+                || in_array($sekarang, [$item['route'].'.proses', $item['route'].'.detail'], true);
+            if ($sekarang !== $item['route'] && ! $formulir) {
                 return false;
             }
             $cocok = fn (array $params) => collect($params)->every(fn ($v, $k) => (string) request()->query($k) === (string) $v);

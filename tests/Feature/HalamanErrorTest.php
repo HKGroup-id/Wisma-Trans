@@ -73,7 +73,7 @@ class HalamanErrorTest extends TestCase
         Route::middleware('web')->post('/uji/sesi-habis', fn () => throw new TokenMismatchException);
 
         $this->from(route('instansi'))->post('/uji/sesi-habis')->assertStatus(419)
-            ->assertSee('Sesi berakhir')->assertSee('Buka halaman sebelumnya')->assertSee(route('instansi'), false)->assertDontSee('Page Expired');
+            ->assertSee('Sesi berakhir')->assertSee('Halaman sudah terlalu lama dibuka. Muat ulang halaman lalu coba lagi.')->assertSee('Muat ulang')->assertSee(route('instansi'), false)->assertDontSee('Page Expired');
         $this->postJson('/uji/sesi-habis')->assertStatus(419)->assertHeader('Content-Type', 'application/json')
             ->assertExactJson(['message' => 'Sesi Anda sudah berakhir. Muat ulang halaman, lalu coba lagi.', 'pesan' => 'Sesi Anda sudah berakhir. Muat ulang halaman, lalu coba lagi.']);
     }

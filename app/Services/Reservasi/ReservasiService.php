@@ -12,14 +12,18 @@ use App\Models\ReservationLog;
 use App\Models\ReservationRoom;
 use App\Models\Room;
 use App\Models\RoomType;
+use App\Models\ServiceOrder;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\Kamar\KetersediaanKamar;
 use App\Services\Kamar\RoomStatusService;
 use App\Services\Keuangan\NotaService;
-use App\Services\Keuangan\PembayaranService;
+use App\Services\Keuangan\PengembalianDana;
+use App\Services\Layanan\PesananMakananService;
 use App\Services\SmartCleaning\TugasHousekeepingService;
+use App\Support\KunciAksi;
 use App\Support\Nomor;
+use App\Support\Pelanggan;
 use App\Support\PilihanKamar;
 use App\Support\TokenAkses;
 use Carbon\CarbonImmutable;
@@ -38,6 +42,12 @@ class ReservasiService
 
     /** Batas malam pengajuan instansi (form /instansi, pengajuan oleh staf, ajukanInstansi); satu-satunya tempat angka ini. */
     public const MAKS_MALAM_INSTANSI = 180;
+
+    /** Awalan log perubahan reservasi gabungan (tanggal, tipe kamar, jenis kasur, jumlah tamu). */
+    public const AWALAN_UBAH = 'Reservasi diubah: ';
+
+    /** Kamar habis saat disimpan (pemesanan bersamaan): "Maaf, Family Room · King Bed baru saja dipesan tamu lain. ..." */
+    public const BARU_SAJA_DIPESAN = 'baru saja dipesan tamu lain. Silakan pilih jenis kasur atau tanggal lain.';
 
     public function __construct(
         private KetersediaanKamar $ketersediaan,
@@ -58,16 +68,52 @@ class ReservasiService
         return (int) Setting::get('dp_due_hours', 24);
     }
 
+    /**
+     * Batas bayar uang muka reservasi online: yang lebih awal antara jamBatasBayar() jam setelah memesan (bawaan 24)
+     * dan jam check-in pada hari kedatangan. Memesan untuk hari ini setelah jam check-in: 1 jam setelah memesan.
+     */
+    public static function batasBayarUangMuka(CarbonInterface $masuk, ?CarbonInterface $dipesan = null): CarbonImmutable
+    {
+        $dipesan = CarbonImmutable::instance($dipesan ?? now());
+        $jamMasuk = self::padaJamCheckIn($masuk, 0);
+        if ($jamMasuk->lte($dipesan)) {
+            return $dipesan->addHour();
+        }
+
+        return $dipesan->addHours(self::jamBatasBayar())->min($jamMasuk);
+    }
+
+    /** "Bayar paling lambat Selasa, 6 Okt 2026 pukul 14.00 WITA; lewat dari itu reservasi dibatalkan otomatis." */
+    public static function teksBatasBayar(CarbonInterface $batas): string
+    {
+        return 'Bayar paling lambat '.self::teksWaktu($batas).'; lewat dari itu reservasi dibatalkan otomatis.';
+    }
+
     /** "14.00" */
     public static function jamCheckIn(): string
     {
         return str_replace(':', '.', substr((string) Setting::get('check_in_time', '14:00'), 0, 5));
     }
 
+    /** "12.00" */
+    public static function jamCheckOut(): string
+    {
+        return str_replace(':', '.', substr((string) Setting::get('check_out_time', '12:00'), 0, 5));
+    }
+
     /** "06.00": tamu yang tiba mulai jam ini boleh early check-in bila kamarnya sudah Siap. */
     public static function jamEarlyCheckIn(): string
     {
         return str_replace(':', '.', substr((string) Setting::get('early_check_in_from', '06:00'), 0, 5));
+    }
+
+    /**
+     * Tanggal masuk paling awal untuk walk-in: kemarin bila sekarang sebelum jam early check-in (tamu yang datang pukul
+     * 01.00 dihitung menginap mulai malam sebelumnya, sehingga bisa langsung check-in), selain itu hari ini.
+     */
+    public static function masukPalingAwalLangsung(): CarbonImmutable
+    {
+        return now()->format('H:i') < str_replace('.', ':', self::jamEarlyCheckIn()) ? today()->subDay()->toImmutable() : today()->toImmutable();
     }
 
     /** Kalimat untuk tamu di halaman reservasi dan pesan konfirmasi. */
@@ -95,12 +141,33 @@ class ReservasiService
 
     public static function hariMinimalBatal(): int
     {
-        return (int) Setting::get('cancellation_min_days', 1);
+        // Bawaan 0: pengembalian uang muka bila batal paling lambat H-1 pukul jam check-in (BAB 3.1.2), sama dengan batas ubah tanggal
+        return (int) Setting::get('cancellation_min_days', 0);
+    }
+
+    /** Ubah tanggal oleh tamu paling lambat N hari sebelum kedatangan, pukul jam check-in (bawaan 1 = H-1). */
+    public static function hariMinimalUbah(): int
+    {
+        return (int) Setting::get('reschedule_min_days', 1);
+    }
+
+    /** Tanggal masuk baru saat ubah tanggal oleh tamu paling lambat N hari setelah tanggal masuk awal. */
+    public static function hariMaksUbah(): int
+    {
+        return (int) Setting::get('reschedule_max_days', 30);
     }
 
     public static function persenPengembalian(): int
     {
-        return (int) Setting::get('cancellation_refund_percent', 50);
+        return (int) Setting::get('cancellation_refund_percent', 100);
+    }
+
+    /** "dikembalikan penuh" (100%), atau "dikembalikan 50%" bila cancellation_refund_percent diubah di bawah 100. */
+    public static function teksKembali(): string
+    {
+        $persen = self::persenPengembalian();
+
+        return $persen >= 100 ? 'dikembalikan penuh' : "dikembalikan {$persen}%";
     }
 
     public function uangMuka(float $total): float
@@ -131,9 +198,10 @@ class ReservasiService
             throw ValidationException::withMessages(['kamar' => 'Pilih minimal satu kamar.']);
         }
 
-        return DB::transaction(function () use ($pemesan, $masuk, $keluar, $pesanan, $permintaan, $tambahan, $kasur, $orang) {
+        return $this->transaksiKamar(array_keys($pesanan), function () use ($pemesan, $masuk, $keluar, $pesanan, $permintaan, $tambahan, $kasur, $orang) {
             $tipe = $this->kunciTipe(array_keys($pesanan));
-            $this->periksaSisa($tipe, $pesanan, $masuk, $keluar);
+            // Dihitung ulang di dalam transaksi setelah tipe dikunci, bukan memakai hitungan halaman pemesanan
+            $this->periksaSisa($tipe, $pesanan, $masuk, $keluar, baruSaja: true);
 
             // Kamar fisik per kamar yang dipesan, sesuai jenis kasur; tipe sudah dikunci sehingga pemesanan bersamaan antre
             $kamarFisik = [];
@@ -159,8 +227,8 @@ class ReservasiService
                     }
                     if (! $room) {
                         throw ValidationException::withMessages(['kamar' => $jenis
-                            ? 'Maaf, '.PilihanKamar::namaPendek($tipe[$id]).' · '.Room::labelKasur($jenis)." baru saja habis. Silakan pilih jenis kasur lain untuk Kamar {$no}."
-                            : "Maaf, {$tipe[$id]->name} baru saja habis untuk tanggal ini. Silakan pilih tipe lain untuk Kamar {$no}."]);
+                            ? 'Maaf, '.$tipe[$id]->name.' · '.Room::labelKasur($jenis).' '.self::BARU_SAJA_DIPESAN
+                            : "Maaf, {$tipe[$id]->name} ".self::BARU_SAJA_DIPESAN]);
                     }
                     // Tamu melebihi kapasitas kasur: hanya boleh bila extra bed yang dipilih menutup kekurangannya
                     if ($tamu !== null && ! $tipe[$id]->muatKasur($room->bed_type, $tamu['dewasa'], $tamu['anak'], $extra)) {
@@ -175,7 +243,7 @@ class ReservasiService
                     if ($tamu !== null) {
                         $pembagian[] = "Kamar {$no} {$tipe[$id]->name} · ".Room::labelKasur($room->bed_type).": {$tamu['dewasa']} dewasa".($tamu['anak'] > 0 ? " {$tamu['anak']} anak" : '');
                     }
-                    $pilihan[$id][$i] = $this->tambahan->periksa($tambahan[$id][$i] ?? [], $tipe[$id], "kamar {$no}", 'tambahan', $room->bed_type);
+                    $pilihan[$id][$i] = $this->tambahan->periksa($tambahan[$id][$i] ?? [], $tipe[$id], "kamar {$no}", 'tambahan', $room->bed_type, $tamu['dewasa'] ?? null, $tamu['anak'] ?? null);
                 }
             }
 
@@ -191,7 +259,7 @@ class ReservasiService
                 'status' => 'pending_payment',
                 'special_request' => $permintaan,
                 'dp_amount_required' => $this->uangMuka($total),
-                'dp_due_at' => now()->addHours(self::jamBatasBayar()),
+                'dp_due_at' => self::batasBayarUangMuka($masuk),
                 'access_token' => $this->tokenUnik(),
             ]);
             foreach ($pesanan as $id => $n) {
@@ -202,6 +270,7 @@ class ReservasiService
             $this->notaMenginap($r, null);
             // Pembagian tamu tidak punya kolom sendiri: dicatat sebagai teks di log pembuatan (Reservation::pembagianTamu)
             $this->catat($r, 'pending_payment', null, $pembagian ? Reservation::AWALAN_PEMBAGIAN.implode('; ', $pembagian) : null);
+            $this->catatPerubahanPemesan($r);
 
             return $r;
         });
@@ -238,22 +307,24 @@ class ReservasiService
      *
      * @param  list<int>  $kamar  id kamar
      * @param  array<int, array{extra?: int, sarapan?: int}>  $tambahan  id kamar => Extra bed dan Sarapan tambahan (TambahanKamar)
+     * @param  array<int, array{dewasa: int, anak?: int}>  $tamu  id kamar => jumlah tamu yang diisi staf; dipakai batas Sarapan tambahan
      */
-    public function buatLangsung(Customer $pemesan, CarbonInterface $masuk, CarbonInterface $keluar, array $kamar, User $oleh, ?string $permintaan = null, array $tambahan = []): Reservation
+    public function buatLangsung(Customer $pemesan, CarbonInterface $masuk, CarbonInterface $keluar, array $kamar, User $oleh, ?string $permintaan = null, array $tambahan = [], array $tamu = []): Reservation
     {
-        $this->periksaTanggal($masuk, $keluar);
+        $this->periksaTanggal($masuk, $keluar, palingAwal: self::masukPalingAwalLangsung());
         $kamar = array_values(array_unique(array_map('intval', $kamar)));
         if ($kamar === []) {
             throw ValidationException::withMessages(['kamar' => 'Pilih minimal satu kamar.']);
         }
 
-        return DB::transaction(function () use ($pemesan, $masuk, $keluar, $kamar, $oleh, $permintaan, $tambahan) {
+        return $this->transaksiKamar(Room::whereIn('id', $kamar)->pluck('room_type_id')->all(), function () use ($pemesan, $masuk, $keluar, $kamar, $oleh, $permintaan, $tambahan, $tamu) {
             $rooms = Room::with('roomType')->whereIn('id', $kamar)->lockForUpdate()->get()->keyBy('id');
             $tipe = $this->kunciTipe($rooms->pluck('room_type_id')->unique()->values()->all());
             $pilihan = [];
             foreach ($kamar as $id) {
                 $this->periksaKamarBebas($rooms->get($id), $masuk, $keluar, null);
-                $pilihan[$id] = $this->tambahan->periksa($tambahan[$id] ?? [], $tipe[$rooms[$id]->room_type_id], 'kamar '.$rooms[$id]->room_number);
+                $pilihan[$id] = $this->tambahan->periksa($tambahan[$id] ?? [], $tipe[$rooms[$id]->room_type_id], 'kamar '.$rooms[$id]->room_number, 'tambahan',
+                    $rooms[$id]->bed_type, isset($tamu[$id]) ? (int) $tamu[$id]['dewasa'] : null, isset($tamu[$id]) ? (int) ($tamu[$id]['anak'] ?? 0) : null);
             }
             $this->periksaSisa($tipe, $rooms->countBy('room_type_id')->all(), $masuk, $keluar);
 
@@ -272,6 +343,7 @@ class ReservasiService
             }
             $this->notaMenginap($r, $oleh);
             $this->catat($r, 'confirmed', $oleh, 'Tamu datang langsung');
+            $this->catatPerubahanPemesan($r);
 
             return $r;
         });
@@ -279,18 +351,23 @@ class ReservasiService
 
     /* ======================== C. Pengajuan instansi ======================== */
 
-    public function ajukanInstansi(Customer $pic, ?Institution $instansi, CarbonInterface $masuk, CarbonInterface $keluar, int $jumlahKamar, ?string $kegiatan, ?string $catatan, ?User $oleh = null, bool $ikutInstansiNarahubung = true): Reservation
+    /**
+     * @param  ?CarbonInterface  $palingAwal  tanggal masuk paling awal (bawaan hari ini); Reservasi instansi langsung memakai
+     *                                        masukPalingAwalLangsung seperti walk-in
+     * @param  string  $saluran  booking_channel: online (pengajuan) atau walk_in (Reservasi instansi langsung oleh Manager)
+     */
+    public function ajukanInstansi(Customer $pic, ?Institution $instansi, CarbonInterface $masuk, CarbonInterface $keluar, int $jumlahKamar, ?string $kegiatan, ?string $catatan, ?User $oleh = null, bool $ikutInstansiNarahubung = true, ?CarbonInterface $palingAwal = null, string $saluran = 'online'): Reservation
     {
-        $this->periksaTanggal($masuk, $keluar, maksMalam: self::MAKS_MALAM_INSTANSI);
+        $this->periksaTanggal($masuk, $keluar, maksMalam: self::MAKS_MALAM_INSTANSI, palingAwal: $palingAwal);
 
-        return DB::transaction(function () use ($pic, $instansi, $masuk, $keluar, $jumlahKamar, $kegiatan, $catatan, $oleh, $ikutInstansiNarahubung) {
+        return DB::transaction(function () use ($pic, $instansi, $masuk, $keluar, $jumlahKamar, $kegiatan, $catatan, $oleh, $ikutInstansiNarahubung, $saluran) {
             $r = Reservation::create([
                 'reservation_code' => Nomor::reservasi(),
                 'customer_id' => $pic->id,
                 // Pengajuan dari situs tidak ikut instansi narahubung: narahubung bisa saja mengajukan untuk instansi lain
                 'institution_id' => $instansi?->id ?? ($ikutInstansiNarahubung ? $pic->institution_id : null),
                 'service_billing_scheme' => 'satu_nota',
-                'booking_channel' => 'online',
+                'booking_channel' => $saluran === 'walk_in' ? 'walk_in' : 'online',
                 'status' => 'waiting_approval',
                 'special_request' => $catatan,
                 'access_token' => $this->tokenUnik(),
@@ -303,6 +380,7 @@ class ReservasiService
                 'event_name' => $kegiatan,
             ]);
             $this->catat($r, 'waiting_approval', $oleh, "Pengajuan: {$jumlahKamar} kamar, ".self::rentang($masuk, $keluar));
+            $this->catatPerubahanPemesan($r);
 
             return $r;
         });
@@ -315,6 +393,11 @@ class ReservasiService
      */
     public function setujui(Reservation $r, Institution $instansi, array $kamar, ?string $skemaTagih, string $skemaLayanan, ?string $catatan, User $oleh): void
     {
+        KunciAksi::jalankan('setujui:reservasi:'.$r->id, 60, fn () => $this->setujuiTanpaKunci($r, $instansi, $kamar, $skemaTagih, $skemaLayanan, $catatan, $oleh));
+    }
+
+    private function setujuiTanpaKunci(Reservation $r, Institution $instansi, array $kamar, ?string $skemaTagih, string $skemaLayanan, ?string $catatan, User $oleh): void
+    {
         if ($r->status !== 'waiting_approval' || ! $r->request) {
             throw ValidationException::withMessages(['status' => 'Pengajuan ini sudah diputuskan.']);
         }
@@ -324,7 +407,8 @@ class ReservasiService
         $masuk = CarbonImmutable::parse($r->request->check_in_date);
         $keluar = CarbonImmutable::parse($r->request->check_out_date);
 
-        DB::transaction(function () use ($r, $instansi, $kamar, $skemaTagih, $skemaLayanan, $catatan, $oleh, $masuk, $keluar) {
+        $tipeKamar = Room::whereIn('id', array_map(fn ($k) => (int) $k['room_id'], $kamar))->pluck('room_type_id')->all();
+        $this->transaksiKamar($tipeKamar, function () use ($r, $instansi, $kamar, $skemaTagih, $skemaLayanan, $catatan, $oleh, $masuk, $keluar) {
             $ids = array_map(fn ($k) => (int) $k['room_id'], $kamar);
             if (count($ids) !== count(array_unique($ids))) {
                 throw ValidationException::withMessages(['kamar' => 'Ada kamar yang dipilih dua kali.']);
@@ -361,6 +445,11 @@ class ReservasiService
 
     public function tolak(Reservation $r, string $alasan, User $oleh): void
     {
+        KunciAksi::jalankan('tolak:reservasi:'.$r->id, 60, fn () => $this->tolakTanpaKunci($r, $alasan, $oleh));
+    }
+
+    private function tolakTanpaKunci(Reservation $r, string $alasan, User $oleh): void
+    {
         if ($r->status !== 'waiting_approval') {
             throw ValidationException::withMessages(['status' => 'Pengajuan ini sudah diputuskan.']);
         }
@@ -380,72 +469,416 @@ class ReservasiService
         return $masuk ? (int) today()->diffInDays($masuk, false) : 0;
     }
 
-    /** Ubah tanggal dan batal dengan pengembalian uang muka hanya boleh lebih dari N hari sebelum kedatangan. */
-    public function masihBolehDiubah(Reservation $r): bool
+    /** Hari tanggal masuk dikurangi $hari, pukul jam check-in. */
+    private static function padaJamCheckIn(CarbonInterface $masuk, int $hari): CarbonImmutable
     {
-        return $this->hariMenujuKedatangan($r) > self::hariMinimalBatal();
+        [$jam, $menit] = array_map('intval', explode('.', self::jamCheckIn()));
+
+        return CarbonImmutable::parse($masuk->toDateString())->subDays($hari)->setTime($jam, $menit);
+    }
+
+    /** Batas ubah tanggal oleh tamu: (tanggal masuk − reschedule_min_days) pukul jam check-in. */
+    public static function batasUbahDari(CarbonInterface $masuk): CarbonImmutable
+    {
+        return self::padaJamCheckIn($masuk, self::hariMinimalUbah());
+    }
+
+    /** Batas batal dengan pengembalian uang muka: (tanggal masuk − (cancellation_min_days + 1)) pukul jam check-in. */
+    public static function batasBatalDari(CarbonInterface $masuk): CarbonImmutable
+    {
+        return self::padaJamCheckIn($masuk, self::hariMinimalBatal() + 1);
+    }
+
+    public static function batasUbahTanggal(Reservation $r): ?CarbonImmutable
+    {
+        $masuk = $r->loadMissing('rooms', 'request')->masuk();
+
+        return $masuk ? self::batasUbahDari($masuk) : null;
+    }
+
+    public static function batasPembatalan(Reservation $r): ?CarbonImmutable
+    {
+        $masuk = $r->loadMissing('rooms', 'request')->masuk();
+
+        return $masuk ? self::batasBatalDari($masuk) : null;
+    }
+
+    /**
+     * Kalimat ubah tanggal dan pembatalan untuk pemesan (email ringkasan, WA uang muka diterima), sesuai keadaan sekarang:
+     * keduanya masih bisa, salah satu sudah lewat, atau keduanya sudah lewat.
+     */
+    public static function teksUbahBatal(Reservation $r, ?CarbonInterface $kini = null): string
+    {
+        $ubah = self::batasUbahTanggal($r);
+        $batal = self::batasPembatalan($r);
+        if (! $ubah || ! $batal) {
+            return '';
+        }
+        $kini ??= now();
+        $bisaUbah = $kini->lte($ubah);
+        $bisaBatal = $kini->lte($batal);
+        $kalimatBatal = 'Batal paling lambat '.self::teksWaktu($batal).': uang muka '.self::teksKembali().'.';
+
+        return match (true) {
+            $bisaUbah && $bisaBatal => 'Ubah tanggal paling lambat '.self::teksWaktu($ubah).'. '.$kalimatBatal,
+            $bisaBatal => 'Batas ubah tanggal ('.self::teksWaktu($ubah).') sudah lewat; perubahan lewat resepsionis. '.$kalimatBatal,
+            $bisaUbah => 'Ubah tanggal paling lambat '.self::teksWaktu($ubah).'. Batas pembatalan dengan pengembalian ('.self::teksWaktu($batal)
+                .') sudah lewat; uang muka tidak dikembalikan bila dibatalkan atau tidak datang.',
+            default => 'Batas perubahan dan pembatalan dengan pengembalian ('.self::teksWaktu($ubah->max($batal)).') sudah lewat. '
+                .'Uang muka tidak dikembalikan bila dibatalkan atau tidak datang.',
+        };
+    }
+
+    /**
+     * Kalimat bagian "UBAH ATAU BATAL" di WhatsApp uang muka diterima. Bila batas ubah dan batas batal sama (bawaan H-1
+     * pukul jam check-in): sebelum batas "Ubah tanggal atau batalkan gratis sampai … (uang muka dikembalikan 100%).",
+     * sesudah batas "Batas pembatalan gratis (…) sudah lewat. …". Bila batasnya berbeda, kalimat teksUbahBatal.
+     */
+    public static function teksUbahBatalWa(Reservation $r, ?CarbonInterface $kini = null): string
+    {
+        $ubah = self::batasUbahTanggal($r);
+        $batal = self::batasPembatalan($r);
+        if (! $ubah || ! $batal) {
+            return '';
+        }
+        if (! $ubah->equalTo($batal)) {
+            return self::teksUbahBatal($r, $kini);
+        }
+        $persen = self::persenPengembalian();
+        $waktu = self::teksWaktu($batal);
+
+        return ($kini ?? now())->lte($batal)
+            ? 'Ubah tanggal atau batalkan '.($persen >= 100 ? 'gratis ' : '')."sampai {$waktu} (uang muka dikembalikan {$persen}%)."
+            : "Batas pembatalan gratis ({$waktu}) sudah lewat. Bila dibatalkan atau tidak datang, uang muka hangus.";
+    }
+
+    /** "Senin, 3 Nov 2026 pukul 14.00 WITA": batas selalu ditulis dengan hari, tanggal, dan jam. */
+    public static function teksWaktu(CarbonInterface $t): string
+    {
+        return $t->translatedFormat('l, j M Y').' pukul '.$t->format('H.i').' WITA';
+    }
+
+    /**
+     * Kalimat batas ubah tanggal dan pembatalan untuk tanggal masuk tertentu (halaman pesan kamar, pesan konfirmasi,
+     * Cek pesanan), selalu dengan hari, tanggal, dan jam.
+     */
+    public static function teksBatas(CarbonInterface $masuk): string
+    {
+        if (now()->gt(self::batasBatalDari($masuk))) {
+            return self::TEKS_BATAS_LEWAT;
+        }
+
+        return 'Batal paling lambat '.self::teksWaktu(self::batasBatalDari($masuk)).': uang muka '.self::teksKembali().'. '
+            .'Setelah itu, atau bila tidak datang, uang muka tidak dikembalikan.';
+    }
+
+    /** Ringkasan pemesanan yang sudah melewati batas pembatalan saat dipesan (misalnya tiba besok atau hari ini). */
+    public const TEKS_BATAS_LEWAT = 'Pemesanan ini sudah melewati batas pembatalan. Uang muka tidak dikembalikan bila dibatalkan atau tidak datang.';
+
+    /** Aturan umum tanpa tanggal tertentu (detail kamar, FAQ): jumlah hari sebelum kedatangan dan jam batasnya. */
+    public static function teksAturanUmum(): string
+    {
+        $jam = self::jamCheckIn();
+        $hariUbah = self::hariMinimalUbah();
+        $hariBatal = self::hariMinimalBatal() + 1;
+        $kembali = self::teksKembali();
+
+        return ($hariUbah === $hariBatal
+            ? "Ubah tanggal (sekali) atau batal dengan uang muka {$kembali} paling lambat pukul {$jam} WITA {$hariUbah} hari sebelum tanggal kedatangan; "
+            : "Ubah tanggal bisa sekali, paling lambat pukul {$jam} WITA {$hariUbah} hari sebelum tanggal kedatangan. "
+                ."Uang muka {$kembali} bila dibatalkan paling lambat pukul {$jam} WITA {$hariBatal} hari sebelum tanggal kedatangan; ")
+            .'setelah itu, atau bila tidak datang, uang muka tidak dikembalikan.';
+    }
+
+    /** Masih sebelum (atau tepat pada) batas ubah tanggal oleh tamu. */
+    public function bolehUbahTanggal(Reservation $r): bool
+    {
+        $batas = self::batasUbahTanggal($r);
+
+        return $batas !== null && now()->lte($batas);
+    }
+
+    /** Masih sebelum (atau tepat pada) batas pembatalan dengan pengembalian uang muka. */
+    public function bolehBatalDenganPengembalian(Reservation $r): bool
+    {
+        $batas = self::batasPembatalan($r);
+
+        return $batas !== null && now()->lte($batas);
+    }
+
+    /** Tamu (bukan staf) sudah pernah mengubah reservasinya: log "Tanggal diubah" atau "Reservasi diubah" tanpa changed_by. */
+    public function sudahDiubahTamu(Reservation $r): bool
+    {
+        return $r->logs()->where('event_type', 'status_change')->whereNull('changed_by')
+            ->where(fn ($q) => $q->where('note', 'like', 'Tanggal diubah%')->orWhere('note', 'like', self::AWALAN_UBAH.'%'))->exists();
+    }
+
+    /** Tamu masih bisa mengubah tanggal sendiri: terkonfirmasi, belum check-in, belum pernah mengubah, dan sebelum batas. */
+    public function tamuBolehUbahTanggal(Reservation $r): bool
+    {
+        return $r->status === 'confirmed' && $r->kamarBerlaku()->every(fn ($k) => $k->status === 'booked')
+            && $this->bolehUbahTanggal($r) && ! $this->sudahDiubahTamu($r);
+    }
+
+    /**
+     * Kalimat untuk tamu bila tanggal tidak bisa diubah sendiri lagi (baris Ubah tanggal di kartu Kelola reservasi), null
+     * bila masih bisa. Hanya membaca keadaan yang sama dengan tamuBolehUbahTanggal; perubahan berikutnya lewat resepsionis.
+     */
+    public function alasanTidakBisaUbah(Reservation $r): ?string
+    {
+        if ($this->tamuBolehUbahTanggal($r)) {
+            return null;
+        }
+        $batas = self::batasUbahTanggal($r);
+
+        return match (true) {
+            $this->sudahDiubahTamu($r) => 'Tanggal sudah diubah satu kali.',
+            $batas !== null && now()->gt($batas) => 'Batas ubah tanggal ('.self::teksWaktu($batas).') sudah lewat.',
+            default => 'Tanggal tidak dapat diubah lagi.',
+        };
+    }
+
+    /** Tanggal masuk baru paling lambat saat ubah tanggal oleh tamu: tanggal masuk awal + reschedule_max_days. */
+    public static function batasTanggalBaru(Reservation $r): ?CarbonImmutable
+    {
+        $masuk = $r->masuk();
+
+        return $masuk ? CarbonImmutable::parse($masuk->toDateString())->addDays(self::hariMaksUbah()) : null;
     }
 
     /** Uang muka yang dikembalikan bila reservasi dibatalkan sekarang. */
     public function pengembalian(Reservation $r): float
     {
-        if ($r->status !== 'confirmed' || ! $this->masihBolehDiubah($r)) {
+        if ($r->status !== 'confirmed' || ! $this->bolehBatalDenganPengembalian($r)) {
             return 0.0;
         }
 
         return round($r->dpDibayar() * self::persenPengembalian() / 100);
     }
 
-    /**
-     * Tanggal baru; harga per malam tetap mengikuti harga saat memesan. Jenis kasur dipertahankan: bila kamar lama sudah
-     * dipesan tamu lain pada tanggal baru, dicarikan kamar lain bertipe dan berjenis kasur sama.
-     */
-    public function ubahTanggal(Reservation $r, CarbonInterface $masuk, CarbonInterface $keluar, ?User $oleh): void
+    /** Aturan perubahan oleh tamu: sebelum batas, hanya sekali, jumlah malam tidak berkurang, tanggal masuk baru paling lambat batasTanggalBaru. */
+    private function periksaAturanTamu(Reservation $r, CarbonInterface $masuk, CarbonInterface $keluar): void
     {
-        $r->loadMissing('rooms.room');
-        if ($r->status !== 'confirmed' || $r->kamarBerlaku()->contains(fn ($k) => $k->status !== 'booked')) {
-            throw ValidationException::withMessages(['tanggal' => 'Tanggal hanya bisa diubah untuk reservasi terkonfirmasi yang belum check-in.']);
+        $galat = match (true) {
+            ! $this->bolehUbahTanggal($r) => 'Batas ubah tanggal sudah lewat ('.self::teksWaktu(self::batasUbahTanggal($r)).'). Hubungi resepsionis.',
+            $this->sudahDiubahTamu($r) => 'Tanggal sudah pernah diubah. Untuk perubahan berikutnya, hubungi resepsionis.',
+            (int) $masuk->diffInDays($keluar) < (int) $r->masuk()->diffInDays($r->keluar()) => 'Jumlah malam tidak bisa dikurangi. Hubungi resepsionis bila ingin mempersingkat menginap.',
+            $masuk->toDateString() > self::batasTanggalBaru($r)->toDateString() => 'Tanggal masuk baru paling lambat '.self::batasTanggalBaru($r)->translatedFormat('j M Y').'.',
+            default => null,
+        };
+        if ($galat) {
+            throw ValidationException::withMessages(['tanggal' => $galat]);
         }
-        if (! $this->masihBolehDiubah($r)) {
-            throw ValidationException::withMessages(['tanggal' => 'Tanggal hanya bisa diubah lebih dari '.self::hariMinimalBatal().' hari sebelum kedatangan.']);
-        }
-        $this->periksaTanggal($masuk, $keluar);
-        $lama = self::rentang($r->masuk(), $r->keluar());
-
-        DB::transaction(function () use ($r, $masuk, $keluar, $oleh, $lama) {
-            $baris = $r->kamarBerlaku();
-            $tipe = $this->kunciTipe($baris->pluck('room_type_id')->unique()->values()->all());
-            $this->periksaSisa($tipe, $baris->countBy('room_type_id')->all(), $masuk, $keluar, $r->id);
-            $tetap = $baris->whereNotNull('room_id')->filter(fn ($k) => $this->ketersediaan->bebas($k->room_id, $masuk, $keluar, $r->id));
-            $dipakai = $tetap->pluck('room_id')->map(fn ($id) => (int) $id)->all();
-            $ganti = [];
-            foreach ($baris->whereNotNull('room_id')->diffKeys($tetap) as $k) {
-                $kasur = $k->room?->bed_type;
-                $lain = $this->ketersediaan->ambilKamar($k->room_type_id, $kasur, $masuk, $keluar, $r->id, $dipakai);
-                if (! $lain) {
-                    throw ValidationException::withMessages(['tanggal' => "Tidak ada kamar {$k->roomType?->name} ".Room::labelKasur($kasur)
-                        .' yang kosong pada tanggal baru. Pilih tanggal lain atau hubungi resepsionis.']);
-                }
-                $dipakai[] = $lain->id;
-                $ganti[$k->id] = $lain;
-            }
-            foreach ($baris as $k) {
-                $k->update(['check_in_date' => $masuk->toDateString(), 'check_out_date' => $keluar->toDateString()]
-                    + (isset($ganti[$k->id]) ? ['room_id' => $ganti[$k->id]->id] : []));
-            }
-            $this->susunUlangNota($r);
-            $this->catat($r, 'confirmed', $oleh, "Tanggal diubah dari {$lama} menjadi ".self::rentang($masuk, $keluar).', harga tetap'
-                .collect($ganti)->map(fn (Room $k, $id) => '; kamar '.$baris->firstWhere('id', $id)?->room?->room_number.' diganti '.$k->room_number.' (jenis kasur sama)')->join(''));
-        });
     }
 
     /**
-     * Batalkan reservasi. Uang muka dikembalikan sesuai cancellation_refund_percent bila pembatalan lebih dari
-     * N hari sebelum kedatangan; selain itu uang muka hangus. Pengembalian dananya dicatat di menu Pembayaran.
+     * Pilihan awal formulir Ubah reservasi per baris kamar: tipe, jenis kasur, tamu (dari catatan pembagian tamu; bila tidak
+     * tercatat, kapasitas jenis kasurnya), dan tambahan.
+     *
+     * @return array<int, array{tipe: int, kasur: ?string, dewasa: int, anak: int, extra: int, sarapan: int}>
+     */
+    public function pilihanUbah(Reservation $r): array
+    {
+        $r->loadMissing('rooms.room', 'rooms.roomType', 'logs');
+        $baris = $r->kamarBerlaku();
+        $tamu = $r->pembagianTamuAngka();
+        $tamu = count($tamu) === $baris->count() ? array_values($tamu) : [];
+
+        return $baris->values()->mapWithKeys(function (ReservationRoom $k, $i) use ($tamu) {
+            $kasur = $k->room?->bed_type;
+            $t = $tamu[$i] ?? ($kasur ? ['dewasa' => $k->roomType->kapasitasKasur($kasur)['dewasa'], 'anak' => 0] : ['dewasa' => 1, 'anak' => 0]);
+
+            return [$k->id => ['tipe' => (int) $k->room_type_id, 'kasur' => $kasur, 'dewasa' => $t['dewasa'], 'anak' => $t['anak']] + $this->tambahan->pilihan($k)];
+        })->all();
+    }
+
+    /**
+     * Ubah reservasi sekaligus: tanggal, tipe kamar, jenis kasur, dan jumlah tamu per kamar (jumlah kamar tetap). Satu kali
+     * simpan = satu perubahan. Kapasitas diperiksa seperti saat memesan (RoomType::muatKasur dengan extra bed), tambahan
+     * kamar diperiksa dan dihitung ulang, ketersediaan dicek untuk tanggal baru tanpa menghitung reservasi ini, nomor kamar
+     * dicari ulang dengan jenis kasur pilihan, lalu nota disusun ulang. Tipe yang diganti memakai harga tipe baru; tipe yang
+     * sama tetap memakai harga saat memesan.
+     *
+     * Oleh tamu ($olehStaf = false) hanya tanggal yang dikirim halaman status; berlaku aturan ubah tanggal (periksaAturanTamu) dan
+     * total baru tidak boleh lebih kecil dari uang muka yang sudah dibayar. Oleh Front Office ($olehStaf = true) tanpa batas
+     * sekali dan H-1; total yang turun di bawah yang sudah dibayar membuat selisihnya masuk antrean pengembalian dana.
+     * Log: "Reservasi diubah: …" (tamu) atau "Reservasi diubah oleh {staf}: …".
+     *
+     * @param  array<int, array{tipe?: int, kasur?: ?string, dewasa?: int, anak?: int, extra?: int, sarapan?: int}>  $kamar  id baris => pilihan; yang tidak disebut tetap
+     * @return list<string> rincian perubahan "sebelum → sesudah", juga dicatat di log
+     */
+    public function ubahReservasi(Reservation $r, CarbonInterface $masuk, CarbonInterface $keluar, array $kamar, ?User $oleh, bool $olehStaf = false): array
+    {
+        return KunciAksi::jalankan('ubah:reservasi:'.$r->id, 60, fn () => $this->ubahReservasiTanpaKunci($r, $masuk, $keluar, $kamar, $oleh, $olehStaf));
+    }
+
+    private function ubahReservasiTanpaKunci(Reservation $r, CarbonInterface $masuk, CarbonInterface $keluar, array $kamar, ?User $oleh, bool $olehStaf = false): array
+    {
+        $r->load('rooms.room', 'rooms.roomType', 'logs', 'stayInvoice');
+        if ($r->status !== 'confirmed' || $r->kamarBerlaku()->contains(fn ($k) => $k->status !== 'booked')) {
+            throw ValidationException::withMessages(['tanggal' => 'Reservasi hanya bisa diubah bila terkonfirmasi dan belum check-in.']);
+        }
+        $this->periksaTanggal($masuk, $keluar, $r->instansi() ? self::MAKS_MALAM_INSTANSI : self::MAKS_MALAM);
+        if (! $olehStaf) {
+            $this->periksaAturanTamu($r, $masuk, $keluar);
+        }
+
+        $baris = $r->kamarBerlaku()->values();
+        $awal = $this->pilihanUbah($r);
+        $rencana = [];
+        foreach ($baris as $k) {
+            $p = ($kamar[$k->id] ?? []) + $awal[$k->id];
+            $rencana[$k->id] = ['tipe' => (int) $p['tipe'], 'kasur' => $p['kasur'] ?: null, 'dewasa' => max(1, (int) $p['dewasa']), 'anak' => max(0, (int) $p['anak']),
+                'extra' => max(0, (int) $p['extra']), 'sarapan' => max(0, (int) $p['sarapan'])];
+        }
+        $tanggalBerubah = $masuk->toDateString() !== $r->masuk()->toDateString() || $keluar->toDateString() !== $r->keluar()->toDateString();
+        if (! $tanggalBerubah && $rencana === array_map(fn ($a) => array_merge($a, ['kasur' => $a['kasur'] ?: null]), $awal)) {
+            throw ValidationException::withMessages(['tanggal' => 'Belum ada yang diubah.']);
+        }
+        $lama = self::rentang($r->masuk(), $r->keluar());
+        $totalLama = (float) $r->stayInvoice?->total_amount;
+        $teks = fn (RoomType $t, ?string $kasur, array $p) => $t->name.($kasur ? ' · '.Room::labelKasur($kasur) : '').', '.self::teksTamu($p)
+            .($p['extra'] > 0 ? ', extra bed '.$p['extra'] : '').($p['sarapan'] > 0 ? ', sarapan tambahan '.$p['sarapan'].' orang' : '');
+
+        return $this->transaksiKamar(collect($rencana)->pluck('tipe')->all(), function () use ($r, $masuk, $keluar, $oleh, $olehStaf, $baris, $awal, $rencana, $tanggalBerubah, $lama, $totalLama, $teks) {
+            $tipe = $this->kunciTipe(collect($rencana)->pluck('tipe')->unique()->values()->all());
+            $tidakTersedia = fn (RoomType $t, ?string $kasur) => ValidationException::withMessages(['tanggal' => 'Kamar '.$t->name.($kasur ? ' '.Room::labelKasur($kasur) : '')
+                .' tidak tersedia pada tanggal itu. Pilih tanggal lain atau hubungi resepsionis.']);
+            if ($olehStaf) {
+                $this->periksaSisa($tipe, collect($rencana)->countBy('tipe')->all(), $masuk, $keluar, $r->id);
+            } else {
+                $sisa = $this->ketersediaan->sisa($masuk, $keluar, array_keys($tipe->all()), $r->id);
+                foreach (collect($rencana)->groupBy('tipe') as $id => $g) {
+                    if (($sisa[$id] ?? 0) < $g->count()) {
+                        throw $tidakTersedia($tipe[$id], $g->first()['kasur']);
+                    }
+                }
+            }
+
+            // Kamar yang dipertahankan: tipe dan jenis kasur sama, dan masih bebas pada tanggal baru
+            $tetap = [];
+            foreach ($baris as $k) {
+                $p = $rencana[$k->id];
+                if ($k->room_id && $p['tipe'] === (int) $k->room_type_id && $p['kasur'] === $k->room?->bed_type
+                    && $this->ketersediaan->bebas($k->room_id, $masuk, $keluar, $r->id)) {
+                    $tetap[$k->id] = Room::with('roomType')->lockForUpdate()->find($k->room_id);
+                }
+            }
+            $dipakai = collect($tetap)->map(fn (Room $x) => $x->id)->values()->all();
+
+            $rincian = $tanggalBerubah ? ['tanggal '.$lama.' → '.self::rentang($masuk, $keluar)] : [];
+            $pembagian = [];
+            foreach ($baris as $i => $k) {
+                $no = $i + 1;
+                $p = $rencana[$k->id];
+                $t = $tipe[$p['tipe']];
+                $tamu = ['dewasa' => $p['dewasa'], 'anak' => $p['anak']];
+                $room = $tetap[$k->id] ?? null;
+                if (! $room) {
+                    $calon = $this->calonKasur($t, $p['kasur'], $tamu, $p['extra']);
+                    if ($calon === []) {
+                        throw ValidationException::withMessages(['kamar' => "{$t->name} tidak punya jenis kasur untuk ".self::teksTamu($tamu).' dalam satu kamar.']);
+                    }
+                    foreach ($calon as $b) {
+                        if ($room = $this->ketersediaan->ambilKamar($t->id, $b, $masuk, $keluar, $r->id, $dipakai)) {
+                            break;
+                        }
+                    }
+                    if (! $room) {
+                        throw $olehStaf
+                            ? ValidationException::withMessages(['kamar' => "Kamar {$no}: ".PilihanKamar::namaPendek($t).($p['kasur'] ? ' · '.Room::labelKasur($p['kasur']) : '')
+                                .' tidak tersedia pada tanggal itu. Pilih tipe atau jenis kasur lain.'])
+                            : $tidakTersedia($t, $p['kasur']);
+                    }
+                    $dipakai[] = $room->id;
+                }
+                if (! $t->muatKasur($room->bed_type, $tamu['dewasa'], $tamu['anak'], $p['extra'])) {
+                    $perlu = $t->extraPerlu($room->bed_type, $tamu['dewasa'], $tamu['anak']);
+                    $bisaExtra = $perlu !== null && $perlu <= $this->tambahan->extraTersedia();
+                    throw ValidationException::withMessages(['kamar' => Room::labelKasur($room->bed_type).' hanya muat '.$t->teksKapasitas($room->bed_type)
+                        .($p['extra'] > 0 ? " ditambah {$p['extra']} extra bed" : '').", sedangkan kamar {$no} untuk ".self::teksTamu($tamu).'. '
+                        .($bisaExtra ? 'Tambahkan extra bed atau pilih jenis kasur lain.' : 'Silakan pilih jenis kasur atau tipe kamar lain.')]);
+                }
+                $pilih = $this->tambahan->periksa(['extra' => $p['extra'], 'sarapan' => $p['sarapan']], $t, "kamar {$no}", 'tambahan', $room->bed_type, $tamu['dewasa'], $tamu['anak']);
+
+                $sebelum = $teks($k->roomType, $k->room?->bed_type, $awal[$k->id]);
+                $nomorLama = $k->room?->room_number;
+                $gantiTipe = $t->id !== (int) $k->room_type_id;
+                $k->update(['room_type_id' => $t->id, 'room_id' => $room->id, 'check_in_date' => $masuk->toDateString(), 'check_out_date' => $keluar->toDateString()]
+                    + ($gantiTipe ? ['price_per_night' => $t->base_price, 'discount_type' => null, 'discount_value' => null] : []));
+                $this->tambahan->ganti($k->fresh(), $r, $pilih, $oleh);
+                $sesudah = $teks($t, $room->bed_type, array_merge($p, $pilih));
+                if ($sebelum !== $sesudah) {
+                    $rincian[] = "kamar {$no} {$sebelum} → {$sesudah}";
+                } elseif ($nomorLama && $nomorLama !== $room->room_number) {
+                    // Jenis kasur dipertahankan: kamar lama sudah dipesan tamu lain pada tanggal baru
+                    $rincian[] = "kamar {$no} nomor {$nomorLama} → {$room->room_number} (jenis kasur sama)";
+                }
+                $pembagian[] = "Kamar {$no} {$t->name} · ".Room::labelKasur($room->bed_type).": {$tamu['dewasa']} dewasa".($tamu['anak'] > 0 ? " {$tamu['anak']} anak" : '');
+            }
+
+            $this->susunUlangNota($r);
+            $nota = $r->stayInvoice()->where('status', '!=', 'cancelled')->first();
+            $totalBaru = (float) $nota?->total_amount;
+            if (! $olehStaf && $totalBaru < $r->dpDibayar()) {
+                throw ValidationException::withMessages(['kamar' => 'Perubahan ini membuat total lebih kecil dari uang muka. Hubungi resepsionis.']);
+            }
+            $rincian[] = 'total '.self::rp($totalLama).' → '.self::rp($totalBaru);
+            // Oleh Front Office total boleh turun di bawah yang sudah dibayar: selisihnya masuk antrean pengembalian dana
+            if ($nota && ($lebih = self::kelebihanBayar($nota)) > 0) {
+                $asal = Payment::where('invoice_id', $nota->id)->where('transaction_type', 'payment')->where('status', 'success')->orderBy('id')->first();
+                // Setelah commit (pratinjau yang di-rollback tidak mengembalikan dana): otomatis lewat Midtrans atau antrean
+                DB::afterCommit(fn () => app(PengembalianDana::class)->kembalikan($nota, $lebih,
+                    "Reservasi {$r->reservation_code} diubah, total lebih kecil dari yang sudah dibayar", $asal, "Perubahan reservasi {$r->reservation_code}"));
+                $rincian[] = 'selisih '.self::rp($lebih).' masuk antrean pengembalian dana';
+            }
+            $this->catat($r, 'confirmed', $oleh, Reservation::AWALAN_PEMBAGIAN.implode('; ', $pembagian));
+            $this->catat($r, 'confirmed', $oleh, ($oleh && $olehStaf ? "Reservasi diubah oleh {$oleh->name}: " : self::AWALAN_UBAH).implode('; ', $rincian));
+
+            return $rincian;
+        });
+    }
+
+    /** Yang sudah dibayar melebihi total nota, dikurangi pengembalian yang sudah diajukan dan belum selesai. */
+    public static function kelebihanBayar(Invoice $nota): float
+    {
+        $menunggu = (float) Payment::where('invoice_id', $nota->id)->where('transaction_type', 'refund')->where('status', 'pending')->sum('amount');
+
+        return max(0.0, round((float) $nota->paid_amount - $menunggu - (float) $nota->total_amount));
+    }
+
+    /**
+     * Pratinjau ubahReservasi tanpa menyimpan: perubahan dijalankan lalu dibatalkan (rollback), jadi total dan galatnya sama
+     * persis dengan saat disimpan.
+     *
+     * @return array{total: float, rincian: list<string>}
+     *
+     * @throws ValidationException
+     */
+    public function pratinjauUbah(Reservation $r, CarbonInterface $masuk, CarbonInterface $keluar, array $kamar, ?User $oleh = null, bool $olehStaf = false): array
+    {
+        DB::beginTransaction();
+        try {
+            $rincian = $this->ubahReservasi(Reservation::findOrFail($r->id), $masuk, $keluar, $kamar, $oleh, $olehStaf);
+
+            return ['total' => (float) Invoice::where('reservation_id', $r->id)->where('invoice_type', 'stay')->where('status', '!=', 'cancelled')->value('total_amount'), 'rincian' => $rincian];
+        } finally {
+            DB::rollBack();
+        }
+    }
+
+    /**
+     * Batalkan reservasi. Uang muka dikembalikan sesuai cancellation_refund_percent bila dibatalkan paling lambat
+     * batasPembatalan; selain itu uang muka tidak dikembalikan. Pengembalian dananya dicatat di menu Pembayaran.
      *
      * @return float jumlah uang muka yang dikembalikan
      */
     public function batalkan(Reservation $r, ?string $alasan, ?User $oleh): float
+    {
+        return KunciAksi::jalankan('batal:reservasi:'.$r->id, 60, fn () => $this->batalkanTanpaKunci($r, $alasan, $oleh));
+    }
+
+    private function batalkanTanpaKunci(Reservation $r, ?string $alasan, ?User $oleh): float
     {
         if (! in_array($r->status, ['pending_payment', 'waiting_approval', 'confirmed'], true)) {
             throw ValidationException::withMessages(['status' => 'Reservasi ini tidak bisa dibatalkan lagi.']);
@@ -459,17 +892,18 @@ class ReservasiService
         DB::transaction(function () use ($r, $alasan, $oleh, $kembali, $dp) {
             $keterangan = match (true) {
                 $dp <= 0 => null,
-                $kembali > 0 => 'dana kembali '.self::persenPengembalian().'% dari uang muka ('.self::rp($kembali).')',
-                default => 'uang muka hangus karena kurang dari '.(self::hariMinimalBatal() + 1).' hari sebelum kedatangan',
+                $kembali > 0 => 'uang muka '.self::teksKembali().' ('.self::rp($kembali).')',
+                default => 'uang muka tidak dikembalikan karena lewat batas pengembalian ('.self::teksWaktu(self::batasPembatalan($r)).')',
             };
             $this->akhiri($r, 'cancelled', $alasan.($keterangan ? '; '.$keterangan : ''), $oleh,
                 'Dibatalkan'.($keterangan ? '; '.$keterangan : ''));
-            // Uang muka yang kembali masuk antrean pengembalian dana (menu Keuangan > Pembayaran)
+            // Uang muka yang kembali: otomatis lewat Midtrans bila metodenya mendukung, selain itu antrean Keuangan > Pembayaran
+            // (tamu mengisi rekening tujuan). Dijalankan setelah commit agar pembatalan yang gagal tidak mengembalikan dana.
             if ($kembali > 0 && $nota = $r->invoices()->where('invoice_type', 'stay')->orderByDesc('id')->first()) {
                 $asal = Payment::where('invoice_id', $nota->id)->where('payment_purpose', 'down_payment')
                     ->where('transaction_type', 'payment')->where('status', 'success')->orderBy('id')->first();
-                app(PembayaranService::class)->ajukanRefund($nota, $kembali,
-                    "Reservasi {$r->reservation_code} dibatalkan, uang muka kembali ".self::persenPengembalian().'%', $asal);
+                DB::afterCommit(fn () => app(PengembalianDana::class)->kembalikan($nota, $kembali,
+                    "Reservasi {$r->reservation_code} dibatalkan, uang muka ".self::teksKembali(), $asal, "Pembatalan reservasi {$r->reservation_code}"));
             }
         });
 
@@ -500,7 +934,7 @@ class ReservasiService
             if ($kini->status !== 'pending_payment') {
                 return false;
             }
-            $this->akhiri($kini, 'cancelled', 'Batal otomatis: uang muka tidak dibayar dalam '.self::jamBatasBayar().' jam', null,
+            $this->akhiri($kini, 'cancelled', 'Batal otomatis: uang muka tidak dibayar sampai '.self::teksWaktu($kini->dp_due_at), null,
                 'Batal otomatis, uang muka tidak dibayar');
             $r->refresh();
 
@@ -508,21 +942,117 @@ class ReservasiService
         });
     }
 
-    /** Penjadwal: tamu yang tidak datang sampai akhir hari kedatangan ditandai no_show, uang muka hangus. */
+    /** Penjadwal: tamu yang tidak datang sampai batasnya (batasTidakDatang) ditandai no_show, uang muka hangus. */
     public function tandaiTidakDatang(): int
     {
         $n = 0;
         Reservation::where('status', 'confirmed')
-            ->whereHas('rooms', fn ($q) => $q->where('status', 'booked')->where('check_in_date', '<', today()->toDateString()))
+            ->whereHas('rooms', fn ($q) => $q->where('status', 'booked')->where('check_in_date', '<=', today()->toDateString()))
             ->whereDoesntHave('rooms', fn ($q) => $q->whereIn('status', ['checked_in', 'checked_out']))
+            ->with('rooms', 'logs')
             ->get()
             ->each(function (Reservation $r) use (&$n) {
-                DB::transaction(fn () => $this->akhiri($r, 'no_show', 'Tamu tidak datang sampai 23.59, uang muka hangus', null,
-                    'Tamu tidak datang, uang muka hangus'));
-                $n++;
+                $batas = self::batasTidakDatang($r);
+                if (! $batas || now()->lt($batas)) {
+                    return;
+                }
+                $terlambat = $r->datangTerlambat() !== null;
+                $ditandai = DB::transaction(function () use ($r, $batas, $terlambat) {
+                    // Tamu bisa saja baru check-in saat penjadwal berjalan
+                    if (Reservation::whereKey($r->id)->lockForUpdate()->value('status') !== 'confirmed') {
+                        return false;
+                    }
+                    // "Tamu tidak datang sampai 3 Nov 2026 pukul 12.00 WITA, uang muka hangus"
+                    $sampai = 'tidak datang sampai '.$batas->translatedFormat('j M Y').' pukul '.$batas->format('H.i').' WITA, uang muka hangus';
+                    $this->akhiri($r, 'no_show', ($terlambat ? 'Tamu datang terlambat ' : 'Tamu ').$sampai, null, 'Tamu tidak datang, uang muka hangus');
+
+                    return true;
+                });
+                $n += $ditandai ? 1 : 0;
             });
 
         return $n;
+    }
+
+    /**
+     * Batas tamu dianggap tidak datang: jam check-out (check_out_time) keesokan hari setelah tanggal masuk, misalnya masuk
+     * 2 Nov dan belum check-in sampai 3 Nov pukul 12.00. Sebelum batas, reservasi tetap bisa check-in (malam yang
+     * terlewat tetap ditagihkan). Bila FO mencatat "Tamu datang terlambat", batasnya sehari setelah perkiraan tiba pukul
+     * jam check-out, paling lambat jam check-out tanggal keluar.
+     */
+    public static function batasTidakDatang(Reservation $r): ?CarbonImmutable
+    {
+        $masuk = $r->masuk();
+        if (! $masuk) {
+            return null;
+        }
+        [$jam, $menit] = array_map('intval', explode('.', self::jamCheckOut()));
+        $terlambat = $r->datangTerlambat();
+        if (! $terlambat) {
+            return $masuk->toImmutable()->addDay()->setTime($jam, $menit);
+        }
+        $batas = $terlambat['tiba']->toImmutable()->addDay()->setTime($jam, $menit);
+        $akhir = $r->keluar()->toImmutable()->setTime($jam, $menit);
+
+        return $batas->min($akhir);
+    }
+
+    /**
+     * "Tamu datang terlambat" pada reservasi terkonfirmasi yang belum check-in. Tanggal menginap tidak berubah: kamar tetap
+     * ditahan (dan ditagihkan) sejak tanggal masuk. Perkiraan tiba paling lambat sehari sebelum tanggal keluar, supaya
+     * tersisa minimal 1 malam. Dicatat di reservation_logs; bila diubah lagi, log terbaru yang berlaku.
+     */
+    public function catatTerlambat(Reservation $r, CarbonInterface $tiba, ?string $catatan, User $oleh): void
+    {
+        $r->loadMissing('rooms');
+        if ($r->status !== 'confirmed' || ! $r->rooms->contains('status', 'booked')
+            || $r->rooms->contains(fn ($k) => in_array($k->status, ['checked_in', 'checked_out'], true))) {
+            throw ValidationException::withMessages(['tiba' => 'Hanya untuk reservasi terkonfirmasi yang belum check-in.']);
+        }
+        $masuk = $r->masuk()->toImmutable();
+        $keluar = $r->keluar()->toImmutable();
+        $tiba = CarbonImmutable::parse($tiba)->startOfMinute();
+        if ($tiba->lt($masuk->startOfDay())) {
+            throw ValidationException::withMessages(['tiba' => 'Perkiraan tiba tidak boleh sebelum tanggal masuk, '.$masuk->translatedFormat('j F Y').'.']);
+        }
+        if ($tiba->toDateString() >= $keluar->toDateString()) {
+            throw ValidationException::withMessages(['tiba' => 'Perkiraan tiba harus sebelum tanggal keluar ('.$keluar->translatedFormat('j F Y').'), minimal 1 malam tersisa.']);
+        }
+        if ($tiba->lt(now()->startOfMinute())) {
+            throw ValidationException::withMessages(['tiba' => 'Perkiraan tiba sudah lewat.']);
+        }
+        $catatan = mb_substr(trim((string) preg_replace('/\s+/u', ' ', (string) $catatan)), 0, 150);
+
+        $this->catat($r, 'confirmed', $oleh, Reservation::AWALAN_TERLAMBAT.$tiba->format('Y-m-d H:i').($catatan !== '' ? ' · '.$catatan : ''));
+    }
+
+    /** "Datang terlambat · perkiraan Sabtu 20.00" untuk lencana staf, atau null. */
+    public static function lencanaTerlambat(Reservation $r): ?string
+    {
+        $t = $r->datangTerlambat();
+
+        return $t ? 'Datang terlambat · perkiraan '.$t['tiba']->translatedFormat('l H.i') : null;
+    }
+
+    /** Kalimat di halaman reservasi tamu yang dicatat datang terlambat, atau null. */
+    public static function teksDatangTerlambat(Reservation $r): ?string
+    {
+        $t = $r->status === 'confirmed' ? $r->datangTerlambat() : null;
+
+        return $t ? 'Kami mencatat Anda akan tiba '.$t['tiba']->translatedFormat('l, j M').' sekitar pukul '.$t['tiba']->format('H.i').'. Kamar tetap kami siapkan.' : null;
+    }
+
+    /** Info di dialog check-in bagi tamu yang tiba setelah tanggal masuk: malam yang terlewat tetap ditagihkan. */
+    public static function teksMalamDitahan(Reservation $r): ?string
+    {
+        $masuk = $r->masuk();
+        if (! $masuk || ! $masuk->lt(today())) {
+            return null;
+        }
+        $akhir = today()->subDay();
+        $malam = $masuk->isSameDay($akhir) ? $masuk->translatedFormat('j M') : $masuk->translatedFormat('j M').'–'.$akhir->translatedFormat('j M');
+
+        return "Malam {$malam} tetap ditagihkan karena kamar ditahan untuk tamu.";
     }
 
     /* ======================== E. Check-in ======================== */
@@ -540,12 +1070,18 @@ class ReservasiService
      */
     public function checkIn(Reservation $r, array $penempatan, bool $ktpDitahan, ?string $namaKtp, User $oleh, ?string $bukti = null): void
     {
+        KunciAksi::jalankan('checkin:reservasi:'.$r->id, 60, fn () => $this->checkInTanpaKunci($r, $penempatan, $ktpDitahan, $namaKtp, $oleh, $bukti));
+    }
+
+    private function checkInTanpaKunci(Reservation $r, array $penempatan, bool $ktpDitahan, ?string $namaKtp, User $oleh, ?string $bukti = null): void
+    {
         $r->loadMissing('rooms');
         if ($r->status !== 'confirmed') {
             throw ValidationException::withMessages(['status' => 'Hanya reservasi terkonfirmasi yang bisa check-in.']);
         }
         $instansi = $r->instansi();
-        if ($instansi && ! ($bukti && $r->access_token && hash_equals((string) $r->access_token, $bukti))) {
+        // Reservasi instansi langsung (dibuat Manager, penanggung jawab hadir) tidak perlu kode bukti
+        if ($r->perluBukti() && ! ($bukti && $r->access_token && hash_equals((string) $r->kodeBuktiMentah(), $bukti))) {
             throw ValidationException::withMessages(['status' => 'Reservasi instansi hanya bisa check-in setelah bukti pemesanan diverifikasi.']);
         }
         $masuk = $r->masuk();
@@ -594,7 +1130,7 @@ class ReservasiService
 
                 $k->update(['room_id' => $room->id, 'status' => 'checked_in', 'actual_check_in_at' => now()]);
                 $this->statusKamar->change($room, RoomStatus::OccupiedClean, $instansi
-                    ? "Check-in instansi, bukti diverifikasi oleh {$oleh->name}" : 'Check-in '.$r->reservation_code, $oleh);
+                    ? "Check-in instansi, bukti diverifikasi oleh {$oleh->name}" : 'Check-in '.$r->reservation_code, $oleh, 'check-in');
             }
 
             $r->update(['status' => 'checked_in', 'id_card_held' => $ktpDitahan, 'id_card_holder_name' => $ktpDitahan ? trim((string) $namaKtp) : null]);
@@ -611,6 +1147,11 @@ class ReservasiService
     /** Perpanjang menginap di kamar yang sama; harga per malam yang sama berlaku untuk malam tambahan. */
     public function perpanjang(ReservationRoom $k, CarbonInterface $keluarBaru, User $oleh): void
     {
+        KunciAksi::jalankan('perpanjang:kamar:'.$k->id, 60, fn () => $this->perpanjangTanpaKunci($k, $keluarBaru, $oleh));
+    }
+
+    private function perpanjangTanpaKunci(ReservationRoom $k, CarbonInterface $keluarBaru, User $oleh): void
+    {
         $k->loadMissing('reservation', 'room');
         $r = $k->reservation;
         if (! in_array($k->status, ['booked', 'checked_in'], true)) {
@@ -624,7 +1165,7 @@ class ReservasiService
             throw ValidationException::withMessages(['keluar' => 'Perpanjangan terlalu panjang.']);
         }
 
-        DB::transaction(function () use ($k, $r, $keluarLama, $keluarBaru, $oleh) {
+        $this->transaksiKamar([$k->room_type_id], function () use ($k, $r, $keluarLama, $keluarBaru, $oleh) {
             $tipe = $this->kunciTipe([$k->room_type_id]);
             $this->periksaSisa($tipe, [$k->room_type_id => 1], $keluarLama, $keluarBaru, $r->id);
             if ($k->room_id && ! $this->ketersediaan->bebas($k->room_id, $keluarLama, $keluarBaru, $r->id)) {
@@ -642,6 +1183,39 @@ class ReservasiService
      */
     public function pindahKamar(ReservationRoom $k, Room $baru, ?string $alasan, User $oleh): ReservationRoom
     {
+        return KunciAksi::jalankan('pindah:kamar:'.$k->id, 60, fn () => $this->pindahKamarTanpaKunci($k, $baru, $alasan, $oleh));
+    }
+
+    /**
+     * Perpanjang dengan pindah kamar (kamar sekarang sudah dipesan tamu lain pada tanggal tambahan): alur pindah kamar
+     * mulai hari ini, lalu baris di kamar baru langsung sampai tanggal keluar baru, dalam satu transaksi. Tipe sama: harga
+     * per malam tetap; tipe lain: harga tipe kamar baru untuk malam di kamar baru. Malam yang sudah berjalan tetap harga lama.
+     */
+    public function pindahDanPerpanjang(ReservationRoom $k, Room $baru, CarbonInterface $keluarBaru, User $oleh): ReservationRoom
+    {
+        return KunciAksi::jalankan('perpanjang:kamar:'.$k->id, 60, function () use ($k, $baru, $keluarBaru, $oleh) {
+            $keluarLama = CarbonImmutable::parse($k->check_out_date);
+            $keluarBaru = CarbonImmutable::parse($keluarBaru->toDateString());
+            if (! $keluarBaru->gt($keluarLama)) {
+                throw ValidationException::withMessages(['kamar_baru' => 'Tanggal check-out baru harus setelah '.$keluarLama->translatedFormat('j F Y').'.']);
+            }
+            if ($k->check_in_date->diffInDays($keluarBaru) > 366) {
+                throw ValidationException::withMessages(['kamar_baru' => 'Perpanjangan terlalu panjang.']);
+            }
+
+            return $this->pindahKamarTanpaKunci($k, $baru, null, $oleh, $keluarBaru);
+        });
+    }
+
+    /** Harga per malam di kamar baru saat pindah dan perpanjang: tipe sama tetap harga baris lama, tipe lain harga tipe kamar baru. */
+    public static function hargaPindahPerpanjang(ReservationRoom $k, int $tipeBaru): float
+    {
+        return $tipeBaru === $k->room_type_id ? (float) $k->price_per_night : (float) RoomType::whereKey($tipeBaru)->value('base_price');
+    }
+
+    /** $keluarBaru diisi oleh pindahDanPerpanjang: baris baru langsung sampai tanggal itu. */
+    private function pindahKamarTanpaKunci(ReservationRoom $k, Room $baru, ?string $alasan, User $oleh, ?CarbonImmutable $keluarBaru = null): ReservationRoom
+    {
         $k->loadMissing('reservation', 'room');
         $r = $k->reservation;
         if ($k->status !== 'checked_in') {
@@ -651,18 +1225,20 @@ class ReservasiService
             throw ValidationException::withMessages(['kamar_baru' => 'Pilih kamar yang berbeda.']);
         }
         $hariIni = today()->toImmutable();
-        $keluar = CarbonImmutable::parse($k->check_out_date);
+        $keluar = $keluarBaru ?? CarbonImmutable::parse($k->check_out_date);
         if (! $keluar->gt($hariIni)) {
             throw ValidationException::withMessages(['kamar_baru' => 'Tamu dijadwalkan check-out hari ini.']);
         }
 
-        return DB::transaction(function () use ($k, $r, $baru, $alasan, $oleh, $hariIni, $keluar) {
+        return $this->transaksiKamar([$k->room_type_id, $baru->room_type_id], function () use ($k, $r, $baru, $alasan, $oleh, $hariIni, $keluar, $keluarBaru) {
             $baru = Room::whereKey($baru->id)->lockForUpdate()->first();
-            $this->periksaKamarBebas($baru, $hariIni, $keluar, $r->id, 'kamar_baru');
+            $this->periksaKamarBebas($baru, $hariIni, $keluar, $r->id, 'kamar_baru',
+                $keluarBaru ? 'Kamar %s sudah dipesan sebelum '.$keluarBaru->translatedFormat('j M Y').'. Pilih kamar lain.' : 'Kamar %s sudah dipesan pada tanggal itu.');
             if ($baru->status !== RoomStatus::Available) {
                 throw ValidationException::withMessages(['kamar_baru' => "Kamar {$baru->room_number} belum siap ({$baru->status->label()})."]);
             }
-            if ($baru->room_type_id !== $k->room_type_id) {
+            // Pindah biasa: tipe yang sama sudah dihitung baris lama. Perpanjang: malam tambahan juga harus muat di tipe kamar baru.
+            if ($baru->room_type_id !== $k->room_type_id || $keluarBaru) {
                 $this->periksaSisa($this->kunciTipe([$baru->room_type_id]), [$baru->room_type_id => 1], $hariIni, $keluar, $r->id);
             }
 
@@ -672,7 +1248,7 @@ class ReservasiService
                 'room_id' => $baru->id,
                 'check_in_date' => $hariIni->toDateString(),
                 'check_out_date' => $keluar->toDateString(),
-                'price_per_night' => $k->price_per_night,
+                'price_per_night' => $keluarBaru ? self::hargaPindahPerpanjang($k, $baru->room_type_id) : $k->price_per_night,
                 'discount_type' => $k->discount_type,
                 'discount_value' => $k->discount_value,
                 'actual_check_in_at' => now(),
@@ -683,13 +1259,15 @@ class ReservasiService
 
             $lama = $k->room;
             if ($lama && $lama->status->canTransitionTo(RoomStatus::VacantDirty)) {
-                $this->statusKamar->change($lama, RoomStatus::VacantDirty, "Tamu {$r->reservation_code} pindah ke kamar {$baru->room_number}", $oleh);
+                $this->statusKamar->change($lama, RoomStatus::VacantDirty, "Tamu {$r->reservation_code} pindah ke kamar {$baru->room_number}", $oleh, 'pindah-kamar');
                 app(TugasHousekeepingService::class)->sinkron($lama, $lama->fresh()->status, $oleh);
             }
-            $this->statusKamar->change($baru, RoomStatus::OccupiedClean, "Pindahan dari kamar {$lama?->room_number}, {$r->reservation_code}", $oleh);
+            $this->statusKamar->change($baru, RoomStatus::OccupiedClean, "Pindahan dari kamar {$lama?->room_number}, {$r->reservation_code}", $oleh, 'pindah-kamar');
 
             $this->susunUlangNota($r);
-            $this->catat($r, $r->status, $oleh, "Pindah dari kamar {$lama?->room_number} ke {$baru->room_number}".($alasan ? ": {$alasan}" : ''));
+            $this->catat($r, $r->status, $oleh, $keluarBaru
+                ? 'Perpanjang sampai '.$keluarBaru->translatedFormat('j M Y')." dengan pindah dari Kamar {$lama?->room_number} ke Kamar {$baru->room_number} (kamar lama sudah dipesan)"
+                : "Pindah dari kamar {$lama?->room_number} ke {$baru->room_number}".($alasan ? ": {$alasan}" : ''));
 
             return $barisBaru;
         });
@@ -722,6 +1300,14 @@ class ReservasiService
         return 'Rp'.number_format($n, 0, ',', '.');
     }
 
+    /** Email pemesan diperbarui atau nama yang diisi berbeda dari data pelanggan (Pelanggan::dariIsian): dicatat di reservasi baru. */
+    private function catatPerubahanPemesan(Reservation $r): void
+    {
+        foreach (Pelanggan::perubahanUntuk($r->customer_id) as $catatan) {
+            $this->catat($r, $r->status, null, $catatan);
+        }
+    }
+
     public function catat(Reservation $r, ?string $status, ?User $oleh, ?string $catatan, string $jenis = 'status_change'): void
     {
         ReservationLog::create([
@@ -740,11 +1326,28 @@ class ReservasiService
         $r->update(['status' => $status]);
         $r->rooms()->whereIn('status', ['booked'])->update(['status' => 'cancelled']);
         $this->tambahan->batalkan($r);
+        $this->batalkanPraPesan($r);
         foreach ($r->invoices()->where('status', '!=', 'cancelled')->get() as $nota) {
             $nota->update(['status' => 'cancelled', 'note' => mb_substr($catatanNota, 0, 255)]);
             Payment::where('invoice_id', $nota->id)->where('status', 'pending')->update(['status' => 'expired']);
         }
         $this->catat($r, $status, $oleh, $catatanLog);
+    }
+
+    /**
+     * Pra-pesan makanan yang belum disiapkan ikut batal bersama reservasinya (batal atau tidak datang) dan tidak masuk
+     * tagihan: tagihan kamar dibatalkan, bayar sekarang yang belum lunas notanya ikut dibatalkan. Yang sudah lunas
+     * dibiarkan untuk ditangani staf (pengembalian dana lewat Keuangan).
+     */
+    private function batalkanPraPesan(Reservation $r): void
+    {
+        PesananMakananService::query()->whereIn('reservation_room_id', $r->rooms()->pluck('id'))->where('status', 'pending')
+            ->where(fn ($q) => $q->where('payment_mode', 'charge_to_room')->orWhereHas('invoice', fn ($i) => $i->where('status', '!=', 'paid')))
+            ->with('invoice')->get()
+            ->each(function (ServiceOrder $o) {
+                $o->update(['status' => 'cancelled', 'note' => mb_substr(trim(($o->note ? $o->note.' · ' : '').'Dibatalkan otomatis: reservasi berakhir'), 0, 255)]);
+                $o->invoice?->update(['status' => 'cancelled']);
+            });
     }
 
     private function susunUlangNota(Reservation $r): void
@@ -797,18 +1400,49 @@ class ReservasiService
         return $tipe;
     }
 
-    /** @param  array<int, int>  $pesanan  id tipe => jumlah */
-    private function periksaSisa($tipe, array $pesanan, CarbonInterface $masuk, CarbonInterface $keluar, ?int $kecuali = null): void
+    /**
+     * @param  array<int, int>  $pesanan  id tipe => jumlah
+     * @param  bool  $baruSaja  pemesanan tamu yang halamannya masih menunjukkan kamar tersedia: kamar baru saja diambil tamu lain
+     */
+    private function periksaSisa($tipe, array $pesanan, CarbonInterface $masuk, CarbonInterface $keluar, ?int $kecuali = null, bool $baruSaja = false): void
     {
         $sisa = $this->ketersediaan->sisa($masuk, $keluar, array_keys($pesanan), $kecuali);
         foreach ($pesanan as $id => $n) {
             $ada = $sisa[$id] ?? 0;
             if ($ada < $n) {
-                throw ValidationException::withMessages(['kamar' => $ada === 0
-                    ? "{$tipe[$id]->name} sudah penuh pada tanggal itu."
-                    : "{$tipe[$id]->name} tinggal {$ada} kamar pada tanggal itu."]);
+                throw ValidationException::withMessages(['kamar' => match (true) {
+                    // Habis sama sekali: baru saja diambil tamu lain; masih ada sisa: jumlahnya disebut
+                    $baruSaja && $ada === 0 => "Maaf, {$tipe[$id]->name} ".self::BARU_SAJA_DIPESAN,
+                    $ada === 0 => "{$tipe[$id]->name} sudah penuh pada tanggal itu.",
+                    default => "{$tipe[$id]->name} tinggal {$ada} kamar pada tanggal itu.",
+                }]);
             }
         }
+    }
+
+    /**
+     * Pemesanan kamar dalam satu transaksi dengan dua lapis kunci: Cache::lock per tipe kamar (lapisan kedua, urut id
+     * supaya dua pemesanan tidak saling menunggu) lalu DB::transaction, yang di dalamnya mengunci baris room_types/rooms
+     * (lockForUpdate) dan menghitung ulang ketersediaan. Kunci per tipe, bukan per rentang tanggal: rentang yang
+     * tumpang tindih (10-12 dan 11-13) harus tetap antre.
+     *
+     * @template T
+     *
+     * @param  list<int>  $tipe
+     * @param  callable(): T  $aksi
+     * @return T
+     */
+    private function transaksiKamar(array $tipe, callable $aksi): mixed
+    {
+        $tipe = array_values(array_unique(array_map('intval', $tipe)));
+        sort($tipe);
+        $jalan = fn () => DB::transaction($aksi);
+        foreach (array_reverse($tipe) as $id) {
+            $dalam = $jalan;
+            $jalan = fn () => KunciAksi::tunggu('kamar:tipe:'.$id, 30, $dalam, 15, 'kamar');
+        }
+
+        return $jalan();
     }
 
     /** $pesanBentrok: pesan bila kamar sudah terpakai, dengan %s untuk nomor kamar. */
@@ -825,10 +1459,12 @@ class ReservasiService
         }
     }
 
-    private function periksaTanggal(CarbonInterface $masuk, CarbonInterface $keluar, int $maksMalam = self::MAKS_MALAM): void
+    /** $palingAwal: tanggal masuk paling awal (bawaan hari ini; walk-in dini hari boleh kemarin, lihat masukPalingAwalLangsung). */
+    private function periksaTanggal(CarbonInterface $masuk, CarbonInterface $keluar, int $maksMalam = self::MAKS_MALAM, ?CarbonInterface $palingAwal = null): void
     {
+        $palingAwal ??= today();
         $galat = match (true) {
-            $masuk->lt(today()) => 'Tanggal check-in tidak boleh sebelum hari ini.',
+            $masuk->lt($palingAwal) => $palingAwal->lt(today()) ? 'Tanggal check-in paling cepat kemarin.' : 'Tanggal check-in tidak boleh sebelum hari ini.',
             $keluar->lte($masuk) => 'Tanggal check-out harus setelah check-in.',
             $masuk->diffInDays($keluar) > $maksMalam => "Maksimal {$maksMalam} malam per pemesanan.",
             default => null,

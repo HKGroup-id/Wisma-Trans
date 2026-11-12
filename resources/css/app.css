@@ -46,6 +46,7 @@
 
     --animate-wt-masuk: wt-masuk .24s cubic-bezier(.2, .6, .3, 1);
     --animate-wt-fade: wt-fade .2s ease;
+    --animate-wt-kanan: wt-kanan .22s cubic-bezier(.2, .6, .3, 1);
 
     @keyframes wt-masuk {
         from { opacity: 0; transform: translateY(10px); }
@@ -53,6 +54,11 @@
     }
     @keyframes wt-fade {
         from { opacity: 0; transform: translateY(-6px); }
+        to { opacity: 1; transform: none; }
+    }
+    /* Panel samping yang masuk dari kanan (formulir Livewire seperti Terima laundry) */
+    @keyframes wt-kanan {
+        from { opacity: 0; transform: translateX(32px); }
         to { opacity: 1; transform: none; }
     }
 }
@@ -143,7 +149,16 @@
         background-repeat: no-repeat; background-position: right 12px center; }
     .wt-input::placeholder { color: var(--color-ink-500); opacity: .75; }
     .wt-input:focus { border-color: var(--color-clay-500); box-shadow: 0 0 0 3px rgba(181, 113, 74, .16); }
-    .wt-input.is-invalid { border-color: var(--color-status-dirty); }
+    .wt-input.is-invalid, .wt-input[aria-invalid="true"] { border-color: var(--color-status-dirty); }
+    .wt-input.is-invalid:focus, .wt-input[aria-invalid="true"]:focus { border-color: var(--color-status-dirty); box-shadow: 0 0 0 3px rgba(212, 81, 74, .16); }
+    /* Gulir ke galat (gulir-ke-error.js): isian dan pesan tidak tertutup header sticky */
+    [aria-invalid="true"], [data-error] { scroll-margin-top: 7rem; scroll-margin-bottom: 6rem; }
+    /* Isian halaman formulir data master dan Pengaturan: 44px, sudut 12px, latar putih */
+    .wt-input.wt-isian { min-height: 44px; height: 44px; border-radius: 12px; border-color: #E5DACB; background: #fff; }
+    textarea.wt-input.wt-isian { height: auto; padding-top: 10px; padding-bottom: 10px; }
+    .wt-input.wt-isian.is-invalid { border-color: var(--color-status-dirty); }
+    .wt-tanpa-putar { appearance: textfield; -moz-appearance: textfield; }
+    .wt-tanpa-putar::-webkit-inner-spin-button, .wt-tanpa-putar::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
     .wt-input:disabled, .wt-input[readonly] { background: var(--color-cream-100); color: var(--color-ink-500); }
 
     .wt-btn-sm {
@@ -259,6 +274,28 @@ button[aria-busy="true"]::before,
     position: absolute; left: 50%; top: 50%; margin: -.525em 0 0 -.525em;
     border-color: var(--color-cream-50); border-right-color: transparent;
 }
+/*
+ * Tombol dan tautan aksi Livewire lain (wire:click tanpa teks proses sendiri): setelah 150 ms label disembunyikan dan
+ * pemutar tampil di tengah, jadi ukuran tombol tetap dan aksi cepat tidak berkedip. Klik keduanya ditolak
+ * resources/js/kunci-kirim.js; server tetap mengunci aksinya (App\Support\KunciAksi).
+ */
+:is(button, a, [role="button"])[data-loading]:not(.wt-btn-primary, .wt-btn-outline, .wt-btn-sm, [type="submit"], .wt-muat-tengah, :has([wire\:loading])) {
+    pointer-events: none; cursor: progress;
+    animation: wt-label-hilang 0s .15s forwards;
+}
+:is(button, a, [role="button"])[data-loading]:not(.wt-btn-primary, .wt-btn-outline, .wt-btn-sm, [type="submit"], .wt-muat-tengah, :has([wire\:loading]), [class*="absolute"], [class*="fixed"]) { position: relative; }
+:is(button, a, [role="button"])[data-loading]:not(.wt-btn-primary, .wt-btn-outline, .wt-btn-sm, [type="submit"], .wt-muat-tengah, :has([wire\:loading])) > * {
+    animation: wt-anak-hilang 0s .15s forwards;
+}
+:is(button, a, [role="button"])[data-loading]:not(.wt-btn-primary, .wt-btn-outline, .wt-btn-sm, [type="submit"], .wt-muat-tengah, :has([wire\:loading]))::after {
+    content: ""; position: absolute; left: 50%; top: 50%; width: 1em; height: 1em; margin: -.5em 0 0 -.5em;
+    border: 2px solid currentColor; border-right-color: transparent; border-radius: 9999px; opacity: 0;
+    animation: wt-muncul 0s .15s forwards, wt-putar .7s linear .15s infinite;
+}
+@keyframes wt-label-hilang { to { -webkit-text-fill-color: transparent; } }
+@keyframes wt-anak-hilang { to { visibility: hidden; } }
+@keyframes wt-muncul { to { opacity: 1; } }
+
 @media (prefers-reduced-motion: reduce) {
     html.wt-memuat body::after { animation: none; transform: scaleX(.6); }
     button[aria-busy="true"]::before,
@@ -333,3 +370,40 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     .wt-geser::-webkit-scrollbar { display: none; }
     .wt-geser > * { scroll-snap-align: start; flex: none; }
 }
+
+/*
+ * Data yang baru muncul karena denyut realtime (resources/js/denyut.js): sorotan sand lembut 2 detik.
+ * Bayangan dalam dipakai (bukan latar) supaya latar kartu atau baris tabel tetap utuh.
+ */
+@keyframes wt-sorot {
+    from { box-shadow: inset 0 0 0 9999px rgba(228, 185, 143, .32); }
+    to { box-shadow: inset 0 0 0 9999px rgba(228, 185, 143, 0); }
+}
+.wt-baru, .wt-baru > td { animation: wt-sorot 2s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+    .wt-baru, .wt-baru > td { animation: none; outline: 2px solid rgba(228, 185, 143, .7); }
+}
+
+/*
+ * Input tanggal bersama (x-input-tanggal, flatpickr): ikon kalender di kiri, nama hari di kanan. Kalender bertema krem,
+ * cokelat tua untuk tanggal terpilih, clay untuk rentang dan hari ini.
+ */
+.wt-input.wt-isian-tanggal { padding-left: 36px; padding-right: 76px; cursor: pointer; }
+.wt-input.wt-isian-tanggal[readonly][data-tanggal-tampil] { background: var(--color-cream-50); color: var(--color-ink-900); }
+.wt-input.wt-isian.wt-isian-tanggal { background: #fff; }
+.flatpickr-calendar { background: var(--color-cream-50); border: 1px solid var(--color-cream-300); border-radius: 12px; box-shadow: var(--shadow-wt-lg); font-family: inherit; padding-bottom: 6px; }
+.flatpickr-calendar.arrowTop::before, .flatpickr-calendar.arrowBottom::before { border-bottom-color: var(--color-cream-300); }
+.flatpickr-calendar.arrowTop::after { border-bottom-color: var(--color-cream-50); }
+.flatpickr-calendar.arrowBottom::after { border-top-color: var(--color-cream-50); }
+.flatpickr-calendar .flatpickr-months .flatpickr-month, .flatpickr-calendar .flatpickr-current-month .flatpickr-monthDropdown-months, .flatpickr-calendar .flatpickr-current-month input.cur-year { color: var(--color-ink-900); font-weight: 700; }
+.flatpickr-calendar .flatpickr-current-month .flatpickr-monthDropdown-months { background: var(--color-cream-50); }
+.flatpickr-calendar .flatpickr-months .flatpickr-prev-month:hover svg, .flatpickr-calendar .flatpickr-months .flatpickr-next-month:hover svg { fill: var(--color-clay-600); }
+.flatpickr-calendar span.flatpickr-weekday { color: var(--color-ink-500); font-weight: 600; font-size: 11px; }
+.flatpickr-calendar .flatpickr-day { color: var(--color-ink-900); border-radius: 8px; }
+.flatpickr-calendar .flatpickr-day:hover, .flatpickr-calendar .flatpickr-day:focus { background: var(--color-cream-200); border-color: var(--color-cream-200); }
+.flatpickr-calendar .flatpickr-day.today { border-color: var(--color-clay-500); }
+.flatpickr-calendar .flatpickr-day.selected, .flatpickr-calendar .flatpickr-day.selected:hover, .flatpickr-calendar .flatpickr-day.startRange, .flatpickr-calendar .flatpickr-day.endRange { background: var(--color-brown-800); border-color: var(--color-brown-800); color: var(--color-cream-50); }
+.flatpickr-calendar .flatpickr-day.inRange { background: rgba(181, 113, 74, .16); border-color: transparent; box-shadow: -5px 0 0 rgba(181, 113, 74, .16), 5px 0 0 rgba(181, 113, 74, .16); }
+.flatpickr-calendar .flatpickr-day.flatpickr-disabled, .flatpickr-calendar .flatpickr-day.flatpickr-disabled:hover, .flatpickr-calendar .flatpickr-day.prevMonthDay, .flatpickr-calendar .flatpickr-day.nextMonthDay { color: rgba(120, 100, 80, .35); }
+.wt-kalender-hari-ini { display: block; margin: 4px auto 2px; height: 32px; padding: 0 14px; border: 1px solid var(--color-cream-300); border-radius: 8px; background: transparent; color: var(--color-brown-800); font-size: 12px; font-weight: 600; cursor: pointer; }
+.wt-kalender-hari-ini:hover { background: var(--color-cream-200); }

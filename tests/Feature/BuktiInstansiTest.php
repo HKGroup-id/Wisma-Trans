@@ -4,12 +4,12 @@ namespace Tests\Feature;
 
 use App\Enums\RoomStatus;
 use App\Livewire\Staf\Reservasi\CheckIn;
-use App\Livewire\Staf\Reservasi\DaftarReservasi;
+use App\Livewire\Staf\Reservasi\DetailReservasi;
 use App\Livewire\Staf\Reservasi\PengajuanInstansi;
+use App\Mail\RingkasanReservasi;
 use App\Models\Customer;
 use App\Models\Reservation;
 use App\Models\RoomStatusLog;
-use App\Notifications\PesanReservasi;
 use App\Services\Reservasi\BuktiInstansi;
 use App\Services\Reservasi\ReservasiService;
 use Carbon\CarbonImmutable;
@@ -17,6 +17,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -24,7 +25,7 @@ use Tests\Concerns\DataContohWisma;
 use Tests\TestCase;
 
 /**
- * Bukti pemesanan instansi berupa kode bukti (= token akses, LK7Q-2M9X) yang dikirim ke PIC saat disetujui.
+ * Bukti pemesanan instansi berupa kode bukti (turunan token akses, XXXX-XXXX, berbeda dari token) yang dikirim ke PIC saat disetujui.
  * Reservasi instansi hanya bisa check-in setelah kode bukti diverifikasi. Waktu acuan 6 Okt 2026 15.00 WITA.
  */
 class BuktiInstansiTest extends TestCase
@@ -41,6 +42,7 @@ class BuktiInstansiTest extends TestCase
         Carbon::setTestNow('2026-10-06 15:00:00');
         $this->withoutVite();
         Notification::fake();
+        Mail::fake();
         config(['services.fonnte.token' => 'uji-fonnte']);
         Http::fake(['api.fonnte.com/*' => Http::response(['status' => true])]);
     }
@@ -88,19 +90,28 @@ class BuktiInstansiTest extends TestCase
     public function test_B1_persetujuan_mengirim_kode_bukti_lewat_whatsapp_dan_email(): void
     {
         $r = $this->disetujui();
-        $this->assertSame($r->token(), $r->kodeBukti());
+        // Kode bukti turunan: berbeda dari token
+        $this->assertNotSame($r->token(), $r->kodeBukti());
         $this->assertMatchesRegularExpression('/^[A-Z2-9]{4}-[A-Z2-9]{4}$/', $r->kodeBukti());
 
         $wa = collect($this->pesanWaPic())->last();
-        $this->assertStringContainsString("pengajuan reservasi {$r->reservation_code} disetujui", $wa);
-        $this->assertStringContainsString("Kode bukti: {$r->kodeBukti()}", $wa);
+        $this->assertStringContainsString("pengajuan reservasi *{$r->reservation_code}* disetujui", $wa);
+        $this->assertStringContainsString("*KODE BUKTI: {$r->kodeBukti()}*", $wa);
+        // Tanpa kode kamar
+        $this->assertStringNotContainsString('KODE KAMAR', $wa);
+        // Setelah disetujui token ditampilkan untuk Cek pesanan dan memesan layanan
+        $this->assertStringContainsString("Kode *{$r->reservation_code}* · Token *{$r->token()}*", $wa);
         $this->assertStringContainsString('/bukti-instansi/'.$r->reservation_code.'?expires=', $wa);
-        $this->assertStringContainsString('Teruskan kode ini kepada staf yang ditugaskan menginap. Sebutkan atau tunjukkan di resepsionis saat kedatangan.', $wa);
+        $this->assertStringContainsString('Teruskan kode ini kepada staf yang ditugaskan menginap. Tunjukkan di resepsionis bersama KTP saat kedatangan.', $wa);
         $this->assertStringNotContainsString('QR', $wa);
 
-        Notification::assertSentOnDemand(PesanReservasi::class, fn ($n, $ch, $tujuan) => $tujuan->routes['mail'] === 'fajar@pln.test'
-            && $n->lampiran && $n->lampiran[1] === "Bukti-{$r->reservation_code}.pdf" && str_starts_with($n->lampiran[0], '%PDF')
-            && collect($n->baris)->contains("Kode bukti: {$r->kodeBukti()}. Bukti pemesanan kami lampirkan dalam bentuk PDF."));
+        // Email ringkasan (sama dengan uang muka diterima): skema tagihan instansi, kode, dan bukti PDF terlampir
+        Mail::assertSent(RingkasanReservasi::class, fn (RingkasanReservasi $m) => $m->hasTo('fajar@pln.test')
+            && str_starts_with($m->subjek, "Reservasi {$r->reservation_code} terkonfirmasi · ")
+            && $m->lampiran[1] === "Bukti-{$r->reservation_code}.pdf" && str_starts_with($m->lampiran[0], '%PDF')
+            && str_contains($m->render(), $r->kodeBukti()) && str_starts_with($m->pembayaran()['baris'][0]['label'], 'Tagihan mengikuti skema ')
+            && str_contains($m->render(), 'Tunjukkan kode bukti instansi '.$r->kodeBukti().' kepada resepsionis.')
+            && str_contains($m->render(), 'Pengajuan disetujui'));
     }
 
     public function test_B2_pdf_lewat_tautan_bertanda_tangan_dan_halaman_status_satu_kode(): void
@@ -108,16 +119,41 @@ class BuktiInstansiTest extends TestCase
         $r = $this->disetujui();
 
         $this->get(url('/bukti-instansi/'.$r->reservation_code))->assertForbidden();
-        $this->get(app(BuktiInstansi::class)->tautan($r))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $tautan = app(BuktiInstansi::class)->tautan($r);
+        $unduh = $this->get($tautan)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringContainsString("Bukti-{$r->reservation_code}.pdf", (string) $unduh->headers->get('Content-Disposition'));
+        // Tanda tangan diubah: ditolak
+        $this->get(preg_replace('/signature=([0-9a-f])/', 'signature=0$1', $tautan))->assertForbidden();
+
+        // Gaya nota: kepala putih (logo gelap), info tiga kolom, rincian kamar per tipe dan jenis kasur, saat kedatangan
         $html = view('pdf.bukti-instansi', ['r' => $r, 'jamCheckIn' => '14.00'])->render();
-        $this->assertStringContainsString($r->kodeBukti(), $html);
-        $this->assertStringContainsString('Teruskan kode ini kepada staf yang ditugaskan menginap.', $html);
+        $teks = preg_replace('/\s+/', ' ', html_entity_decode(preg_replace('/<[^>]+>/', ' ', $html)));
+        $this->assertStringContainsString('<title>Bukti Pemesanan Instansi '.$r->reservation_code.'</title>', $html);
+        $this->assertStringContainsString('wismatrans-nota-gelap.png', $html);
         $this->assertStringNotContainsString('<img src="data:', $html);
+        foreach ([
+            'Bukti Pemesanan', $r->reservation_code, 'Disetujui 6 Okt 2026',
+            'Dipesan oleh', 'PT PLN UP3 Palopo', 'PIC: Fajar Nugroho', self::HP_PIC, 'fajar@pln.test',
+            'Terkonfirmasi', 'Check-in Selasa, 6 Okt 2026 · 14.00', 'Check-out Kamis, 8 Okt 2026 · 12.00', 'Menginap 2 malam · 2 kamar', 'No. kamar 106, 107',
+            'Kode bukti '.$r->kodeBukti(), 'Tunjukkan kode ini bersama KTP di resepsionis saat kedatangan.',
+            'Rincian kamar', 'Kamar 106', 'Kamar 107', 'Total 2 kamar', '2 malam',
+            'Pembayaran', 'Tagihan mengikuti skema', 'Tagihan resmi dikirim ke instansi sesuai jatuh tempo.',
+            'Saat kedatangan', '1. Tunjukkan kode bukti '.$r->kodeBukti().' di resepsionis.', '2. Bawa KTP setiap tamu yang menginap.',
+            '3. Check-in mulai pukul 14.00 WITA, check-out paling lambat 12.00 WITA.',
+            'Bila kode bukti hilang, PIC dapat menghubungi resepsionis untuk dikirim ulang.',
+            'Dokumen ini dibuat otomatis oleh sistem Wisma Trans dan sah tanpa tanda tangan.',
+        ] as $isi) {
+            $this->assertStringContainsString($isi, $teks);
+        }
+        // Rincian per tipe: satu baris per tipe dan jenis kasur
+        $tipe = $this->kamar('106')->roomType->name;
+        $this->assertMatchesRegularExpression('/'.preg_quote($tipe, '/').' · [A-Za-z ]+/', $teks);
 
         // Halaman status: satu kode berlabel "Kode bukti", tanpa baris Token dan tanpa QR
         $halaman = $this->get($r->urlStatus())->assertOk()->assertSee('Kode bukti')->assertSee('Unduh bukti (PDF)')
             ->assertDontSee('· Token')->assertDontSee('data:image/png', false);
-        $this->assertSame(1, substr_count($halaman->getContent(), $r->kodeBukti()));
+        // Tampil sekali di halaman; selebihnya hanya di data pesan Bagikan (pesan Bagikan)
+        $this->assertSame(1, substr_count(strip_tags($halaman->getContent()), $r->kodeBukti()));
     }
 
     public function test_B3_kode_bukti_diterima_dengan_atau_tanpa_tanda_hubung(): void
@@ -126,20 +162,23 @@ class BuktiInstansiTest extends TestCase
         $sah = "Bukti sah: {$r->reservation_code} · PT PLN UP3 Palopo · 2 kamar · 6–8 Okt 2026";
 
         foreach ([$r->kodeBukti(), strtolower($r->kodeBukti()), strtolower(str_replace('-', '', $r->kodeBukti()))] as $kode) {
-            $this->checkIn()->set('kodeBukti', $kode)->call('verifikasi')->assertSee($sah)->assertSet('buktiUntuk', $r->id);
+            $this->assertSame($sah, app(BuktiInstansi::class)->verifikasi($kode)['pesan']);
+            $this->checkIn()->call('mulaiVerifikasi', $r->id)->set('kodeBukti', $kode)->call('verifikasi')->assertHasNoErrors()->assertSet('buktiUntuk', $r->id);
         }
-        // Kode salah atau terlalu pendek ditolak
-        foreach (['ZZZZ-ZZZZ', substr($r->access_token, 0, 6)] as $kode) {
-            $this->checkIn()->set('kodeBukti', $kode)->call('verifikasi')
-                ->assertSee('Bukti tidak dikenal. Minta PIC mengirim ulang bukti.')->assertSet('buktiUntuk', null);
+        // Kode salah atau terlalu pendek ditolak (percobaan ke-4 dan ke-5)
+        foreach (['ZZZZ-ZZZZ' => 6, substr($r->access_token, 0, 6) => 5] as $kode => $sisa) {
+            $this->assertSame('Bukti tidak dikenal. Minta PIC mengirim ulang bukti.', app(BuktiInstansi::class)->verifikasi($kode)['pesan']);
+            $this->checkIn()->call('mulaiVerifikasi', $r->id)->set('kodeBukti', $kode)->call('verifikasi')
+                ->assertSee("Kode bukti tidak cocok untuk {$r->reservation_code}. Sisa percobaan: {$sisa}.")->assertSet('buktiUntuk', null);
         }
 
-        // Bukan hari kedatangan, lalu dibatalkan
+        // Kedatangan mendatang: kode bukti sah, kartu terverifikasi dan tanggal masuk bisa diubah ke hari ini
         $nanti = $this->disetujui('2026-10-12', '2026-10-14', ['108']);
-        $this->checkIn()->set('kodeBukti', $nanti->kodeBukti())->call('verifikasi')
-            ->assertSee('Bukti sah, tetapi jadwal datang 12 Okt 2026.')->assertSet('buktiUntuk', null);
+        $this->checkIn()->set('cari', $nanti->kodeBukti())->assertHasNoErrors()->assertSet('buktiUntuk', $nanti->id)
+            ->assertSet('cari', $nanti->reservation_code)->assertSee('data-tombol-ubah-hari-ini', false);
+        session()->forget('checkin.bukti');
         app(ReservasiService::class)->batalkan($nanti, 'Kegiatan ditunda', $this->akun('fo'));
-        $this->checkIn()->set('kodeBukti', $nanti->kodeBukti())->call('verifikasi')
+        $this->checkIn()->set('cari', $nanti->kodeBukti())
             ->assertSee("Reservasi {$nanti->reservation_code} berstatus dibatalkan. Bukti tidak berlaku.");
     }
 
@@ -148,23 +187,25 @@ class BuktiInstansiTest extends TestCase
         $r = $this->disetujui();
         $lain = $this->disetujui('2026-10-06', '2026-10-07', ['108']);
 
-        // Tombol "Verifikasi bukti" pada baris $r: isian kode bukti untuk $r
-        $this->checkIn()->call('mulaiVerifikasi', $r->id)->assertSet('kodeUntuk', $r->reservation_code)->assertDispatched('fokus-kode-bukti')
+        // Tombol "Verifikasi bukti" pada kartu $r: isian kode bukti untuk $r
+        $this->checkIn()->call('mulaiVerifikasi', $r->id)->assertSet('verifikasiUntuk', $r->id)
             ->set('kodeBukti', $lain->kodeBukti())->call('verifikasi')
-            ->assertSee("Kode bukti ini bukan untuk {$r->reservation_code}.")->assertSet('buktiUntuk', null)
+            ->assertSee("Kode bukti tidak cocok untuk {$r->reservation_code}. Sisa percobaan: 9.")->assertSet('buktiUntuk', null)
             ->set('kodeBukti', $r->kodeBukti())->call('verifikasi')->assertSet('buktiUntuk', $r->id);
+        $this->assertSame("Kode bukti ini bukan untuk {$r->reservation_code}.", app(BuktiInstansi::class)->verifikasi($lain->kodeBukti(), $r)['pesan']);
 
-        // Dari Daftar Reservasi (?kode=) langsung terarah ke reservasi itu
-        Livewire::withQueryParams(['kode' => $r->reservation_code])->actingAs($this->akun('fo'))->test(CheckIn::class)
-            ->assertSet('kodeUntuk', $r->reservation_code)->assertSeeText("Untuk {$r->reservation_code}");
+        // Dari Daftar Reservasi (?kode=) kartu reservasi itu langsung dalam mode verifikasi
+        $l = Livewire::withQueryParams(['kode' => $r->reservation_code])->actingAs($this->akun('fo'))->test(CheckIn::class)
+            ->assertSet('verifikasiUntuk', $r->id)->assertSee('data-isian-bukti', false);
+        $this->assertStringContainsString('data-isian-bukti', str($l->html())->after('data-kartu-checkin="'.$r->reservation_code.'"')->before('</article>')->toString());
     }
 
     public function test_B5_percobaan_ke_sebelas_dalam_semenit_ditolak(): void
     {
         $r = $this->disetujui();
-        $halaman = $this->checkIn();
+        $halaman = $this->checkIn()->call('mulaiVerifikasi', $r->id);
         for ($i = 0; $i < 10; $i++) {
-            $halaman->set('kodeBukti', 'ZZZZ-ZZZZ')->call('verifikasi')->assertSee('Bukti tidak dikenal.');
+            $halaman->set('kodeBukti', 'ZZZZ-ZZZZ')->call('verifikasi')->assertSee('Sisa percobaan: '.(9 - $i).'.');
         }
         $halaman->set('kodeBukti', $r->kodeBukti())->call('verifikasi')
             ->assertHasErrors(['kodeBukti'])->assertSee('Terlalu banyak percobaan. Coba lagi dalam')->assertSet('buktiUntuk', null);
@@ -181,10 +222,10 @@ class BuktiInstansiTest extends TestCase
         } catch (ValidationException $e) {
             $this->assertSame('Reservasi instansi hanya bisa check-in setelah bukti pemesanan diverifikasi.', $e->errors()['status'][0]);
         }
-        $this->checkIn()->assertSee('Verifikasi bukti')->call('open', $r->id)->assertSet('selectedId', null)->assertSet('kodeUntuk', $r->reservation_code);
-        Livewire::actingAs($fo)->test(DaftarReservasi::class)->call('open', $r->id)->assertSee('Verifikasi bukti')->assertSee('Kirim ulang bukti');
+        $this->checkIn()->assertSee('Verifikasi bukti')->call('open', $r->id)->assertSet('selectedId', null)->assertSet('verifikasiUntuk', $r->id);
+        Livewire::actingAs($fo)->test(DetailReservasi::class, ['kode' => $r->reservation_code])->assertSee('Verifikasi bukti')->assertSee('Kirim ulang bukti');
 
-        $this->checkIn()->set('kodeBukti', $r->kodeBukti())->call('verifikasi')
+        $this->checkIn()->call('mulaiVerifikasi', $r->id)->set('kodeBukti', $r->kodeBukti())->call('verifikasi')
             ->call('open', $r->id)->assertSet('selectedId', $r->id)
             ->set('ktpDitahan', false)->call('simpan')->assertHasNoErrors();
 
@@ -194,7 +235,7 @@ class BuktiInstansiTest extends TestCase
             $this->assertSame('Check-in instansi, bukti diverifikasi oleh Yusuf Ramadhan',
                 RoomStatusLog::where('room_id', $this->kamar($nomor)->id)->latest('id')->value('note'));
         }
-        $this->checkIn()->set('kodeBukti', $r->kodeBukti())->call('verifikasi')
+        $this->checkIn()->set('cari', $r->kodeBukti())
             ->assertSee("{$r->reservation_code} sudah check-in pada 6 Okt 2026 15.00.");
     }
 
@@ -204,7 +245,7 @@ class BuktiInstansiTest extends TestCase
         $r = app(ReservasiService::class)->buatLangsung(Customer::create(['full_name' => 'Hasan Basri', 'phone' => '081322006677']),
             CarbonImmutable::parse('2026-10-06'), CarbonImmutable::parse('2026-10-08'), [$this->kamar('104')->id], $fo);
 
-        $this->checkIn()->assertSee('Proses check-in')
+        $this->checkIn()->assertSee('data-tombol-checkin', false)->assertDontSee('data-tombol-verifikasi', false)
             ->call('open', $r->id)->assertSet('selectedId', $r->id)
             ->set('ktpDitahan', false)->call('simpan')->assertHasNoErrors();
         $this->assertSame('checked_in', $r->fresh()->status);
@@ -216,11 +257,11 @@ class BuktiInstansiTest extends TestCase
         $r = $this->disetujui();
         $sebelum = count($this->pesanWaPic());
 
-        Livewire::actingAs($this->akun('fo'))->test(DaftarReservasi::class)->call('open', $r->id)->call('kirimUlangBukti')
+        Livewire::actingAs($this->akun('fo'))->test(DetailReservasi::class, ['kode' => $r->reservation_code])->call('kirimUlangBukti')
             ->assertDispatched('toast', teks: "Bukti {$r->reservation_code} dikirim ulang ke Fajar Nugroho.");
         $this->assertCount($sebelum + 1, $this->pesanWaPic());
         $this->assertStringContainsString("berikut bukti pemesanan {$r->reservation_code}", collect($this->pesanWaPic())->last());
 
-        Livewire::actingAs($this->akun('manager'))->test(DaftarReservasi::class)->call('open', $r->id)->call('kirimUlangBukti')->assertForbidden();
+        Livewire::actingAs($this->akun('manager'))->test(DetailReservasi::class, ['kode' => $r->reservation_code])->call('kirimUlangBukti')->assertForbidden();
     }
 }

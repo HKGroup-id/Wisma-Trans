@@ -9,9 +9,9 @@ use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 
 /**
- * Bukti pemesanan instansi: kode bukti = token akses reservasi (LK7Q-2M9X), tanpa kolom baru.
- * PIC meneruskan kode ini kepada staf yang ditugaskan menginap; resepsionis mengetiknya di halaman Check-in,
- * sehingga hanya orang yang menerima kode dari PIC yang bisa memakai pemesanan itu.
+ * Bukti pemesanan instansi: kode bukti diturunkan dari token akses (Reservation::kodeBukti), tanpa kolom baru dan
+ * berbeda dari token. PIC meneruskan kode ini kepada staf yang ditugaskan menginap; resepsionis mengetiknya di halaman
+ * Check-in, sehingga hanya orang yang menerima kode dari PIC yang bisa memakai pemesanan itu.
  */
 class BuktiInstansi
 {
@@ -19,6 +19,8 @@ class BuktiInstansi
     public const MASA_BERLAKU_HARI = 90;
 
     public const STATUS_BERLAKU = ['confirmed', 'checked_in'];
+
+    public const TEKS_TERUSKAN = 'Teruskan kode ini kepada staf yang ditugaskan menginap. Tunjukkan di resepsionis bersama KTP saat kedatangan.';
 
     /** Reservasi instansi yang sudah disetujui (atau sedang menginap) dan punya token. */
     public static function berlaku(Reservation $r): bool
@@ -66,7 +68,13 @@ class BuktiInstansi
     public function verifikasi(string $kodeBukti, ?Reservation $untuk = null): array
     {
         $kode = TokenAkses::rapikan($kodeBukti);
-        $r = strlen($kode) === 8 ? Reservation::where('access_token', $kode)->first() : null;
+        // Kode bukti turunan HMAC (Reservation::kodeBukti), bukan token: dicocokkan dengan hash_equals ke reservasi instansi.
+        // Token akses yang diketik di sini tidak cocok dengan kode bukti mana pun, jadi ditolak.
+        $cocok = fn (Reservation $x) => $x->kodeBuktiMentah() !== null && hash_equals($x->kodeBuktiMentah(), $kode);
+        $r = strlen($kode) === 8
+            ? Reservation::whereHas('request')->whereNotNull('access_token')->get(['id', 'access_token'])->first($cocok)
+            : null;
+        $r = $r ? Reservation::find($r->id) : null;
 
         if (! $r || ! $r->instansi()) {
             return ['sah' => false, 'bisaCheckIn' => false, 'pesan' => 'Bukti tidak dikenal. Minta PIC mengirim ulang bukti.', 'reservasi' => null];

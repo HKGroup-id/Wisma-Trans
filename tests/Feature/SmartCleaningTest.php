@@ -7,13 +7,13 @@ use App\Livewire\Staf\Housekeeping\KetersediaanStaf;
 use App\Livewire\Staf\Housekeeping\PembagianTugas;
 use App\Livewire\Staf\Housekeeping\PrioritasPembersihan;
 use App\Livewire\Staf\Housekeeping\TugasSaya;
-use App\Livewire\Staf\Kamar\RoomStatusBoard;
 use App\Models\CleaningPriorityBatch;
 use App\Models\CleaningPriorityScore;
 use App\Models\HousekeepingTask;
 use App\Models\ReservationRoom;
 use App\Models\RoomStatusLog;
 use App\Models\User;
+use App\Services\Dashboard\DaftarKerja;
 use App\Services\Kamar\RoomStatusService;
 use App\Services\Reservasi\ReservasiService;
 use App\Services\SmartCleaning\AhpService;
@@ -24,6 +24,7 @@ use App\Services\SmartCleaning\TugasHousekeepingService;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -292,7 +293,9 @@ class SmartCleaningTest extends TestCase
     public function test_pindahkan_dan_verifikasi(): void
     {
         $this->hanyaRahmatDanRina();
-        DB::table('staff_availabilities')->insert(['user_id' => self::RAHMAT, 'work_date' => '2026-10-06', 'is_available' => 1, 'max_workload' => 2]);
+        // Batas otomatis HK murni diturunkan lewat settings menjadi 2 poin (batas manual tidak ada lagi)
+        DB::table('settings')->where('setting_key', 'hk_max_workload')->update(['value' => '2']);
+        Cache::forget('settings.all');
         $this->bagi();
 
         $peringatan = app(PembagianTugasService::class)->pindahkan($this->tugas('105'), User::find(self::RAHMAT), $this->akun('manager'));
@@ -372,22 +375,24 @@ class SmartCleaningTest extends TestCase
         $this->assertSame('assigned', $this->tugas('105')->status);
     }
 
-    public function test_sinkron_papan_status(): void
+    public function test_sinkron_tugas_mengikuti_status_kamar(): void
     {
         $this->hanyaRahmatDanRina();
         $this->bagi();
+        $status = app(RoomStatusService::class);
+        $sinkron = fn (string $nomor, RoomStatus $ke, string $akun, ?string $catatan = null) => [
+            $status->change($this->kamar($nomor), $ke, $catatan, $this->akun($akun)),
+            app(TugasHousekeepingService::class)->sinkron($this->kamar($nomor), $this->kamar($nomor)->status, $this->akun($akun)),
+        ];
 
-        // HK menandai Sedang dibersihkan dari papan
-        Livewire::actingAs($this->akun('hk'))->test(RoomStatusBoard::class)
-            ->call('open', $this->kamar('112')->id)->set('status', 'cleaning')->call('save')->assertHasNoErrors();
+        // Status kamar berubah di luar Tugas Saya: tugas hari itu ikut
+        $sinkron('112', RoomStatus::Cleaning, 'hk');
         $this->assertSame('in_progress', $this->tugas('112')->status);
-        Livewire::actingAs($this->akun('hk'))->test(RoomStatusBoard::class)
-            ->call('open', $this->kamar('112')->id)->set('status', 'available')->call('save')->assertHasNoErrors();
+        $sinkron('112', RoomStatus::Available, 'hk');
         $this->assertSame('completed', $this->tugas('112')->status);
 
-        // FO menandai Perbaikan: tugas yang belum dimulai dibatalkan
-        Livewire::actingAs($this->akun('fo'))->test(RoomStatusBoard::class)
-            ->call('open', $this->kamar('105')->id)->set('status', 'maintenance')->set('note', 'Keran bocor')->call('save')->assertHasNoErrors();
+        // Kamar masuk Perbaikan (laporan kerusakan): tugas yang belum dimulai dibatalkan
+        $sinkron('105', RoomStatus::Maintenance, 'fo', 'Keran bocor');
         $this->assertSame(['cancelled', 'Dibatalkan: kamar masuk Perbaikan'], [$this->tugas('105')->status, $this->tugas('105')->note]);
     }
 
@@ -467,15 +472,15 @@ class SmartCleaningTest extends TestCase
         Livewire::actingAs($this->akun('manager'))->test(PembagianTugas::class)->assertDontSee('Belum selesai kemarin');
     }
 
-    public function test_tugas_kemarin_yang_sudah_dimulai_ikut_selesai_lewat_papan_status(): void
+    public function test_tugas_kemarin_yang_sudah_dimulai_ikut_selesai_saat_kamar_siap(): void
     {
         $this->hanyaRahmatDanRina();
         $this->bagi();
         app(TugasHousekeepingService::class)->mulai($this->tugas('201'), User::find(self::RAHMAT));
 
         Carbon::setTestNow('2026-10-07 09:00:00');
-        Livewire::actingAs($this->akun('hk'))->test(RoomStatusBoard::class)
-            ->call('open', $this->kamar('201')->id)->set('status', 'available')->call('save')->assertHasNoErrors();
+        app(RoomStatusService::class)->change($this->kamar('201'), RoomStatus::Available, null, $this->akun('hk'));
+        app(TugasHousekeepingService::class)->sinkron($this->kamar('201'), RoomStatus::Available, $this->akun('hk'));
         $this->assertSame('completed', $this->tugas('201')->status);
     }
 
@@ -506,7 +511,9 @@ class SmartCleaningTest extends TestCase
             }
         }
         foreach ($manager as $r) {
-            $this->actingAs($this->akun('hk'))->get(route($r))->assertForbidden();
+            // Housekeeping hanya boleh membuka Prioritas Pembersihan (baca saja)
+            $hk = $this->actingAs($this->akun('hk'))->get(route($r));
+            $r === 'staf.housekeeping.prioritas' ? $hk->assertOk() : $hk->assertForbidden();
             $this->actingAs($this->akun('manager'))->get(route($r))->assertOk();
         }
         $this->actingAs($this->akun('hk'))->get(route('staf.housekeeping.tugas-saya'))->assertOk();
@@ -517,34 +524,57 @@ class SmartCleaningTest extends TestCase
             ->assertSee(route('staf.housekeeping.prioritas'))->assertDontSee(route('staf.segera', 'prioritas-pembersihan'));
     }
 
+    public function test_housekeeping_melihat_prioritas_tanpa_bisa_menghitung_ulang(): void
+    {
+        $this->actingAs($this->akun('manager'));
+        Livewire::test(PrioritasPembersihan::class)->call('hitung');
+        $batch = CleaningPriorityBatch::count();
+
+        $this->actingAs($this->akun('hk'))->get(route('staf.housekeeping.prioritas'))->assertOk()
+            ->assertSee('Urutan kamar yang perlu dibersihkan lebih dulu. Perhitungan diatur oleh Manager.')
+            ->assertDontSee('Hitung prioritas sekarang')->assertDontSee('Lanjut ke pembagian tugas')->assertDontSee('Hitung ulang');
+        Livewire::actingAs($this->akun('hk'))->test(PrioritasPembersihan::class)->assertOk()->call('hitung')->assertForbidden();
+        $this->assertSame($batch, CleaningPriorityBatch::count());
+
+        // Menu: Prioritas Pembersihan tampil, Bobot Kriteria tidak
+        $this->actingAs($this->akun('hk'))->get(route('staf.housekeeping.tugas-saya'))
+            ->assertSee(route('staf.housekeeping.prioritas'))->assertDontSee(route('staf.housekeeping.bobot'));
+    }
+
     public function test_kartu_dasbor_housekeeping(): void
     {
         $this->hanyaRahmatDanRina();
+        $kerja = app(DaftarKerja::class);
+        $kotor = fn () => collect($kerja->kartu($this->akun('manager')))->firstWhere('kunci', 'kotor')['nilai'];
+        $butir = fn ($akun) => collect($kerja->kelompok($this->akun($akun)))->flatMap(fn ($k) => $k['butir'])->keyBy('kunci');
+        $this->assertSame(['4', 4], [$kotor(), $butir('manager')['pembagian']['angka']]);
         $this->actingAs($this->akun('manager'))->get(route('staf.dashboard'))
-            ->assertSeeInOrder(['Kamar kotor belum dibersihkan', '4', 'Tugas belum dimulai', '0', 'Belum terbagi', '4']);
+            ->assertSeeInOrder(['Kamar kotor', '4', 'Kamar kotor belum dibagi ke staf', 'Buat pembagian tugas hari ini', '4']);
 
         $this->bagi();
         app(TugasHousekeepingService::class)->mulai($this->tugas('201'), User::find(self::RAHMAT));
         app(TugasHousekeepingService::class)->selesai($this->tugas('201'), User::find(self::RAHMAT));
-        $this->actingAs($this->akun('manager'))->get(route('staf.dashboard'))
-            ->assertSeeInOrder(['Kamar kotor belum dibersihkan', '3', 'Tugas belum dimulai', '3', 'Belum terbagi', '0']);
-        $this->actingAs($this->akun('hk'))->get(route('staf.dashboard'))->assertSeeInOrder(['Tugas saya hari ini', '1 / 2']);
+        $this->assertSame(['3', true], [$kotor(), $butir('manager')['pembagian']['beres']]);
+        // Staf Housekeeping: sisa tugas terbuka dan kamar berikutnya
+        $tugas = $butir('hk')['tugas-saya'];
+        $this->assertSame(1, $tugas['angka']);
+        $this->assertStringStartsWith('Berikutnya: Kamar ', $tugas['ket']);
+        // Dashboard Housekeeping: kartu Tugas saya dengan kamar berikutnya (Mulai) di atas dan yang selesai di bawah
+        $this->actingAs($this->akun('hk'))->get(route('staf.dashboard'))
+            ->assertSeeInOrder(['Tugas saya hari ini', str_replace('Berikutnya: Kamar ', '', $tugas['ket']), 'data-tombol-mulai', '201', 'Selesai ✓'], false);
     }
 
     public function test_ketersediaan_staf_disimpan_per_tanggal(): void
     {
-        // Batas staf yang tidak hadir dikosongkan saat disimpan, jadi 0,3 pada Rina tidak lagi ditolak
+        // Batas beban tidak diisi lagi: selalu otomatis dari peran
         Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)
             ->set('baris.'.self::RINA.'.hadir', false)
-            ->set('baris.'.self::RINA.'.batas', '0,3')
-            ->set('baris.'.self::RAHMAT.'.batas', '0,3')
-            ->call('simpan')->assertHasErrors(['baris.'.self::RAHMAT.'.batas'])
-            ->set('baris.'.self::RAHMAT.'.batas', '3,5')
+            ->set('baris.'.self::RAHMAT.'.catatan', 'Shift pagi')
             ->call('simpan')->assertHasNoErrors();
 
         $staf = app(PembagianTugasService::class)->staf(today())->keyBy('id');
         // Tugas rangkap dibaca dari peran: Rahmat HK murni
-        $this->assertSame([true, 3.5, null], [$staf[self::RAHMAT]['hadir'], $staf[self::RAHMAT]['batas'], $staf[self::RAHMAT]['rangkap']]);
+        $this->assertSame([true, 4.0, null], [$staf[self::RAHMAT]['hadir'], $staf[self::RAHMAT]['batas'], $staf[self::RAHMAT]['rangkap']]);
         $this->assertSame([false, 4.0], [$staf[self::RINA]['hadir'], $staf[self::RINA]['batas']]);
         $this->assertSame(1, DB::table('staff_availabilities')->where('user_id', self::RINA)->count());
     }

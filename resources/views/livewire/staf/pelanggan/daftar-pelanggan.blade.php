@@ -9,79 +9,25 @@
 @endphp
 
 <div>
-    {{-- Penyaring --}}
-    <div class="mb-4 flex flex-wrap items-end gap-3">
-        <label class="relative block min-w-0 flex-[1_1_240px] sm:max-w-[300px]">
-            <span class="sr-only">Cari pelanggan</span>
-            <x-staf.ikon nama="cari" ukuran="16" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" />
-            <input type="search" wire:model.live.debounce.400ms="cari" placeholder="Nama, HP, atau email" class="wt-input pl-9">
-        </label>
-        <select wire:model.live="segmen" class="wt-input w-full sm:w-[150px]" aria-label="Segmen">
-            <option value="">Semua segmen</option><option value="b2b">B2B (instansi)</option><option value="b2c">B2C (perorangan)</option>
-        </select>
-        @if ($daftarInstansi->isNotEmpty())
-            <select wire:model.live="instansi" class="wt-input w-full sm:w-[190px]" aria-label="Instansi">
-                <option value="">Semua instansi</option>
-                @foreach ($daftarInstansi as $id => $nama)<option value="{{ $id }}">{{ $nama }}</option>@endforeach
-            </select>
-        @endif
-        <select wire:model.live="status" class="wt-input w-full sm:w-[140px]" aria-label="Status">
-            <option value="">Semua status</option><option value="aktif">Aktif</option><option value="nonaktif">Nonaktif</option>
-        </select>
-        <label class="flex h-10 items-center gap-2 text-[13px]">
-            <input type="checkbox" wire:model.live="berulang" class="h-4 w-4 accent-brown-800"> Tamu berulang (≥ 2 kunjungan)
-        </label>
-        @if ($cari.$segmen.$instansi.$status !== '' || $berulang)
-            <button type="button" wire:click="resetSaringan" class="wt-btn-sm h-10">Hapus saringan</button>
-        @endif
-    </div>
-
-    <div class="wt-card overflow-x-auto shadow-wt-xs">
-        <table class="w-full min-w-[980px] border-collapse">
-            <thead><tr>
-                <th class="wt-th">Nama</th><th class="wt-th">HP</th><th class="wt-th">Segmen</th><th class="wt-th">Instansi</th>
-                <th class="wt-th text-right">Kunjungan</th><th class="wt-th text-right">Malam</th><th class="wt-th">Kunjungan terakhir</th>
-                @if ($manager)<th class="wt-th text-right">Total belanja</th>@endif
-            </tr></thead>
-            <tbody>
-                @forelse ($daftar as $x)
-                    <tr wire:key="plg-{{ $x->id }}" wire:click="open({{ $x->id }})" class="cursor-pointer hover:bg-row-hover">
-                        <td class="wt-td"><span class="font-semibold">{{ $x->full_name }}</span>
-                            @unless ($x->is_active)<span class="wt-lencana ml-1.5 bg-[rgba(155,139,120,.20)] text-[#6E604F]">Nonaktif</span>@endunless</td>
-                        <td class="wt-td whitespace-nowrap tabular-nums text-[13px]">{{ $x->phone }}</td>
-                        <td class="wt-td"><span class="wt-lencana {{ $lencanaSegmen((bool) $x->b2b) }}">{{ $x->b2b ? 'B2B' : 'B2C' }}</span></td>
-                        <td class="wt-td text-[13px]">{{ $x->institution?->name ?? '—' }}</td>
-                        <td class="wt-td text-right tabular-nums">{{ (int) $x->kunjungan }}</td>
-                        <td class="wt-td text-right tabular-nums">{{ (int) $x->malam }}</td>
-                        <td class="wt-td whitespace-nowrap text-[13px]">{{ $tgl($x->terakhir) }}</td>
-                        @if ($manager)<td class="wt-td text-right tabular-nums">{{ $rp($x->belanja) }}</td>@endif
-                    </tr>
-                @empty
-                    <tr><td colspan="{{ $manager ? 8 : 7 }}" class="wt-td py-16 text-center text-sm text-ink-500">Tidak ada pelanggan yang cocok.</td></tr>
-                @endforelse
-            </tbody>
-        </table>
-    </div>
-    {{ $daftar->links('partials.halaman') }}
-
-    {{-- Detail pelanggan --}}
+    {{-- Detail pelanggan sebagai halaman (bukan modal): daftar disembunyikan, saringan tetap tersimpan di alamat --}}
     @if ($c)
-        <div class="wt-modal fixed inset-0 z-[340] flex items-center justify-center p-4" x-on:keydown.escape.window="$wire.close()">
-            <div wire:click="close" class="absolute inset-0 bg-[rgba(62,42,28,.44)]"></div>
-            <div role="dialog" aria-modal="true" aria-labelledby="plg-judul" class="wt-dialog relative flex max-h-[94dvh] w-[860px] max-w-full animate-wt-fade flex-col overflow-hidden rounded-md border border-cream-300 bg-cream-50 shadow-wt-lg">
-                <div class="flex flex-none items-center gap-3 border-b border-cream-300 px-6 py-4">
+        <div wire:key="plg-detail-{{ $c->id }}" x-init="$el.scrollIntoView({ block: 'start' })" class="scroll-mt-20" data-halaman-pelanggan>
+            <button type="button" wire:click="close" class="mb-3 inline-flex items-center gap-1.5 border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-600 hover:underline pointer-coarse:min-h-11" data-kembali-daftar>
+                <span aria-hidden="true">←</span> Kembali ke daftar pelanggan
+            </button>
+            <section aria-labelledby="plg-judul" class="flex w-full max-w-[1080px] flex-col rounded-md border border-cream-300 bg-cream-50 shadow-wt-xs">
+                <div class="flex flex-none items-center gap-3 border-b border-cream-300 px-4 py-4 sm:px-6">
                     <div class="min-w-0 flex-1">
-                        <div id="plg-judul" class="flex flex-wrap items-center gap-2 font-display text-[17px] font-extrabold uppercase tracking-[.04em]">
+                        <h2 id="plg-judul" class="m-0 flex flex-wrap items-center gap-2 font-display text-[17px] font-extrabold uppercase tracking-[.04em]">
                             {{ $c->full_name }}
                             <span class="wt-lencana {{ $lencanaSegmen($profil['segmen']['b2b']) }} font-sans text-[11px] normal-case tracking-normal">{{ $profil['segmen']['label'] }}</span>
                             @unless ($c->is_active)<span class="wt-lencana bg-[rgba(155,139,120,.20)] font-sans text-[11px] normal-case tracking-normal text-[#6E604F]">Nonaktif</span>@endunless
-                        </div>
-                        <div class="mt-0.5 truncate text-[13px] text-ink-500" data-segmen-rincian>{{ $profil['segmen']['rincian'] }}</div>
+                        </h2>
+                        <div class="mt-0.5 text-[13px] text-ink-500" data-segmen-rincian>{{ $profil['segmen']['rincian'] }}</div>
                     </div>
-                    <button type="button" wire:click="close" class="flex h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 flex-none items-center justify-center rounded border border-cream-300 bg-transparent text-brown-800 hover:bg-cream-200" aria-label="Tutup"><x-staf.ikon nama="tutup" ukuran="16" /></button>
                 </div>
 
-                <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
+                <div class="flex flex-col gap-5 px-4 py-5 sm:px-6">
                     {{-- Profil --}}
                     <section>
                         <div class="mb-2 flex items-center justify-between gap-3">
@@ -93,7 +39,6 @@
                                 <x-staf.isian nama="nama" label="Nama"><input type="text" wire:model="nama" maxlength="100" class="wt-input {{ $galat('nama') }}"></x-staf.isian>
                                 <x-staf.isian nama="hp" label="Nomor HP / WhatsApp"><input type="tel" wire:model="hp" maxlength="20" placeholder="08xxxxxxxxxx" class="wt-input {{ $galat('hp') }}"></x-staf.isian>
                                 <x-staf.isian nama="email" label="Email"><input type="email" wire:model="email" maxlength="150" class="wt-input {{ $galat('email') }}"></x-staf.isian>
-                                <x-staf.isian nama="alamat" label="Alamat"><input type="text" wire:model="alamat" maxlength="500" class="wt-input {{ $galat('alamat') }}"></x-staf.isian>
                                 <div class="flex flex-wrap items-center gap-2 sm:col-span-2">
                                     <button class="h-10 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Simpan</button>
                                     <button type="button" wire:click="tutupUbah" class="wt-btn-sm h-10">Batal</button>
@@ -101,12 +46,11 @@
                                 </div>
                             </form>
                         @else
-                            <dl class="m-0 grid gap-x-6 gap-y-2 text-[13px] sm:grid-cols-3">
-                                <div><dt class="text-[11px] text-ink-500">HP</dt><dd class="m-0 tabular-nums">{{ $c->phone }}</dd></div>
-                                <div><dt class="text-[11px] text-ink-500">Email</dt><dd class="m-0 break-all">{{ $c->email ?: '—' }}</dd></div>
-                                <div><dt class="text-[11px] text-ink-500">Akun tertaut</dt><dd class="m-0">{{ $c->user_id ? 'Ya' : 'Tidak' }}</dd></div>
-                                <div><dt class="text-[11px] text-ink-500">Instansi</dt><dd class="m-0">{{ $c->institution?->name ?? '—' }}</dd></div>
-                                <div class="sm:col-span-2"><dt class="text-[11px] text-ink-500">Alamat</dt><dd class="m-0">{{ $c->address ?: '—' }}</dd></div>
+                            <dl class="m-0 grid grid-cols-2 gap-x-6 gap-y-2 text-[13px] sm:grid-cols-4" data-blok-kontak>
+                                <div class="min-w-0"><dt class="text-[11px] text-ink-500">HP</dt><dd class="m-0 tabular-nums">{{ $c->phone }}</dd></div>
+                                <div class="min-w-0"><dt class="text-[11px] text-ink-500">Email</dt><dd class="m-0 break-all">{{ $c->email ?: '—' }}</dd></div>
+                                <div class="min-w-0"><dt class="text-[11px] text-ink-500">Instansi</dt><dd class="m-0">{{ $c->institution?->name ?? '—' }}</dd></div>
+                                <div class="min-w-0"><dt class="text-[11px] text-ink-500">Akun tertaut</dt><dd class="m-0">{{ $c->user_id ? 'Ya' : 'Tidak' }}</dd></div>
                             </dl>
                         @endif
                     </section>
@@ -128,19 +72,18 @@
                             @if ($profil['segmen']['b2b'])<span class="text-ink-500"> · {{ ProfilPelanggan::CATATAN_INSTANSI }}</span>@endif
                         </div>
                     @endif
-                    @if ($profil['kunjungan']['pribadi'] >= ProfilPelanggan::MIN_KUNJUNGAN)
-                        <section>
-                            <div class="wt-field-label mb-2">Rekomendasi</div>
-                            @if ($profil['rekomendasi'])
-                                <ul class="m-0 flex list-none flex-col gap-1 p-0 text-[13px]" data-rekomendasi>
-                                    @foreach ($profil['rekomendasi'] as $saran)<li class="flex items-start gap-2"><x-staf.ikon nama="bintang" ukuran="14" class="mt-0.5 text-clay-500" />{{ $saran }}</li>@endforeach
-                                </ul>
-                            @else
-                                <p class="m-0 text-[13px] text-ink-500">Belum ada pola yang menonjol.</p>
+                    @if ($profil['kunjungan']['pribadi'] >= ProfilPelanggan::MIN_KUNJUNGAN || $profil['coba'])
+                        <section class="text-[13px]">
+                            <div class="wt-field-label mb-2">Rekomendasi @include('livewire.staf.partials.info-rekomendasi')</div>
+                            @include('livewire.staf.partials.daftar-saran', ['kebiasaan' => $profil['rekomendasi'], 'coba' => $profil['coba'], 'alasan' => $profil['coba_alasan'] ?? [], 'data' => 'data-rekomendasi'])
+                            @if ($profil['kunjungan']['pribadi'] < ProfilPelanggan::MIN_KUNJUNGAN)
+                                <p class="m-0 mt-1 text-[12px] text-ink-500" data-catatan-pola>{{ ProfilPelanggan::TEKS_POLA_NANTI }}</p>
+                            @elseif (! $profil['rekomendasi'])
+                                <p class="m-0 mt-1 text-[12px] text-ink-500">Belum ada pola kebiasaan yang menonjol.</p>
                             @endif
                         </section>
                     @else
-                        <p class="m-0 text-[13px] text-ink-500">{{ ProfilPelanggan::labelBerikutnya($profil) }}: rekomendasi muncul setelah 2 kunjungan pribadi selesai.</p>
+                        <p class="m-0 text-[13px] text-ink-500" data-catatan-pola>{{ ProfilPelanggan::TEKS_POLA_NANTI }}</p>
                     @endif
                     @if ($profil['catatan'])
                         <p class="m-0 text-[12px] text-ink-500" data-catatan-rekomendasi>{{ $profil['catatan'] }}</p>
@@ -200,7 +143,64 @@
                         </div>
                     </section>
                 </div>
-            </div>
+            </section>
+        </div>
+    @else
+        <div wire:key="plg-daftar">
+        {{-- Penyaring --}}
+        <div class="mb-4 flex flex-wrap items-end gap-3">
+            <label class="relative block min-w-0 flex-[1_1_240px] sm:max-w-[300px]">
+                <span class="sr-only">Cari pelanggan</span>
+                <x-staf.ikon nama="cari" ukuran="16" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" />
+                <input type="search" wire:model.live.debounce.400ms="cari" placeholder="Nama, HP, atau email" class="wt-input pl-9">
+            </label>
+            <select wire:model.live="segmen" class="wt-input w-full sm:w-[150px]" aria-label="Segmen">
+                <option value="">Semua segmen</option><option value="b2b">B2B (instansi)</option><option value="b2c">B2C (perorangan)</option>
+            </select>
+            @if ($daftarInstansi->isNotEmpty())
+                <select wire:model.live="instansi" class="wt-input w-full sm:w-[190px]" aria-label="Instansi">
+                    <option value="">Semua instansi</option>
+                    @foreach ($daftarInstansi as $id => $nama)<option value="{{ $id }}">{{ $nama }}</option>@endforeach
+                </select>
+            @endif
+            <select wire:model.live="status" class="wt-input w-full sm:w-[140px]" aria-label="Status">
+                <option value="">Semua status</option><option value="aktif">Aktif</option><option value="nonaktif">Nonaktif</option>
+            </select>
+            <label class="flex h-10 items-center gap-2 text-[13px]">
+                <input type="checkbox" wire:model.live="berulang" class="h-4 w-4 accent-brown-800"> Tamu berulang (≥ 2 kunjungan)
+            </label>
+            @if ($cari.$segmen.$instansi.$status !== '' || $berulang)
+                <button type="button" wire:click="resetSaringan" class="wt-btn-sm h-10">Hapus saringan</button>
+            @endif
+        </div>
+
+        <div class="wt-card overflow-x-auto shadow-wt-xs">
+            <table class="w-full min-w-[980px] border-collapse">
+                <thead><tr>
+                    <th class="wt-th">Nama</th><th class="wt-th">HP</th><th class="wt-th">Segmen</th><th class="wt-th">Instansi</th>
+                    <th class="wt-th text-right">Kunjungan</th><th class="wt-th text-right">Malam</th><th class="wt-th">Kunjungan terakhir</th>
+                    @if ($manager)<th class="wt-th text-right">Total belanja</th>@endif
+                </tr></thead>
+                <tbody>
+                    @forelse ($daftar as $x)
+                        <tr wire:key="plg-{{ $x->id }}" wire:click="open({{ $x->id }})" class="cursor-pointer hover:bg-row-hover">
+                            <td class="wt-td"><span class="font-semibold">{{ $x->full_name }}</span>
+                                @unless ($x->is_active)<span class="wt-lencana ml-1.5 bg-[rgba(155,139,120,.20)] text-[#6E604F]">Nonaktif</span>@endunless</td>
+                            <td class="wt-td whitespace-nowrap tabular-nums text-[13px]">{{ $x->phone }}</td>
+                            <td class="wt-td"><span class="wt-lencana {{ $lencanaSegmen((bool) $x->b2b) }}">{{ $x->b2b ? 'B2B' : 'B2C' }}</span></td>
+                            <td class="wt-td text-[13px]">{{ $x->institution?->name ?? '—' }}</td>
+                            <td class="wt-td text-right tabular-nums">{{ (int) $x->kunjungan }}</td>
+                            <td class="wt-td text-right tabular-nums">{{ (int) $x->malam }}</td>
+                            <td class="wt-td whitespace-nowrap text-[13px]">{{ $tgl($x->terakhir) }}</td>
+                            @if ($manager)<td class="wt-td text-right tabular-nums">{{ $rp($x->belanja) }}</td>@endif
+                        </tr>
+                    @empty
+                        <tr><td colspan="{{ $manager ? 8 : 7 }}" class="wt-td py-16 text-center text-sm text-ink-500">Tidak ada pelanggan yang cocok.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+        {{ $daftar->links('partials.halaman') }}
         </div>
     @endif
 </div>

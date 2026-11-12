@@ -11,6 +11,8 @@ use App\Notifications\PesanReservasi;
 use App\Services\Notifikasi\WhatsAppService;
 use App\Services\Reservasi\FolioService;
 use App\Support\Nomor;
+use App\Support\PesanWa;
+use App\Support\TeksWa;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -214,14 +216,32 @@ class TagihanBulananService
         return ['nama' => $c?->full_name ?? $i->name, 'email' => $email, 'cc' => $cc, 'hp' => $c?->phone ?: $i->phone];
     }
 
+    /** WhatsApp tagihan bulanan untuk narahubung instansi: rincian, rekening tujuan, dan tautan unduh PDF. */
+    public function teksKirim(BillingStatement $s): string
+    {
+        $s->loadMissing('institution.primaryContact');
+        $i = $s->institution;
+
+        return PesanWa::judul('Tagihan bulanan', $s->statement_number)
+            ->sapaInstansi($i->primaryContact?->full_name, $i->name, 'berikut tagihan bulanan '.config('wisma.nama').' untuk '.TeksWa::aman($i->name).'.')
+            ->bagian('Rincian', [
+                'Periode' => $s->rentang(),
+                'Total tagihan' => PesanWa::rp($s->total_amount),
+                'Jatuh tempo' => PesanWa::tanggal($s->due_date),
+            ])
+            ->bagian('Pembayaran', PengingatPenagihan::barisRekening($s->statement_number))
+            ->tautan('Unduh tagihan', $this->tautan($s))
+            ->penutupTamu()
+            ->teks();
+    }
+
     /** Kirim PDF tagihan bulanan ke narahubung (WhatsApp berisi tautan, email dengan lampiran). Mengembalikan kanal yang berhasil. */
     public function kirim(BillingStatement $s): array
     {
         $s->loadMissing('institution.primaryContact');
         $tujuan = self::penerima($s->institution);
         $kanal = [];
-        $teks = 'Yth. '.$s->institution->name.', tagihan bulanan Wisma Trans '.$s->statement_number.' periode '.$s->rentang()
-            .' sebesar '.FolioService::rp($s->total_amount).', jatuh tempo '.$s->due_date->translatedFormat('j F Y').".\n\nUnduh tagihan: ".$this->tautan($s);
+        $teks = $this->teksKirim($s);
         try {
             if ($this->wa->kirim($tujuan['hp'], $teks)) {
                 $kanal[] = 'whatsapp';

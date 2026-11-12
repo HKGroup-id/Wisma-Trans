@@ -1,150 +1,167 @@
 @php
+    use App\Support\KontakWisma;
+
+    /*
+     * Tagihan bulanan instansi (App\Services\Keuangan\TagihanBulananService::pdf), bergaya sama dengan nota: kepala,
+     * kaki, dan gaya dari pdf/partials. Data: $s (BillingStatement dengan institution.primaryContact dan invoices) dan
+     * $rekening (atau null bila belum diatur).
+     */
     $rp = fn ($n) => 'Rp'.number_format((float) $n, 0, ',', '.');
+    $tgl = fn ($d) => $d?->translatedFormat('D, j M Y');
     $i = $s->institution;
     $kontak = $i->primaryContact;
     $sisa = max(0, (float) $s->total_amount - (float) $s->paid_amount);
     $lunas = $s->status === 'paid';
-    // Uraian per nota: kamar dan tamu untuk menginap, acara untuk aula, pesanan untuk layanan
-    $uraian = function ($n) {
+    $lewat = ! $lunas && $sisa > 0 && $s->due_date && $s->due_date->lt(today());
+    [$cap, $warnaCap, $latarCap] = match (true) {
+        $s->status === 'cancelled' => ['Dibatalkan', '#B23B33', '#F8E5E3'],
+        $lunas => ['Lunas', '#3F7D4A', '#E3F0E4'],
+        $lewat => ['Lewat jatuh tempo', '#B23B33', '#F8E5E3'],
+        (float) $s->paid_amount > 0 => ['Dibayar sebagian', '#8A5A0B', '#F7EBD3'],
+        default => [$s->label(), '#9A4A1F', '#F7E6D8'],
+    };
+    // Per nota: rujukan (reservasi dan kamar, atau aula) dan periode
+    $rujukan = function ($n) {
         if ($n->invoice_type === 'stay') {
-            $kamar = $n->reservation?->rooms->pluck('room.room_number')->filter()->unique()->implode(', ');
+            $kamar = $n->reservation?->rooms->pluck('room.room_number')->filter()->unique()->sort()->implode(', ');
 
-            return 'Menginap '.($n->reservation?->reservation_code ?? '').($kamar ? ', kamar '.$kamar : '')
-                .($n->period_start ? ' (periode '.$n->period_start->translatedFormat('j M').' – '.$n->period_end->translatedFormat('j M').')' : '');
+            return ['Menginap '.($n->reservation?->reservation_code ?? ''), $kamar ? 'Kamar '.$kamar : null];
         }
         if ($n->invoice_type === 'hall') {
-            return 'Sewa '.($n->hallBooking?->hall?->name ?? 'aula').($n->hallBooking ? ' '.$n->hallBooking->booking_code : '');
+            return ['Sewa '.($n->hallBooking?->hall?->name ?? 'aula'), $n->hallBooking?->booking_code];
         }
 
-        return $n->note ?: 'Layanan';
+        return [$n->note ?: 'Layanan', null];
+    };
+    $periode = function ($n) {
+        if ($n->period_start && $n->period_end) {
+            return $n->period_start->translatedFormat('j M').' – '.$n->period_end->translatedFormat('j M Y');
+        }
+        if ($n->invoice_type === 'hall' && $n->hallBooking) {
+            return $n->hallBooking->start_at->translatedFormat('j M Y');
+        }
+
+        return $n->issue_date?->translatedFormat('j M Y');
     };
 @endphp
 <!doctype html>
 <html lang="id">
 <head>
 <meta charset="utf-8">
-<title>Tagihan bulanan {{ $s->statement_number }}</title>
-<style>
-    @page { margin: 0; }
-    body { margin: 0; font-family: Helvetica, Arial, sans-serif; font-size: 9.5px; color: #3A2C21; line-height: 1.5; }
-    table { border-collapse: collapse; width: 100%; }
-    td, th { vertical-align: top; padding: 0; }
-    .kanan { text-align: right; }
-    .redup { color: #8C7B67; }
-    .kepala { background: #4E3423; }
-    .kepala td { padding: 28px 44px 24px; vertical-align: middle; }
-    .garis-aksen { height: 4px; background: #B5714A; }
-    .tagline { margin-top: 6px; font-size: 7.5px; letter-spacing: 2.4px; text-transform: uppercase; color: #E4B98F; }
-    .jenis { font-size: 8px; letter-spacing: 2.6px; text-transform: uppercase; color: #E4B98F; }
-    .judul { font-size: 22px; font-weight: bold; letter-spacing: 4px; color: #FFFDF6; margin-top: 2px; }
-    .nomor { font-size: 10px; color: #E5DCC6; margin-top: 2px; letter-spacing: .5px; }
-    .isi { padding: 26px 44px 110px; }
-    .label { font-size: 7px; font-weight: bold; letter-spacing: 1.6px; text-transform: uppercase; color: #A0896F; margin-bottom: 4px; }
-    .kartu { border: 1px solid #E8DECB; background: #FBF7EF; padding: 13px 15px; }
-    .nama { font-size: 13px; font-weight: bold; color: #3E2A1C; }
-    .tagihan-besar { background: #4E3423; color: #FFFDF6; padding: 13px 15px; }
-    .tagihan-besar .label { color: #E4B98F; }
-    .angka-besar { font-size: 19px; font-weight: bold; }
-    .judul-bagian { font-size: 8px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; color: #3E2A1C; padding-bottom: 7px; }
-    .rincian th { font-size: 7px; font-weight: bold; letter-spacing: 1.4px; text-transform: uppercase; color: #8C7B67; text-align: left; padding: 8px 10px; border-top: 1.5px solid #3E2A1C; border-bottom: 1px solid #D9CBAE; }
-    .rincian td { padding: 8px 10px; border-bottom: 1px solid #EFE6D3; }
-    .jumlah td { padding: 5px 12px; }
-    .jumlah .total td { padding-top: 9px; padding-bottom: 9px; border-top: 1px solid #D9CBAE; font-size: 12px; font-weight: bold; color: #3E2A1C; }
-    .jumlah .sisa td { background: {{ $lunas ? '#3F7D4A' : '#B5714A' }}; color: #FFFDF6; font-weight: bold; font-size: 11px; padding-top: 9px; padding-bottom: 9px; }
-    .catatan { border-left: 3px solid #B5714A; background: #F6F0E3; padding: 10px 14px; color: #5B4A3C; }
-    .kaki { position: fixed; bottom: 0; left: 0; right: 0; }
-    .kaki-isi { padding: 0 44px 16px; }
-    .kaki-garis { border-top: 1px solid #E5DCC6; padding-top: 11px; font-size: 7.5px; color: #8C7B67; line-height: 1.6; }
-    .kaki-pita { background: #4E3423; color: #E4B98F; font-size: 7px; letter-spacing: 3px; text-transform: uppercase; text-align: center; padding: 7px 0; }
-</style>
+<title>Tagihan Bulanan {{ $s->statement_number }}</title>
+@include('pdf.partials.gaya', ['bersambung' => true])
 </head>
 <body>
-    <div class="kaki">
-        <div class="kaki-isi">
-            <div class="kaki-garis">
-                <span style="color: #3E2A1C; font-weight: bold; letter-spacing: 1px;">WISMA TRANS</span> · {{ implode(', ', $wisma['alamat'] ?? []) }}
-                · Telepon/WhatsApp {{ $wisma['telepon'] ?? '' }}<br>
-                Tagihan ini dibuat otomatis oleh sistem dan sah tanpa tanda tangan. Dicetak {{ now()->translatedFormat('j F Y, H.i') }} WITA
-            </div>
-        </div>
-        <div class="kaki-pita">Terima kasih atas kepercayaan Anda kepada Wisma Trans</div>
-    </div>
+    @if ($lunas)
+        <div class="tanda-air">Lunas</div>
+    @endif
 
-    <table class="kepala">
-        <tr>
-            <td style="width: 58%;">
-                <img src="{{ public_path('ds/logo/wismatrans-nota.png') }}" alt="Wisma Trans" style="width: 190px; height: auto;">
-                <div class="tagline">Penginapan · Resto · Aula — Malili, Luwu Timur</div>
-            </td>
-            <td class="kanan">
-                <div class="jenis">Periode {{ $s->rentang() }}</div>
-                <div class="judul">TAGIHAN BULANAN</div>
-                <div class="nomor">{{ $s->statement_number }}</div>
-            </td>
-        </tr>
-    </table>
-    <div class="garis-aksen"></div>
+    @include('pdf.partials.kaki', [
+        'sapaan' => 'Terima kasih atas kepercayaan '.$i->name.' kepada '.config('wisma.nama').'.',
+        'kontak' => 'Pertanyaan tentang tagihan ini: '.KontakWisma::telepon(),
+        'sah' => 'Tagihan dibuat otomatis oleh sistem dan sah tanpa tanda tangan.',
+    ])
 
-    <div class="isi">
-        <table>
+    <div class="halaman">
+        @include('pdf.partials.kepala', [
+            'alamat' => KontakWisma::alamat(),
+            'telepon' => KontakWisma::telepon(),
+            'jenis' => 'Tagihan Bulanan',
+            'nomor' => $s->statement_number,
+            'tanggal' => 'Terbit '.$tgl($s->issue_date ?? today()),
+        ])
+
+        {{-- Info atas: ditagihkan kepada, tagihan, total tagihan --}}
+        <table class="info">
             <tr>
-                <td style="width: 56%; padding-right: 14px;">
-                    <div class="kartu">
-                        <div class="label">Ditagihkan kepada</div>
-                        <div class="nama">{{ $i->name }}</div>
-                        @if ($i->address)<div>{{ $i->address }}</div>@endif
-                        @if ($kontak)<div class="redup">u.p. {{ $kontak->full_name }}{{ $kontak->phone ? ' · '.$kontak->phone : '' }}</div>@endif
-                    </div>
+                <td class="pertama" style="width: 36%;">
+                    <div class="label">Ditagihkan kepada</div>
+                    <div class="nama">{{ $i->name }}</div>
+                    @if ($i->address)<div class="gelap">{{ $i->address }}</div>@endif
+                    @if ($kontak)
+                        <div class="redup" style="margin-top: 2px;">u.p. {{ $kontak->full_name }}</div>
+                        @if ($kontak->phone)<div class="redup">{{ $kontak->phone }}</div>@endif
+                        @if ($kontak->email)<div class="redup">{{ $kontak->email }}</div>@endif
+                    @endif
                 </td>
-                <td>
-                    <div class="tagihan-besar">
-                        <div class="label">{{ $lunas ? 'Lunas' : 'Jumlah tagihan' }}</div>
-                        <div class="angka-besar">{{ $rp($lunas ? $s->total_amount : $sisa) }}</div>
-                        <div style="margin-top: 4px; color: #E5DCC6;">
-                            Terbit {{ ($s->issue_date ?? today())->translatedFormat('j F Y') }}<br>
-                            Jatuh tempo <strong style="color: #FFFDF6;">{{ $s->due_date->translatedFormat('j F Y') }}</strong>
-                        </div>
+                <td style="width: 34%;">
+                    <div class="label">Tagihan</div>
+                    <div><span class="tebal gelap" style="font-size: 10.5px;">{{ $s->statement_number }}</span>&nbsp; <span class="lencana">{{ $cap }}</span></div>
+                    <table class="pasangan">
+                        <tr><td class="l">Periode</td><td>{{ $s->rentang() }}</td></tr>
+                        <tr><td class="l">Jumlah nota</td><td>{{ $s->invoices->count() }} nota</td></tr>
+                        <tr><td class="l">Jatuh tempo</td><td @class(['tebal', 'merah' => $lewat])>{{ $tgl($s->due_date) }}</td></tr>
+                    </table>
+                </td>
+                <td class="terakhir" style="width: 30%;">
+                    <div class="sisa-kotak">
+                        <div class="label">Total tagihan</div>
+                        @if ($lunas)
+                            <div class="sisa-angka hijau">Lunas</div>
+                            <div class="redup" style="margin-top: 3px;">Total {{ $rp($s->total_amount) }} sudah dibayar.</div>
+                        @else
+                            <div class="sisa-angka">{{ $rp($sisa) }}</div>
+                            <div class="redup" style="margin-top: 3px;">Dibayar paling lambat {{ $tgl($s->due_date) }}</div>
+                        @endif
                     </div>
                 </td>
             </tr>
         </table>
 
-        <div class="judul-bagian" style="margin-top: 22px;">Rincian nota</div>
+        {{-- Nota yang digabung --}}
+        <div class="judul-bagian" style="margin-top: 20px;">Rincian nota</div>
         <table class="rincian">
-            <thead><tr><th style="width: 20%;">Nota</th><th>Uraian</th><th style="width: 14%;">Tanggal</th><th class="kanan" style="width: 16%;">Jumlah</th></tr></thead>
+            <thead>
+                <tr>
+                    <th style="width: 6%;">No</th>
+                    <th style="width: 22%;">Nomor nota</th>
+                    <th style="width: 34%;">Reservasi / aula</th>
+                    <th style="width: 20%;">Periode</th>
+                    <th class="kanan" style="width: 18%;">Jumlah</th>
+                </tr>
+            </thead>
             <tbody>
-                @foreach ($s->invoices as $n)
+                @foreach ($s->invoices as $k => $n)
+                    @php [$judul, $sub] = $rujukan($n); @endphp
                     <tr>
-                        <td>{{ $n->invoice_number }}</td>
-                        <td>{{ $uraian($n) }}<div class="redup" style="font-size: 7.5px;">{{ $n->customer?->full_name }}</div></td>
-                        <td>{{ ($n->period_end ?? $n->issue_date)?->translatedFormat('j M Y') }}</td>
-                        <td class="kanan">{{ $rp($n->total_amount) }}</td>
+                        <td class="redup">{{ str_pad($k + 1, 2, '0', STR_PAD_LEFT) }}</td>
+                        <td class="tebal gelap">{{ $n->invoice_number }}</td>
+                        <td>
+                            <div class="gelap">{{ $judul }}</div>
+                            <div class="sub">{{ collect([$sub, $n->customer?->full_name])->filter()->implode(' · ') }}</div>
+                        </td>
+                        <td>{{ $periode($n) }}</td>
+                        <td class="angka tebal gelap">{{ $rp($n->total_amount) }}</td>
                     </tr>
                 @endforeach
             </tbody>
         </table>
 
-        <table style="margin-top: 10px;">
+        {{-- Bawah: pembayaran, ringkasan --}}
+        <table class="utuh" style="margin-top: 16px;">
             <tr>
-                <td style="width: 52%; padding-right: 14px;">
+                <td style="width: 54%; padding-right: 24px;">
+                    <div class="judul-bagian">Pembayaran</div>
                     <div class="catatan">
-                        <div class="label" style="color: #8C6A44;">Pembayaran ke</div>
                         @if ($rekening)
-                            <strong>{{ $rekening['bank'] }} {{ $rekening['nomor'] }}</strong><br>a.n. {{ $rekening['nama'] }}<br>
+                            Transfer ke <span class="tebal gelap">{{ $rekening['bank'] }} {{ $rekening['nomor'] }}</span> a.n. {{ $rekening['nama'] }}.<br>
                         @else
-                            Rekening belum diatur; hubungi resepsionis Wisma Trans.<br>
+                            Rekening belum diatur; hubungi resepsionis {{ config('wisma.nama') }} di {{ KontakWisma::telepon() }}.<br>
                         @endif
-                        Cantumkan nomor {{ $s->statement_number }} pada berita transfer.
+                        Cantumkan nomor <span class="tebal gelap">{{ $s->statement_number }}</span> pada berita transfer
+                        @unless ($lunas)dan bayar paling lambat {{ $tgl($s->due_date) }}@endunless.
+                        Kirim bukti transfer ke WhatsApp resepsionis {{ KontakWisma::telepon() }}.
                     </div>
                 </td>
-                <td>
-                    <table class="jumlah">
-                        <tr><td>Total {{ $s->invoices->count() }} nota</td><td class="kanan">{{ $rp($s->total_amount) }}</td></tr>
-                        @if ((float) $s->paid_amount > 0)
-                            <tr><td>Sudah dibayar</td><td class="kanan">−{{ $rp($s->paid_amount) }}</td></tr>
+                <td style="width: 46%;">
+                    <table class="ringkas">
+                        <tr class="total"><td style="border-top: 0;">Total {{ $s->invoices->count() }} nota</td><td class="angka" style="border-top: 0;">{{ $rp($s->total_amount) }}</td></tr>
+                        <tr><td class="redup" style="padding-bottom: 9px;">Sudah dibayar</td><td class="angka hijau" style="padding-bottom: 9px;">{{ (float) $s->paid_amount > 0 ? '-' : '' }}{{ $rp($s->paid_amount) }}</td></tr>
+                        @if ($lunas)
+                            <tr class="akhir"><td style="background: #3F7D4A;">Lunas</td><td class="angka" style="background: #3F7D4A;">{{ $rp(0) }}</td></tr>
+                        @else
+                            <tr class="akhir"><td style="background: #B5714A;">Sisa yang harus dibayar</td><td class="angka" style="background: #B5714A;">{{ $rp($sisa) }}</td></tr>
                         @endif
-                        <tr class="total"><td>Total tagihan</td><td class="kanan">{{ $rp($s->total_amount) }}</td></tr>
-                        <tr class="sisa"><td>{{ $lunas ? 'Lunas' : 'Sisa yang harus dibayar' }}</td><td class="kanan">{{ $rp($sisa) }}</td></tr>
                     </table>
                 </td>
             </tr>

@@ -28,7 +28,13 @@ class PrioritasPembersihanService
         return CleaningCriterion::where('is_active', true)->orderBy('code')->get();
     }
 
-    public function hitungBatch(User $oleh, ?Carbon $sekarang = null): CleaningPriorityBatch
+    /**
+     * Perhitungan AHP–SAW tanpa menyimpan batch: nilai mentah (NilaiKriteria), bobot sesi AHP aktif, dan peringkat SAW.
+     * Dipakai hitungBatch dan perintah demo:smart-cleaning.
+     *
+     * @return array{sesi: object, kriteria: Collection, bobot: array<int, float>, mentah: array, hasil: list<array>}
+     */
+    public function pratinjau(?Carbon $sekarang = null): array
     {
         $sekarang ??= now();
         $sesi = $this->ahp->sesiAktif();
@@ -41,21 +47,30 @@ class PrioritasPembersihanService
             throw ValidationException::withMessages(['batch' => 'Bobot kriteria belum tersedia.']);
         }
 
-        return DB::transaction(function () use ($oleh, $sekarang, $sesi, $bobot, $kriteria) {
-            $mentah = $this->nilai->hitung($sekarang);
-            if ($mentah === []) {
-                throw ValidationException::withMessages(['batch' => 'Tidak ada kamar yang perlu dibersihkan saat ini.']);
-            }
+        $mentah = $this->nilai->hitung($sekarang);
+        if ($mentah === []) {
+            throw ValidationException::withMessages(['batch' => 'Tidak ada kamar yang perlu dibersihkan saat ini.']);
+        }
 
-            $hasil = $this->saw->hitung(
-                collect($mentah)->map(fn ($m, $roomId) => [
-                    'kunci' => $roomId,
-                    'nomor' => $m['room']->room_number,
-                    'nilai' => $kriteria->mapWithKeys(fn ($k) => [$k->id => NilaiKriteria::nilai($k->code, $m)])->all(),
-                ])->values()->all(),
-                $kriteria->map(fn ($k) => ['id' => $k->id, 'code' => $k->code, 'attribute_type' => $k->attribute_type])->all(),
-                $bobot,
-            );
+        $hasil = $this->saw->hitung(
+            collect($mentah)->map(fn ($m, $roomId) => [
+                'kunci' => $roomId,
+                'nomor' => $m['room']->room_number,
+                'nilai' => $kriteria->mapWithKeys(fn ($k) => [$k->id => NilaiKriteria::nilai($k->code, $m)])->all(),
+            ])->values()->all(),
+            $kriteria->map(fn ($k) => ['id' => $k->id, 'code' => $k->code, 'attribute_type' => $k->attribute_type])->all(),
+            $bobot,
+        );
+
+        return ['sesi' => $sesi, 'kriteria' => $kriteria, 'bobot' => $bobot, 'mentah' => $mentah, 'hasil' => $hasil];
+    }
+
+    public function hitungBatch(User $oleh, ?Carbon $sekarang = null): CleaningPriorityBatch
+    {
+        $sekarang ??= now();
+
+        return DB::transaction(function () use ($oleh, $sekarang) {
+            ['sesi' => $sesi, 'kriteria' => $kriteria, 'hasil' => $hasil] = $this->pratinjau($sekarang);
 
             $dibersihkan = Room::active()->where('status', RoomStatus::Cleaning->value)->count();
             $batch = CleaningPriorityBatch::create([

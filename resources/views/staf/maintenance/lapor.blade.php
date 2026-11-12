@@ -6,7 +6,7 @@
 <x-layouts.staf title="Lapor Kerusakan">
 <div class="mx-auto max-w-[760px]"
      x-data="formStaf({
-        lokasi: 'kamar', room_id: '', area_label: '', unit: '', deskripsi: '', priority: 'medium', tidakBisa: false, tetapKirim: false, foto: [],
+        lokasi: 'kamar', room_id: @js((string) (request()->integer('kamar') ?: '')), area_label: '', unit: '', deskripsi: '', priority: 'medium', tidakBisa: false, tetapKirim: false, foto: [],
         kamar: @js($kamar), unitKamar: @js($unitKamar), unitArea: @js($unitArea), unitTerbuka: @js($unitTerbuka),
         init() {
             this.$watch('room_id', () => { this.unit = ''; this.hapus('room_id'); });

@@ -24,6 +24,10 @@ use Illuminate\Support\Facades\DB;
  *
  * Malam menghitung semua baris kamar (termasuk kamar lama yang dipindah); kamar dan tipe favorit hanya dari kamar
  * terakhir (baris checked_out), karena tamu biasanya pindah akibat masalah di kamar lamanya.
+ *
+ * Selain saran dari kebiasaan ('rekomendasi', label "Sering dipakai"), ada saran layanan yang belum pernah dicoba ('coba',
+ * label "Tawaran baru", maksimal MAKS_COBA; alasan singkat sejajar di 'coba_alasan'): laundry, menu terlaris tamu lain setipe kamar, menu terlaris lain dari
+ * kelompok menu favorit, dan sewa aula untuk tamu instansi. Ikut dihitung saat query dan ikut cache yang sama.
  */
 class ProfilPelanggan
 {
@@ -38,6 +42,9 @@ class ProfilPelanggan
     public const MIN_PESAN_MENU = 2;
 
     public const MIN_RATA_MALAM = 3;
+
+    /** Saran "coba layanan baru" paling banyak sekian. */
+    public const MAKS_COBA = 2;
 
     public const CATATAN_INSTANSI = 'Belanja atas nama instansi tercatat di halaman Instansi.';
 
@@ -113,6 +120,7 @@ class ProfilPelanggan
      *     layanan: array{menu: list<array{nama: string, pesanan: int, porsi: float}>, laundry_kg: float, laundry_pesanan: int, laundry_kunjungan: int, aula: int},
      *     nilai: array{belanja: float},
      *     rekomendasi: list<string>,
+     *     coba: list<string>,
      *     catatan: ?string
      * }
      */
@@ -182,10 +190,99 @@ class ProfilPelanggan
             'layanan' => $layanan,
             'nilai' => ['belanja' => (float) ($dasar->belanja ?? 0)],
             'rekomendasi' => $saran,
+            ...self::pisahCoba($this->coba($id, $n, $layanan, $kamar['tipe'][0]['id'] ?? null, $b2b)),
             'catatan' => $rombongan > 0
                 ? "Rekomendasi dihitung dari {$n} kunjungan pribadi; {$rombongan} kunjungan rombongan dihitung di halaman Instansi."
                 : null,
         ];
+    }
+
+    /**
+     * Saran layanan yang belum pernah dicoba pelanggan, urut: laundry, menu pertama (terlaris di antara tamu lain yang
+     * menginap di tipe kamar yang sama), menu lain dari kelompok menu favorit, sewa aula untuk tamu instansi.
+     * Laundry dan menu hanya bila sudah ada kunjungan pribadi selesai. Setiap saran membawa alasan singkat.
+     *
+     * @return list<array{0: string, 1: ?string}> [saran, alasan]
+     */
+    private function coba(int $id, int $kunjunganPribadi, array $layanan, ?int $tipe, bool $b2b): array
+    {
+        $saran = [];
+        if ($kunjunganPribadi > 0) {
+            if ($layanan['laundry_pesanan'] === 0) {
+                $saran[] = self::cobaLaundry();
+            }
+            if ($layanan['menu'] === []) {
+                // Tamu lain (bukan pelanggan ini) yang menginap di tipe kamar yang sama; tanpa tipe, semua tamu
+                $tamuLain = DB::table('reservation_rooms as rr')->join('reservations as r', 'r.id', '=', 'rr.reservation_id')
+                    ->where('r.customer_id', '!=', $id)->when($tipe, fn ($q) => $q->where('rr.room_type_id', $tipe))->select('rr.id');
+                if ($menu = $this->menuTerlaris(fn ($q) => $q->whereIn('so.reservation_room_id', $tamuLain))) {
+                    // Dasar perhitungan: pesanan semua tamu lain (setipe kamar bila tipe favorit diketahui)
+                    $saran[] = ["Tawarkan menu {$menu}", $tipe ? 'terlaris di tamu setipe kamar' : 'menu terlaris di resto'];
+                }
+            } elseif (($m = $layanan['menu'][0]) && $m['pesanan'] >= self::MIN_PESAN_MENU && $m['grup']
+                && ($lain = $this->menuTerlaris(fn ($q) => $q->where('s.menu_group', $m['grup']), $layanan['menu_dipesan']))) {
+                $saran[] = ["Coba juga {$lain}", "terlaris sekelompok dengan {$m['nama']}"];
+            }
+        }
+        if ($b2b && $layanan['aula'] === 0) {
+            $saran[] = self::COBA_AULA;
+        }
+
+        return array_slice($saran, 0, self::MAKS_COBA);
+    }
+
+    /** Saran sewa aula untuk tamu atau rombongan instansi. */
+    private const COBA_AULA = ['Tawarkan sewa aula untuk kegiatan instansi', 'sering dipakai instansi'];
+
+    /** Catatan di detail pelanggan selama kunjungan pribadi selesai kurang dari MIN_KUNJUNGAN. */
+    public const TEKS_POLA_NANTI = 'Pola kebiasaan akan muncul setelah pelanggan ini menyelesaikan 2 kunjungan.';
+
+    /** Keterangan judul Rekomendasi (ikon info). */
+    public const INFO_REKOMENDASI = 'Sering dipakai: layanan yang berulang di kunjungan sebelumnya. Tawaran baru: layanan populer yang belum pernah dipakai pelanggan ini.';
+
+    /** "Tawarkan laundry kiloan" dengan alasan "dipakai n% tamu menginap" (kunjungan selesai yang memesan laundry). */
+    private static function cobaLaundry(): array
+    {
+        $persen = self::persenLaundry();
+
+        return ['Tawarkan laundry kiloan', $persen > 0 ? "dipakai {$persen}% tamu menginap" : null];
+    }
+
+    /** Persentase reservasi selesai (check-out) yang memesan laundry, dibulatkan; 0 bila belum ada data. Ikut cache profil. */
+    public static function persenLaundry(): int
+    {
+        $total = DB::table('reservations')->where('status', 'checked_out')->count();
+        $pakai = $total === 0 ? 0 : DB::table('reservations as r')->where('r.status', 'checked_out')
+            ->whereExists(fn ($q) => $q->from('reservation_rooms as rr')->join('service_orders as so', 'so.reservation_room_id', '=', 'rr.id')
+                ->join('service_order_items as soi', 'soi.service_order_id', '=', 'so.id')->join('services as s', 's.id', '=', 'soi.service_id')
+                ->whereColumn('rr.reservation_id', 'r.id')->where('s.category', 'laundry')->where('so.status', '!=', 'cancelled'))
+            ->count();
+
+        return $total === 0 ? 0 : (int) round($pakai / $total * 100);
+    }
+
+    /**
+     * Pisahkan [saran, alasan] menjadi 'coba' (teks saran, dipakai juga dialog Check-in) dan 'coba_alasan' (sejajar).
+     *
+     * @param  list<array{0: string, 1: ?string}>  $daftar
+     * @return array{coba: list<string>, coba_alasan: list<?string>}
+     */
+    private static function pisahCoba(array $daftar): array
+    {
+        return ['coba' => array_column($daftar, 0), 'coba_alasan' => array_map(fn ($x) => $x[1] ?? null, $daftar)];
+    }
+
+    /** Menu aktif yang tidak sedang habis dengan pesanan terbanyak (per pesanan) dari semua tamu, disaring $saring; selain $kecuali. */
+    private function menuTerlaris(callable $saring, array $kecuali = []): ?string
+    {
+        $q = DB::table('service_order_items as soi')->join('service_orders as so', 'so.id', '=', 'soi.service_order_id')
+            ->join('services as s', 's.id', '=', 'soi.service_id')
+            ->where('so.status', '!=', 'cancelled')->whereNull('so.service_start_date')
+            ->where('s.category', 'fnb')->where('s.is_active', true)->where('s.is_sold_out', false)
+            ->when($kecuali, fn ($q) => $q->whereNotIn('s.id', $kecuali))
+            ->groupBy('s.id', 's.name')->orderByRaw('COUNT(DISTINCT so.id) DESC')->orderBy('s.name');
+
+        return $saring($q)->value('s.name');
     }
 
     /** "B2B (3 kunjungan instansi, 1 kunjungan pribadi)" */
@@ -209,7 +306,7 @@ class ProfilPelanggan
      * kedatangan yang berulang.
      *
      * @return array{rombongan: int, rata_kamar: float, rata_malam: float, tipe: list<array{id: int, nama: string, jumlah: int}>,
-     *     kamar_total: int, menu: list<array{nama: string, pesanan: int, porsi: float, waktu: string}>, laundry: int, bulan: list<string>, rekomendasi: list<string>}
+     *     kamar_total: int, menu: list<array{nama: string, pesanan: int, porsi: float, waktu: string}>, laundry: int, bulan: list<string>, rekomendasi: list<string>, coba: list<string>}
      */
     public function untukInstansi(Institution $i): array
     {
@@ -257,7 +354,22 @@ class ProfilPelanggan
             'laundry' => $layanan['laundry_kunjungan'],
             'bulan' => $bulan,
             'rekomendasi' => $saran,
+            // Layanan yang belum pernah dipakai rombongan instansi ini
+            ...self::pisahCoba(array_slice(array_values(array_filter([
+                $n > 0 && $layanan['laundry_pesanan'] === 0 ? self::cobaLaundry() : null,
+                $this->aulaInstansi($id) === 0 ? self::COBA_AULA : null,
+            ])), 0, self::MAKS_COBA)),
         ];
+    }
+
+    /** Sewa aula instansi (dikonfirmasi atau selesai): nota atas nama instansi, atau pemesan narahubung instansi itu. */
+    private function aulaInstansi(int $id): int
+    {
+        return DB::table('hall_bookings as h')->join('customers as c', 'c.id', '=', 'h.customer_id')
+            ->leftJoin('invoices as i', 'i.id', '=', 'h.invoice_id')
+            ->whereIn('h.status', ['confirmed', 'completed'])
+            ->where(fn ($q) => $q->where('i.institution_id', $id)->orWhere('c.institution_id', $id))
+            ->count();
     }
 
     /** "Standard Room" menjadi "Standard" untuk kalimat rekomendasi. */
@@ -326,13 +438,16 @@ class ProfilPelanggan
             ->where(fn ($q) => $q->whereIn('so.reservation_room_id', $barisKamar)
                 ->when($pelangganLuar, fn ($q) => $q->orWhere(fn ($q) => $q->where('so.order_type', 'outside_guest')->where('so.customer_id', $pelangganLuar))));
 
-        $menu = $pesanan()->where('s.category', 'fnb')->get(['s.id', 's.name', 'so.id AS pesanan', 'soi.quantity', 'so.order_date'])
-            ->groupBy('id')->map(fn (Collection $g) => [
-                'nama' => (string) $g->first()->name,
-                'pesanan' => $g->pluck('pesanan')->unique()->count(),
-                'porsi' => (float) $g->sum('quantity'),
-                'waktu' => $g->unique('pesanan')->countBy(fn ($x) => self::waktuMakan((int) substr((string) $x->order_date, 11, 2)))->sortDesc()->keys()->first(),
-            ])->sortBy([['pesanan', 'desc'], ['porsi', 'desc']])->take($jumlahMenu)->values()->all();
+        $semuaMenu = $pesanan()->where('s.category', 'fnb')->get(['s.id', 's.name', 's.menu_group', 'so.id AS pesanan', 'soi.quantity', 'so.order_date'])
+            ->groupBy('id');
+        $menu = $semuaMenu->map(fn (Collection $g, $sid) => [
+            'id' => (int) $sid,
+            'nama' => (string) $g->first()->name,
+            'grup' => $g->first()->menu_group,
+            'pesanan' => $g->pluck('pesanan')->unique()->count(),
+            'porsi' => (float) $g->sum('quantity'),
+            'waktu' => $g->unique('pesanan')->countBy(fn ($x) => self::waktuMakan((int) substr((string) $x->order_date, 11, 2)))->sortDesc()->keys()->first(),
+        ])->sortBy([['pesanan', 'desc'], ['porsi', 'desc']])->take($jumlahMenu)->values()->all();
 
         // Berat dihitung setelah ditimbang, sama dengan Laporan Operasional
         $kg = (float) $pesanan()->where('s.category', 'laundry')->whereRaw("LOWER(s.unit) = 'kg'")
@@ -345,6 +460,7 @@ class ProfilPelanggan
 
         return [
             'menu' => $menu,
+            'menu_dipesan' => $semuaMenu->keys()->map(fn ($x) => (int) $x)->all(),
             'laundry_kg' => $kg,
             'laundry_pesanan' => $pesanan()->where('s.category', 'laundry')->distinct()->count('so.id'),
             'laundry_kunjungan' => $laundryKunjungan,

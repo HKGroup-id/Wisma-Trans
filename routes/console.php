@@ -3,10 +3,14 @@
 use App\Services\Keuangan\PembayaranMidtrans;
 use App\Services\Keuangan\PengingatPenagihan;
 use App\Services\Keuangan\PiutangService;
+use App\Services\Layanan\AulaService;
+use App\Services\Layanan\PesananMakananService;
 use App\Services\Maintenance\PengingatJadwalPerawatan;
+use App\Services\Notifikasi\NotifikasiLayanan;
 use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Services\Reservasi\ReservasiService;
 use App\Services\SmartCleaning\TugasHousekeepingService;
+use App\Support\KesehatanSistem;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -25,6 +29,11 @@ Artisan::command('reservasi:batalkan-kedaluwarsa', function (ReservasiService $r
     $this->info(count($batal).' reservasi dibatalkan.');
 })->purpose('Batalkan reservasi yang lewat batas bayar uang muka');
 
+// Pesanan makanan bayar sekarang yang tidak dibayar sampai batas (15 menit pesan sekarang, paling lama 60 menit pesan nanti): dibatalkan
+Artisan::command('pesanan:batalkan-kedaluwarsa', function (PesananMakananService $pesanan) {
+    $this->info($pesanan->batalkanKedaluwarsa().' pesanan makanan dibatalkan.');
+})->purpose('Batalkan pesanan makanan online yang lewat batas bayar');
+
 // Cadangan notifikasi Midtrans: pembayaran online yang masih pending (< 2 hari) dicek langsung ke Midtrans
 Artisan::command('midtrans:sinkron', function (PembayaranMidtrans $midtrans) {
     if (! PembayaranMidtrans::siap()) {
@@ -35,7 +44,7 @@ Artisan::command('midtrans:sinkron', function (PembayaranMidtrans $midtrans) {
     $this->info($midtrans->sinkronSemua().' pembayaran online diperbarui dari Midtrans.');
 })->purpose('Cek status pembayaran online yang masih menunggu ke Midtrans');
 
-// Tamu yang tidak datang sampai akhir hari kedatangan: no_show, uang muka hangus
+// Tamu yang tidak datang sampai batasnya (jam check-out esok hari setelah tanggal masuk, atau sehari setelah perkiraan tiba bagi tamu datang terlambat): no_show, uang muka hangus
 Artisan::command('reservasi:tandai-tidak-datang', function (ReservasiService $reservasi) {
     $this->info($reservasi->tandaiTidakDatang().' reservasi ditandai tidak datang.');
 })->purpose('Tandai reservasi yang tamunya tidak datang');
@@ -64,10 +73,24 @@ Artisan::command('penagihan:pengingat', function (PengingatPenagihan $pengingat)
     $this->info("Pengingat internal {$h['internal']}, pengingat instansi menunggu diperiksa {$h['instansi']}, dibatalkan {$h['dibatalkan']}.");
 })->purpose('Kirim ringkasan tagihan instansi ke Manager dan siapkan pengingat ke instansi');
 
+// Aula perorangan yang belum lunas sampai (tanggal acara - 1 hari) pukul jam check-in: batal otomatis, penyewa diberi tahu (BPMN 4.2.5)
+Artisan::command('aula:batalkan-belum-lunas', function (AulaService $aula, NotifikasiLayanan $notifikasi) {
+    $batal = $aula->batalkanBelumLunas();
+    foreach ($batal as $b) {
+        $notifikasi->aulaBelumLunas($b);
+    }
+    $this->info(count($batal).' pemesanan aula dibatalkan.');
+})->purpose('Batalkan pemesanan aula perorangan yang belum lunas sampai batas H-1');
+
+// Denyut penjadwal untuk Kesehatan sistem di Dashboard Admin: tanpa denyut lebih dari 30 menit berarti schedule:work tidak berjalan
+Schedule::call(fn () => KesehatanSistem::denyutPenjadwal())->everyMinute()->name('denyut-penjadwal');
 Schedule::command('penagihan:harian')->dailyAt('00:10')->withoutOverlapping();
 Schedule::command('penagihan:pengingat')->dailyAt('07:30')->withoutOverlapping();
 Schedule::command('reservasi:batalkan-kedaluwarsa')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('midtrans:sinkron')->everyFiveMinutes()->withoutOverlapping();
-Schedule::command('reservasi:tandai-tidak-datang')->dailyAt('00:05')->withoutOverlapping();
+Schedule::command('pesanan:batalkan-kedaluwarsa')->everyMinute()->withoutOverlapping();
+// Tiap 15 menit karena batas tamu datang terlambat jatuh pada jam check-out, bukan tengah malam
+Schedule::command('aula:batalkan-belum-lunas')->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('reservasi:tandai-tidak-datang')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('housekeeping:batalkan-tugas-lama')->dailyAt('00:05')->withoutOverlapping();
 Schedule::command('maintenance:pengingat-jadwal')->dailyAt('07:00')->withoutOverlapping();

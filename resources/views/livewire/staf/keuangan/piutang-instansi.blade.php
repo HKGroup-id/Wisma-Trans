@@ -77,18 +77,15 @@
                         </div>
                     </section>
 
-                    @if ($bayarId)
-                        <form wire:submit="bayar" class="grid gap-3 rounded border border-cream-300 bg-cream-100 p-4 sm:grid-cols-3 sm:items-end" novalidate>
-                            <x-staf.isian nama="jumlah" label="Jumlah diterima"><input type="text" wire:model="jumlah" inputmode="numeric" @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('jumlah')])></x-staf.isian>
-                            <x-staf.isian nama="metode" label="Metode">
-                                <select wire:model="metode" class="wt-input">@foreach ($metodeBayar as $v => $l)<option value="{{ $v }}">{{ $l }}</option>@endforeach</select>
-                            </x-staf.isian>
-                            <x-staf.isian nama="referensi" label="Nomor referensi (opsional)"><input type="text" wire:model="referensi" maxlength="100" placeholder="Contoh: TRF 0912 BRI" class="wt-input"></x-staf.isian>
-                            <div class="flex gap-2 sm:col-span-3">
-                                <button class="h-10 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Simpan pembayaran</button>
-                                <button type="button" wire:click="tutupBayar" class="wt-btn-sm h-10">Batal</button>
-                            </div>
-                        </form>
+                    @if ($bayarId && $tagihanBayar)
+                        {{-- Pembayaran dari instansi: form bersama (metode dan isian sama dengan pembayaran di meja) --}}
+                        <section class="rounded border border-cream-300 bg-cream-100 p-4" data-form-bayar-instansi>
+                            <div class="wt-field-label mb-2">Catat pembayaran {{ \App\Services\Keuangan\PengingatPenagihan::nomor($tagihanBayar) }}</div>
+                            @include('livewire.staf.partials.isian-bayar', [
+                                'sisa' => \App\Services\Keuangan\PengingatPenagihan::sisa($tagihanBayar), 'total' => (float) $tagihanBayar->total_amount,
+                                'dibayar' => (float) $tagihanBayar->paid_amount, 'metodeBoleh' => $metodeBayar, 'tombol' => 'Simpan pembayaran', 'batal' => 'tutupBayar',
+                            ])
+                        </section>
                     @endif
 
                     <section>
@@ -100,7 +97,7 @@
                                 @foreach ($riwayat as $p)
                                     <li class="flex justify-between gap-3 px-3 py-2">
                                         <span>
-                                            <span class="font-semibold tabular-nums">{{ $p->payment_code }}</span> · {{ $p->invoice?->invoice_number ?? $p->billingStatement?->statement_number }} · {{ Payment::METHODS[$p->method] ?? $p->method }}
+                                            <span class="font-semibold tabular-nums">{{ $p->payment_code }}</span> · {{ $p->invoice?->invoice_number ?? $p->billingStatement?->statement_number }} · {{ $p->labelMetode() }}
                                             <div class="text-[11px] text-ink-500">{{ $p->paid_at?->translatedFormat('j M Y H.i') }}{{ $p->receivedBy ? ' · '.$p->receivedBy->name : '' }}{{ $p->note ? ' · '.$p->note : '' }}</div>
                                         </span>
                                         <span @class(['font-semibold tabular-nums', 'text-status-dirty' => $p->transaction_type === 'refund'])>{{ $p->transaction_type === 'refund' ? '−' : '' }}{{ $rp($p->amount) }}</span>

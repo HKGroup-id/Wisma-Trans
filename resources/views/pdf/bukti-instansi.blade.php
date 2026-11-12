@@ -1,143 +1,183 @@
 @php
-    use App\Services\Reservasi\BuktiInstansi;
+    use App\Models\Room;
+    use App\Services\Reservasi\DetailMenginap;
+    use App\Support\KontakWisma;
 
+    /*
+     * Bukti pemesanan instansi (App\Services\Reservasi\BuktiInstansi), bergaya sama dengan nota menginap: kepala, kaki,
+     * dan gaya dari pdf/partials. Data: $r (reservasi dengan rooms.roomType, customer, institution, request) dan
+     * $jamCheckIn. Kotak "Sisa tagihan" nota diganti kotak kode bukti; harga hanya tampil bila nota menginap sudah ada.
+     */
+    $rp = fn ($n) => 'Rp'.number_format((float) $n, 0, ',', '.');
     $masuk = $r->masuk();
     $keluar = $r->keluar();
     $malam = $masuk && $keluar ? (int) $masuk->diffInDays($keluar) : 0;
-    $perTipe = $r->kamarBerlaku()->countBy(fn ($k) => $k->roomType->name);
+    $jamKeluar = DetailMenginap::jamKeluar();
+    $kamar = $r->kamarBerlaku()->loadMissing('room', 'roomType');
+    $jumlahKamar = $kamar->count() ?: (int) ($r->request?->room_count ?? 0);
+    $nomorKamar = $kamar->pluck('room.room_number')->filter()->unique()->sort()->implode(', ');
+    $kode = $r->kodeBukti();
+    $instansi = $r->institution;
+
+    // Disetujui: perubahan status terakhir ke confirmed; bila tidak tercatat, tanggal reservasi dibuat
+    $disetujui = $r->logs()->where('event_type', 'status_change')->where('status', 'confirmed')->latest('id')->value('changed_at');
+    $disetujui = $disetujui ? \Carbon\CarbonImmutable::parse($disetujui) : $r->created_at;
+    [$cap, $warnaCap, $latarCap] = $r->status === 'checked_in' ? ['Sedang menginap', '#3F7D4A', '#E3F0E4'] : ['Terkonfirmasi', '#3F7D4A', '#E3F0E4'];
+
+    // Satu baris per tipe dan jenis kasur; harga dari nota menginap yang sudah ada
+    $nota = $r->stayInvoice;
+    $berharga = $nota && (float) $nota->total_amount > 0;
+    $baris = $kamar->groupBy(fn ($k) => $k->room_type_id.'|'.($k->room?->bed_type ?? ''))->values()->map(fn ($g) => [
+        'judul' => $g->first()->roomType->name.($g->first()->room ? ' · '.Room::labelKasur($g->first()->room->bed_type) : ''),
+        'nomor' => $g->pluck('room.room_number')->filter()->sort()->implode(', '),
+        'jumlah' => $g->count(),
+        'harga' => $g->pluck('price_per_night')->map(fn ($h) => (float) $h)->unique()->count() === 1 ? (float) $g->first()->price_per_night : null,
+        'subtotal' => $g->sum(fn ($k) => $k->biaya()),
+    ]);
+    $skema = $instansi ? 'Tagihan mengikuti skema '.\Illuminate\Support\Str::lcfirst($instansi->ringkasSkema()) :'Skema tagihan sesuai kesepakatan dengan '.config('wisma.nama');
 @endphp
 <!doctype html>
 <html lang="id">
 <head>
 <meta charset="utf-8">
 <title>Bukti Pemesanan Instansi {{ $r->reservation_code }}</title>
+@include('pdf.partials.gaya')
 <style>
-    @page { margin: 0; }
-    body { margin: 0; font-family: Helvetica, Arial, sans-serif; font-size: 10px; color: #3A2C21; line-height: 1.5; }
-    table { border-collapse: collapse; width: 100%; }
-    td, th { vertical-align: top; padding: 0; }
-    .kanan { text-align: right; }
-    .tengah { text-align: center; }
-    .redup { color: #8C7B67; }
-
-    .kepala { background: #4E3423; }
-    .kepala td { padding: 28px 44px 24px; vertical-align: middle; }
-    .garis-aksen { height: 4px; background: #B5714A; }
-    .tagline { margin-top: 6px; font-size: 7.5px; letter-spacing: 2.4px; text-transform: uppercase; color: #E4B98F; }
-    .jenis { font-size: 8px; letter-spacing: 2.6px; text-transform: uppercase; color: #E4B98F; }
-    .judul { font-size: 22px; font-weight: bold; letter-spacing: 4px; color: #FFFDF6; margin-top: 2px; }
-    .nomor { font-size: 11px; color: #E5DCC6; margin-top: 2px; letter-spacing: .5px; }
-
-    .isi { padding: 30px 44px 110px; }
-    .label { font-size: 7px; font-weight: bold; letter-spacing: 1.6px; text-transform: uppercase; color: #A0896F; margin-bottom: 4px; }
-    .kode { border: 1.5px solid #B5714A; background: #FBF7EF; padding: 22px 18px 20px; }
-    .kode-bukti { font-size: 40px; font-weight: bold; letter-spacing: 10px; color: #3E2A1C; margin-top: 4px; }
-    .nama { font-size: 12px; font-weight: bold; color: #3E2A1C; }
-    .info td { padding: 0 12px 14px 0; }
-    .kartu { border: 1px solid #E8DECB; background: #FBF7EF; padding: 14px 18px; }
-    .tipe td { padding: 6px 0; border-bottom: 1px solid #EFE6D3; }
-    .pesan { border-left: 3px solid #B5714A; background: #F6F0E3; padding: 12px 16px; color: #3E2A1C; font-size: 11px; font-weight: bold; }
-
-    .kaki { position: fixed; bottom: 0; left: 0; right: 0; }
-    .kaki-isi { padding: 0 44px 16px; }
-    .kaki-garis { border-top: 1px solid #E5DCC6; padding-top: 11px; font-size: 7.5px; color: #8C7B67; line-height: 1.6; }
-    .kaki-pita { background: #4E3423; color: #E4B98F; font-size: 7px; letter-spacing: 3px; text-transform: uppercase; text-align: center; padding: 7px 0; }
+    .kode-angka { font-size: 19px; font-weight: bold; letter-spacing: 2px; color: #B5714A; line-height: 1.2; margin-top: 2px; }
+    .langkah td { padding: 3px 0; font-size: 8.5px; }
+    .langkah td.n { width: 14px; font-weight: bold; color: #B5714A; }
 </style>
 </head>
 <body>
-    <div class="kaki">
-        <div class="kaki-isi">
-            <div class="kaki-garis">
-                <table>
-                    <tr>
-                        <td style="width: 58%;">
-                            <span style="color: #3E2A1C; font-weight: bold; letter-spacing: 1px;">WISMA TRANS</span><br>
-                            {{ implode(', ', $wisma['alamat'] ?? []) }}<br>
-                            Resepsionis 24 jam · Telepon/WhatsApp {{ $wisma['telepon'] ?? '' }}
-                        </td>
-                        <td class="kanan">
-                            Bukti ini dibuat otomatis oleh sistem dari data reservasi terbaru.<br>
-                            Dicetak {{ now()->translatedFormat('j F Y, H.i') }} WITA
-                        </td>
-                    </tr>
-                </table>
-            </div>
-        </div>
-        <div class="kaki-pita">Terima kasih telah memilih Wisma Trans · Simple · Clean · Favour</div>
-    </div>
+    @include('pdf.partials.kaki', [
+        'sapaan' => 'Terima kasih telah memilih '.config('wisma.nama').'.',
+        'kontak' => 'Pertanyaan tentang pemesanan ini: '.KontakWisma::telepon(),
+        'sah' => 'Dokumen ini dibuat otomatis oleh sistem '.config('wisma.nama').' dan sah tanpa tanda tangan.',
+    ])
 
-    <table class="kepala">
-        <tr>
-            <td style="width: 58%;">
-                <img src="{{ public_path('ds/logo/wismatrans-nota.png') }}" alt="Wisma Trans" style="width: 190px; height: auto;">
-                <div class="tagline">Penginapan · Resto · Aula — Malili, Luwu Timur</div>
-            </td>
-            <td class="kanan">
-                <div class="jenis">Reservasi instansi</div>
-                <div class="judul">BUKTI PEMESANAN</div>
-                <div class="nomor">{{ $r->reservation_code }}</div>
-            </td>
-        </tr>
-    </table>
-    <div class="garis-aksen"></div>
+    <div class="halaman">
+        @include('pdf.partials.kepala', [
+            'alamat' => KontakWisma::alamat(),
+            'telepon' => KontakWisma::telepon(),
+            'jenis' => 'Bukti Pemesanan',
+            'nomor' => $r->reservation_code,
+            'tanggal' => 'Disetujui '.$disetujui->translatedFormat('j M Y'),
+        ])
 
-    <div class="isi">
-        <div class="kode tengah">
-            <div class="label">Kode bukti</div>
-            <div class="kode-bukti">{{ $r->kodeBukti() }}</div>
-        </div>
-
-        <table class="info" style="margin-top: 24px;">
+        {{-- Info atas: pemesan, reservasi, kode bukti --}}
+        <table class="info">
             <tr>
-                <td style="width: 33%;">
-                    <div class="label">Kode reservasi</div>
-                    <div class="nama">{{ $r->reservation_code }}</div>
+                <td class="pertama" style="width: 31%;">
+                    <div class="label">Dipesan oleh</div>
+                    <div class="nama">{{ $instansi?->name ?? $r->instansiTulis() ?? 'Instansi' }}</div>
+                    <div class="gelap">PIC: {{ $r->customer?->full_name }}</div>
+                    @if ($r->customer?->phone)<div class="redup">{{ $r->customer->phone }}</div>@endif
+                    @if ($r->customer?->email)<div class="redup">{{ $r->customer->email }}</div>@endif
                 </td>
-                <td style="width: 34%;">
-                    <div class="label">Instansi</div>
-                    <div class="nama">{{ $r->institution?->name ?? '—' }}</div>
+                <td style="width: 39%;">
+                    <div class="label">Reservasi</div>
+                    <div><span class="tebal gelap" style="font-size: 10.5px;">{{ $r->reservation_code }}</span>&nbsp; <span class="lencana">{{ $cap }}</span></div>
+                    <table class="pasangan">
+                        @if ($masuk)
+                            <tr><td class="l">Check-in</td><td>{{ $masuk->translatedFormat('l, j M Y') }} · {{ $jamCheckIn }}</td></tr>
+                            <tr><td class="l">Check-out</td><td>{{ $keluar->translatedFormat('l, j M Y') }} · {{ $jamKeluar }}</td></tr>
+                            <tr><td class="l">Menginap</td><td>{{ $malam }} malam · {{ $jumlahKamar }} kamar</td></tr>
+                        @endif
+                        <tr><td class="l">No. kamar</td><td>{{ $nomorKamar ?: 'Ditetapkan saat check-in' }}</td></tr>
+                    </table>
                 </td>
-                <td>
-                    <div class="label">PIC / narahubung</div>
-                    <div class="nama">{{ $r->customer?->full_name }}</div>
-                    <div class="redup">{{ $r->customer?->phone }}</div>
-                </td>
-            </tr>
-            <tr>
-                <td>
-                    <div class="label">Tanggal datang</div>
-                    <div class="nama">{{ $masuk?->translatedFormat('l, j F Y') }}</div>
-                </td>
-                <td>
-                    <div class="label">Tanggal pulang</div>
-                    <div class="nama">{{ $keluar?->translatedFormat('l, j F Y') }}</div>
-                    <div class="redup">{{ $malam }} malam</div>
-                </td>
-                <td>
-                    <div class="label">Jam check-in</div>
-                    <div class="nama">Mulai pukul {{ $jamCheckIn }} WITA</div>
+                <td class="terakhir" style="width: 30%;">
+                    <div class="sisa-kotak">
+                        <div class="label">Kode bukti</div>
+                        <div class="kode-angka">{{ $kode }}</div>
+                        <div style="margin-top: 4px; font-size: 8px; color: #5B4A3C;">Tunjukkan kode ini bersama KTP di resepsionis saat kedatangan.</div>
+                    </div>
                 </td>
             </tr>
         </table>
 
-        <div class="kartu">
-            <div class="label">Kamar per tipe</div>
-            <table class="tipe">
-                @forelse ($perTipe as $tipe => $n)
-                    <tr><td>{{ $tipe }}</td><td class="kanan" style="font-weight: bold;">{{ $n }} kamar</td></tr>
+        {{-- Rincian kamar per tipe dan jenis kasur --}}
+        <div class="judul-bagian" style="margin-top: 20px;">Rincian kamar</div>
+        <table class="rincian">
+            <thead>
+                <tr>
+                    <th style="width: 6%;">No</th>
+                    <th style="width: {{ $berharga ? 44 : 64 }}%;">Keterangan</th>
+                    <th class="kanan" style="width: {{ $berharga ? 12 : 15 }}%;">Jumlah</th>
+                    <th class="kanan" style="width: {{ $berharga ? 10 : 15 }}%;">Malam</th>
+                    @if ($berharga)
+                        <th class="kanan" style="width: 12%;">Harga satuan</th>
+                        <th class="kanan" style="width: 16%;">Subtotal</th>
+                    @endif
+                </tr>
+            </thead>
+            <tbody>
+                @forelse ($baris as $i => $b)
+                    <tr>
+                        <td class="redup">{{ str_pad($i + 1, 2, '0', STR_PAD_LEFT) }}</td>
+                        <td>
+                            <div class="tebal gelap">{{ $b['judul'] }}</div>
+                            @if ($b['nomor'])<div class="sub">Kamar {{ $b['nomor'] }}</div>@endif
+                        </td>
+                        <td class="kanan">{{ $b['jumlah'] }} kamar</td>
+                        <td class="kanan">{{ $malam }} malam</td>
+                        @if ($berharga)
+                            <td class="kanan">{{ $b['harga'] !== null ? $rp($b['harga']) : 'Bervariasi' }}</td>
+                            <td class="kanan tebal gelap">{{ $rp($b['subtotal']) }}</td>
+                        @endif
+                    </tr>
                 @empty
-                    <tr><td colspan="2">{{ BuktiInstansi::ringkasKamar($r) }}</td></tr>
+                    <tr>
+                        <td class="redup">01</td>
+                        <td><div class="tebal gelap">Kamar diajukan</div><div class="sub">Tipe dan nomor kamar ditetapkan saat check-in</div></td>
+                        <td class="kanan">{{ $jumlahKamar }} kamar</td>
+                        <td class="kanan">{{ $malam }} malam</td>
+                    </tr>
                 @endforelse
-                <tr><td style="border-bottom: 0; font-weight: bold;">Total</td><td class="kanan" style="border-bottom: 0; font-weight: bold;">{{ $r->kamarBerlaku()->count() ?: ($r->request?->room_count ?? 0) }} kamar</td></tr>
-            </table>
-        </div>
+                <tr>
+                    <td></td>
+                    <td class="tebal gelap">Total</td>
+                    <td class="kanan tebal gelap">{{ $jumlahKamar }} kamar</td>
+                    <td></td>
+                    @if ($berharga)
+                        <td></td>
+                        <td class="kanan tebal gelap">{{ $rp($baris->sum('subtotal')) }}</td>
+                    @endif
+                </tr>
+            </tbody>
+        </table>
 
-        <div class="pesan" style="margin-top: 24px;">
-            Teruskan kode ini kepada staf yang ditugaskan menginap. Sebutkan atau tunjukkan di resepsionis saat kedatangan.
-        </div>
-        <p class="redup" style="margin-top: 12px;">
-            Reservasi instansi hanya bisa check-in dengan kode bukti ini. Bila kode hilang, minta PIC menghubungi resepsionis untuk mengirim ulang.
-        </p>
+        {{-- Bawah: pembayaran dan saat kedatangan; perkiraan total bila harga sudah ada --}}
+        <table style="margin-top: 16px;">
+            <tr>
+                <td style="width: 54%; padding-right: 24px;">
+                    <div class="judul-bagian">Pembayaran</div>
+                    <div class="tebal gelap">{{ $skema }}</div>
+                    <div class="redup" style="margin-top: 2px;">Tagihan resmi dikirim ke instansi sesuai jatuh tempo.</div>
+
+                    <div class="judul-bagian" style="margin-top: 14px;">Saat kedatangan</div>
+                    <table class="langkah">
+                        <tr><td class="n">1.</td><td>Tunjukkan kode bukti <span class="tebal gelap">{{ $kode }}</span> di resepsionis.</td></tr>
+                        <tr><td class="n">2.</td><td>Bawa KTP setiap tamu yang menginap.</td></tr>
+                        <tr><td class="n">3.</td><td>Check-in mulai pukul {{ $jamCheckIn }} WITA, check-out paling lambat {{ $jamKeluar }} WITA.</td></tr>
+                    </table>
+
+                    <div class="catatan" style="margin-top: 12px;">Bila kode bukti hilang, PIC dapat menghubungi resepsionis untuk dikirim ulang.</div>
+                </td>
+                <td style="width: 46%;">
+                    @if ($berharga)
+                        <table class="ringkas">
+                            <tr><td class="redup" style="padding-top: 9px;">Subtotal</td><td class="kanan" style="padding-top: 9px;">{{ $rp($nota->subtotal) }}</td></tr>
+                            @if ((float) $nota->discount_amount > 0)
+                                <tr><td class="redup">Potongan</td><td class="kanan hijau">-{{ $rp($nota->discount_amount) }}</td></tr>
+                            @endif
+                            <tr class="akhir"><td style="background: #B5714A;">Perkiraan total</td><td class="kanan" style="background: #B5714A;">{{ $rp($nota->total_amount) }}</td></tr>
+                        </table>
+                        <div class="redup" style="margin-top: 5px; font-size: 7.5px;">Perkiraan kamar saja; layanan selama menginap ditagihkan terpisah.</div>
+                    @endif
+                </td>
+            </tr>
+        </table>
     </div>
 </body>
 </html>

@@ -115,7 +115,7 @@ class PesanBanyakKamarTest extends TestCase
         $this->assertNull($pesan->viewData('galat'));
         $this->assertSame(1200000.0, $pesan->viewData('total'));
         $this->assertSame(600000.0, (float) $pesan->viewData('uangMuka'));
-        $pesan->assertSee('Langkah 2 dari 3 · Data pemesan dan pembayaran')->assertSee('Family Room · King Bed × 1')->assertSee('VIP Room / Suite · King Bed × 1')
+        $pesan->assertSee('Langkah 2 dari 3 · Data pemesan dan pembayaran')->assertSee('Family Room × 1 · 1 malam')->assertSee('VIP Room / Suite × 1 · 1 malam')->assertSee('(1x) Family Room')->assertSee('1 King Bed')
             ->assertSee('Bayar Rp600.000');
     }
 
@@ -123,7 +123,7 @@ class PesanBanyakKamarTest extends TestCase
     {
         $q = ['masuk' => '2026-10-26', 'keluar' => '2026-10-27', 'tamu' => '2-2_2-0', 'pilihan' => 'FAM,VIP', 'kasur' => 'king,king'];
         Livewire::withQueryParams($q)->test(PesanKamar::class, ['kode' => 'fam'])
-            ->set('nama', 'Rina Wulandari')->set('hp', '081234567001')->set('metode', 'bca')
+            ->set('nama', 'Rina Wulandari')->set('hp', '081234567001')->set('metode', 'bca_va')
             ->call('pesan')->assertHasNoErrors();
 
         $r = Reservation::with('rooms.room', 'rooms.roomType')->latest('id')->first();
@@ -169,7 +169,7 @@ class PesanBanyakKamarTest extends TestCase
     {
         // Family Triple Single hanya satu kamar (212): kamar ke-2 tidak kebagian
         $q = ['masuk' => '2026-10-26', 'keluar' => '2026-10-27', 'tamu' => '3-0_3-0', 'pilihan' => 'FAM,FAM', 'kasur' => 'triple_single,triple_single'];
-        $this->assertSame('Maaf, Family · Triple Single baru saja habis. Silakan pilih jenis kasur lain untuk Kamar 2.',
+        $this->assertSame('Maaf, Family Room · Triple Single sudah habis untuk tanggal itu. Silakan pilih jenis kasur atau tanggal lain.',
             Livewire::withQueryParams($q)->test(PesanKamar::class, ['kode' => 'fam'])->viewData('galat'));
 
         // Server (dikunci saat simpan): pesan yang sama dari ReservasiService
@@ -179,7 +179,7 @@ class PesanBanyakKamarTest extends TestCase
                 [3 => 2], null, [], [3 => ['triple_single', 'triple_single']], [3 => [['dewasa' => 3, 'anak' => 0], ['dewasa' => 3, 'anak' => 0]]]);
             $this->fail('Seharusnya ditolak');
         } catch (ValidationException $e) {
-            $this->assertSame('Maaf, Family · Triple Single baru saja habis. Silakan pilih jenis kasur lain untuk Kamar 2.', $e->errors()['kamar'][0]);
+            $this->assertSame('Maaf, Family Room · Triple Single baru saja dipesan tamu lain. Silakan pilih jenis kasur atau tanggal lain.', $e->errors()['kamar'][0]);
         }
         $this->assertSame(0, Reservation::count());
     }

@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Staf\Keuangan;
 use App\Http\Controllers\Controller;
 use App\Models\BillingStatement;
 use App\Models\Invoice;
+use App\Models\User;
 use App\Services\Keuangan\PengingatPenagihan;
 use App\Services\Keuangan\TagihanBulananService;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
@@ -29,7 +31,7 @@ class DokumenTagihanController extends Controller
         return $this->pdf($bulanan->pdf($tagihan), $bulanan->namaBerkas($tagihan));
     }
 
-    public function surat(string $jenis, int $id): Response
+    public function surat(Request $request, string $jenis, int $id): Response
     {
         $t = $jenis === 'nota' ? Invoice::with('institution.primaryContact', 'items')->findOrFail($id)
             : BillingStatement::with('institution.primaryContact')->findOrFail($id);
@@ -42,6 +44,9 @@ class DokumenTagihanController extends Controller
             'sisa' => PengingatPenagihan::sisa($t),
             'rekening' => TagihanBulananService::rekening(),
             'penerima' => TagihanBulananService::penerima($t->institution),
+            // Nama di tempat tanda tangan: Manager yang mencetak, atau Manager aktif pertama
+            'penandatangan' => $request->user()?->hasRole('manager') ? $request->user()->name
+                : User::where('is_active', true)->whereHas('roles', fn ($q) => $q->where('code', 'manager'))->orderBy('id')->value('name'),
         ])->setPaper('a4')->output();
 
         return $this->pdf($isi, 'Surat-tagihan-'.str_replace('/', '-', $nomor).'.pdf');

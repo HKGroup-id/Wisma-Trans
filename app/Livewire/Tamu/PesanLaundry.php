@@ -2,38 +2,52 @@
 
 namespace App\Livewire\Tamu;
 
-use App\Models\ReservationRoom;
+use App\Livewire\Concerns\JebakanBot;
 use App\Rules\EmailWajar;
 use App\Rules\NomorHp;
 use App\Services\Layanan\LaundryService;
 use App\Services\Notifikasi\NotifikasiLayanan;
-use App\Services\Reservasi\KodeKamar;
+use App\Services\Reservasi\AksesReservasi;
+use App\Support\BatasPublik;
 use App\Support\Pelanggan;
 use App\Support\PersonName;
 use App\Support\Phone;
+use App\Support\Rapikan;
+use App\Support\TokenSekali;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
  * Halaman /laundry/pesan: formulir pesan laundry kiloan (harga dan alur di /laundry, InfoLayananController).
- *  - Tamu menginap: kamar dipilih dari reservasi yang sedang check-in (akun pemilik, atau kode kamar seperti di Resto).
+ *  - Tamu menginap: token reservasi (isian atau tautan /laundry/pesan?reservasi=&t=, disimpan di session bersama Resto;
+ *    AksesReservasi) atau akun pemilik; kamar dipilih dari reservasi yang sedang check-in. Sebelum check-in token diterima
+ *    tetapi laundry belum bisa dipesan.
  *  - Tamu luar: nama dan nomor WhatsApp, cucian diantar ke resepsionis.
  */
 class PesanLaundry extends Component
 {
+    use JebakanBot;
+
+    /** Pesan berat di luar batas, sama di browser (perkiraan biaya) dan di server. */
+    public const GALAT_BERAT = 'Isi berat antara 0,1 sampai 50 kg';
+
     /** menginap | luar */
     #[Url(except: 'menginap')]
     public string $jenis = 'menginap';
 
-    /** Kode kamar (token akses reservasi), boleh huruf kecil dan dengan/tanpa tanda hubung */
-    public string $kodeKamar = '';
-
     public string $kamar = '';
+
+    /** Isian "Token reservasi" (tab Tamu menginap), boleh huruf kecil dan dengan/tanpa tanda hubung. */
+    public string $token = '';
+
+    /** Kode reservasi terpilih dari daftar reservasi aktif (session atau akun). */
+    public string $reservasiKode = '';
 
     /** kamar | sekarang */
     public string $tagih = 'kamar';
@@ -48,92 +62,134 @@ class PesanLaundry extends Component
 
     public string $catatan = '';
 
+    /** Token sekali pakai formulir ini (TokenSekali): kiriman ganda hanya membuat satu pesanan. */
+    #[Locked]
+    public string $tokenKirim = '';
+
     public function mount(): void
     {
+        $this->tokenKirim = TokenSekali::buat('pesan-laundry');
         if ($user = Auth::user()) {
             $c = $user->customer;
             $this->nama = $c?->full_name ?? $user->name;
             $this->hp = $c?->phone ?? (string) $user->phone;
             $this->email = $c?->email ?? $user->email;
         }
-        // Tautan ?t= langsung dicocokkan; tautan lama ?kode=&t= tetap diterima (bagian kode diabaikan).
-        // Kode yang sudah cocok di Resto (session) langsung memunculkan kamar.
-        if (request()->filled('t')) {
-            $this->kodeKamar = (string) request('t');
-            $this->cariKamar(app(KodeKamar::class));
+        // Tautan bertoken reservasi: disimpan di session (Resto mengenali reservasi yang sama). Token salah dibatasi
+        // 10 kali per menit per IP.
+        if (request()->filled('reservasi')) {
+            try {
+                app(AksesReservasi::class)->buka(AksesReservasi::teks(request('reservasi')), AksesReservasi::teks(request('t')), Auth::user(), (string) request()->ip());
+            } catch (ValidationException $e) {
+                abort_if($e->status === 429, 429, collect($e->errors())->flatten()->first());
+                $this->addError('akses', collect($e->errors())->flatten()->first());
+            }
         }
-        $kamar = $this->kamarTersedia();
-        if ($kamar->count() === 1) {
-            $this->kamar = (string) $kamar->first()['id'];
-        }
+        $daftar = $this->daftar();
+        $sesi = app(AksesReservasi::class)->reservasi();
+        $this->pilihReservasi($sesi && collect($daftar)->contains('kode', $sesi->reservation_code)
+            ? $sesi->reservation_code : (count($daftar) === 1 ? $daftar[0]['kode'] : ''));
     }
 
-    /** Cari kamar dengan kode kamar (aturan dan batas percobaan sama dengan Resto). */
-    public function cariKamar(KodeKamar $kodeKamar): void
+    /** Isian token reservasi: dicocokkan di AksesReservasi (rapikan, hash_equals, batas 10 per menit per IP). */
+    public function cekToken(AksesReservasi $akses): void
     {
         try {
-            $kodeKamar->cocokkan($this->kodeKamar, (string) request()->ip());
+            $r = $akses->cocokkanToken($this->token, (string) request()->ip());
         } catch (ValidationException $e) {
-            $this->addError('kodeKamar', collect($e->errors())->flatten()->first());
+            $this->addError('token', collect($e->errors())->flatten()->first());
 
             return;
         }
-        $this->resetErrorBag('kodeKamar');
-        $this->kodeKamar = '';
-        $kamar = $this->kamarTersedia();
-        $this->kamar = $kamar->count() === 1 ? (string) $kamar->first()['id'] : '';
+        $this->resetErrorBag('token');
+        $this->token = '';
+        $this->pilihReservasi($r->reservation_code);
     }
 
-    /** Ganti kode kamar: lupakan hasil cocok di session; kamar milik akun yang masuk tetap tampil. */
-    public function lepas(KodeKamar $kodeKamar): void
+    /** Ganti token: lupakan reservasi di session; reservasi milik akun yang masuk tetap tersedia. */
+    public function gantiToken(AksesReservasi $akses): void
     {
-        $kodeKamar->lupakan();
-        $this->reset('kamar', 'kodeKamar');
+        $akses->lupakan();
+        $daftar = $this->daftar();
+        $this->pilihReservasi(count($daftar) === 1 ? $daftar[0]['kode'] : '');
     }
 
-    private function kamarTersedia()
+    public function pilihReservasi(string $kode): void
     {
-        $kodeKamar = app(KodeKamar::class);
+        $res = collect($this->daftar())->firstWhere('kode', $kode);
+        $this->reservasiKode = $res ? $kode : '';
+        $this->kamar = $res && count($res['kamar']) === 1 ? (string) $res['kamar'][0]['id'] : '';
+        $this->resetErrorBag('kamar');
+    }
 
-        return $kodeKamar->kamarUntuk(Auth::user(), $kodeKamar->reservasiSesi());
+    /** Reservasi aktif (session dan akun) dalam bentuk ringkasan AksesReservasi::ringkas. */
+    private function daftar(): array
+    {
+        $akses = app(AksesReservasi::class);
+
+        return $akses->daftarAktif(Auth::user())->map(fn ($r) => $akses->ringkas($r) + ['sesi' => $r->id === $akses->reservasiSesi()])->values()->all();
+    }
+
+    /** Reservasi terpilih, atau null. */
+    private function terpilih(): ?array
+    {
+        return collect($this->daftar())->firstWhere('kode', $this->reservasiKode);
     }
 
     public function kirim(LaundryService $laundry, NotifikasiLayanan $notifikasi)
     {
+        if ($ada = TokenSekali::hasil($this->tokenKirim)) {
+            return $this->redirect($ada['url']);
+        }
         $menginap = $this->jenis === 'menginap';
         $this->perkiraan = str_replace(',', '.', trim($this->perkiraan));
+        // Berat 0 sama dengan tidak diisi (perkiraan opsional; kotak perkiraan hanya menampilkan harga per kg)
+        if (self::bacaBerat($this->perkiraan) === 0.0) {
+            $this->perkiraan = '';
+        }
+        $this->catatan = Rapikan::teks($this->catatan);
         if (! $menginap) {
             $this->nama = PersonName::normalize($this->nama);
             $this->hp = Phone::normalizeInput($this->hp);
             $this->email = Str::lower(trim($this->email));
         }
-        $kamar = $this->kamarTersedia();
+        // Kamar hanya dari reservasi terpilih yang sedang menginap; sebelum check-in laundry belum bisa dipesan
+        $res = $this->terpilih();
+        $kamar = $res && $res['tahap'] === 'menginap' ? collect($res['kamar'])->pluck('id') : collect();
+        if ($menginap && $res && $res['tahap'] !== 'menginap') {
+            $this->addError('kamar', AksesReservasi::LAUNDRY_NANTI);
+
+            return null;
+        }
         $this->validate([
-            'kamar' => [$menginap ? 'required' : 'nullable', Rule::in($kamar->pluck('id')->map(fn ($id) => (string) $id)->all())],
+            'kamar' => [$menginap ? 'required' : 'nullable', Rule::in($kamar->map(fn ($id) => (string) $id)->all())],
             'tagih' => [$menginap ? 'required' : 'nullable', Rule::in(['kamar', 'sekarang'])],
             'nama' => [$menginap ? 'nullable' : 'required', 'string', 'min:3', 'max:100', PersonName::rule()],
             'hp' => [$menginap ? 'nullable' : 'required', $menginap ? 'string' : new NomorHp],
             'email' => ['nullable', 'max:150', new EmailWajar],
-            'perkiraan' => ['nullable', 'numeric', 'min:0.5', 'max:50'],
+            'perkiraan' => ['nullable', 'numeric', 'min:0.1', 'max:'.LaundryService::MAKS_PERKIRAAN_KG],
             'catatan' => ['nullable', 'string', 'max:200'],
         ], [
-            'kamar.required' => 'Pilih kamar Anda.',
-            'kamar.in' => 'Kamar tidak ditemukan. Cocokkan kode kamar dulu.',
+            'kamar.required' => $res ? 'Pilih kamar Anda.' : 'Masukkan token reservasi dulu.',
+            'kamar.in' => AksesReservasi::TIDAK_BOLEH,
             'nama.required' => 'Isi nama Anda.',
             'nama.min' => 'Minimal 3 huruf.',
             'nama.regex' => PersonName::MESSAGE,
             'hp.required' => 'Isi nomor WhatsApp untuk kabar cucian.',
-            'perkiraan.numeric' => 'Isi angka, misalnya 3 atau 2,5.',
-            'perkiraan.min' => 'Minimal 0,5 kg.',
-            'perkiraan.max' => 'Untuk lebih dari 50 kg, hubungi resepsionis.',
+            'perkiraan.numeric' => self::GALAT_BERAT,
+            'perkiraan.min' => self::GALAT_BERAT,
+            'perkiraan.max' => self::GALAT_BERAT,
             'catatan.max' => 'Maksimal 200 karakter.',
         ]);
 
+        // Penangkal bot sebelum data pelanggan dibuat
+        $this->periksaJebakan('pesan-laundry');
+
         if ($menginap) {
-            $baris = ReservationRoom::with('reservation.customer')->findOrFail((int) $this->kamar);
-            // Periksa ulang: reservasi masih check-in dan memang hasil cocok kode kamar atau milik akun ini
-            if (! app(KodeKamar::class)->bolehMemakai(Auth::user(), $baris)) {
-                $this->addError('kamar', KodeKamar::TIDAK_BOLEH);
+            // Periksa ulang: reservasi dan kamar masih check-in, dan memang dari tautan di session ini atau milik akun ini
+            $baris = app(AksesReservasi::class)->baris(Auth::user(), (int) $this->kamar);
+            if (! $baris || AksesReservasi::tahap($baris->reservation) !== 'menginap') {
+                $this->addError('kamar', AksesReservasi::TIDAK_BOLEH);
 
                 return null;
             }
@@ -143,11 +199,26 @@ class PesanLaundry extends Component
             $pemesan = Pelanggan::dariIsian(['name' => $this->nama, 'phone' => $this->hp, 'email' => $this->email ?: null], Auth::user(), 'hp');
         }
 
-        $order = $laundry->terima($pemesan, $baris, $menginap && $this->tagih === 'kamar',
-            $this->perkiraan !== '' ? (float) $this->perkiraan : null, trim($this->catatan) ?: null);
-        $notifikasi->laundry($order);
+        // Batas percobaan per nomor WhatsApp pemesan dan per IP
+        BatasPublik::periksa('pesan-laundry', $pemesan?->phone);
 
-        return $this->redirect($order->urlStatus());
+        $hasil = TokenSekali::jalankan($this->tokenKirim, 60, function () use ($laundry, $notifikasi, $pemesan, $baris, $menginap) {
+            $order = $laundry->terima($pemesan, $baris, $menginap && $this->tagih === 'kamar',
+                $this->perkiraan !== '' ? (float) $this->perkiraan : null, trim($this->catatan) ?: null);
+            $notifikasi->laundry($order);
+
+            return ['kode' => $order->order_code, 'url' => $order->urlStatus()];
+        });
+
+        return $this->redirect($hasil['url']);
+    }
+
+    /** "2,5" atau "2.5" menjadi 2.5; null bila kosong atau bukan angka. */
+    public static function bacaBerat(string $isian): ?float
+    {
+        $isian = str_replace(',', '.', trim($isian));
+
+        return preg_match('/^\d+(\.\d+)?$/', $isian) ? (float) $isian : null;
     }
 
     public function render(): View
@@ -156,9 +227,18 @@ class PesanLaundry extends Component
 
         return view('livewire.tamu.pesan-laundry', [
             'layanan' => $layanan,
-            'kamarTersedia' => $this->kamarTersedia(),
-            'dariKode' => app(KodeKamar::class)->reservasiSesi() !== null,
+            'daftar' => $daftar = $this->daftar(),
+            'res' => collect($daftar)->firstWhere('kode', $this->reservasiKode),
+            // Reservasi dari tautan yang belum terkonfirmasi atau sudah selesai: keterangan, tetap bisa pesan sebagai tamu luar
+            'aksesInfo' => ($r = app(AksesReservasi::class)->reservasi()) && ! in_array(AksesReservasi::tahap($r), ['prapesan', 'menginap'], true)
+                ? AksesReservasi::keterangan($r, 'laundry') : null,
+            'urlCekPesanan' => route('cek'),
             'minKg' => LaundryService::MIN_KG,
+            // Harga per kg dan minimum untuk perkiraan biaya yang dihitung Alpine di browser (tanpa request setiap ketik)
+            'ketentuan' => LaundryService::ketentuan($layanan),
+            // Isian saat ini untuk tampilan awal kotak perkiraan (sebelum Alpine berjalan)
+            'perkiraanAwal' => ($berat = self::bacaBerat($this->perkiraan)) !== null && $berat > 0 && $berat <= LaundryService::MAKS_PERKIRAAN_KG
+                ? LaundryService::perkiraan($berat, $layanan) : null,
         ])->layout('components.layouts.guest', ['title' => 'Pesan laundry']);
     }
 }

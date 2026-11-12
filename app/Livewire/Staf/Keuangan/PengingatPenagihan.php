@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Staf\Keuangan;
 
+use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Models\BillingReminder;
 use App\Services\Keuangan\PengingatPenagihan as Layanan;
 use App\Services\Keuangan\TagihanBulananService;
@@ -19,6 +20,7 @@ use Livewire\WithPagination;
  */
 class PengingatPenagihan extends Component
 {
+    use DengarDenyut;
     use WithPagination;
 
     /** periksa | tertunda | riwayat */
@@ -106,6 +108,16 @@ class PengingatPenagihan extends Component
     private function terpilih(): BillingReminder
     {
         return $this->pending()->findOrFail((int) $this->selectedId);
+    }
+
+    protected function areaDenyut(): array
+    {
+        return ['tagihan'];
+    }
+
+    protected function sedangSibuk(): bool
+    {
+        return $this->selectedId !== null;
     }
 
     public function render(Layanan $layanan): View

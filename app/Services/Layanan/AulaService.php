@@ -10,7 +10,10 @@ use App\Models\Invoice;
 use App\Models\User;
 use App\Services\Keuangan\NotaService;
 use App\Services\Keuangan\PiutangService;
+use App\Services\Reservasi\ReservasiService;
+use App\Support\KunciAksi;
 use App\Support\Nomor;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -19,10 +22,53 @@ use Illuminate\Validation\ValidationException;
  * Pemesanan aula: pengajuan (tamu atau staf), harga usulan, persetujuan Manager, penolakan, selesai, dan batal.
  * Jadwal tidak boleh bentrok dengan pemesanan lain yang menunggu atau terkonfirmasi; yang ditolak/dibatalkan diabaikan.
  * Aula perorangan dibuatkan nota hall saat disetujui; aula instansi ditagih bersama tagihan instansinya.
+ * Aula perorangan harus lunas paling lambat (tanggal acara - 1 hari) pukul jam check-in; lewat dari itu dibatalkan otomatis
+ * oleh penjadwal (batalkanBelumLunas, BPMN 4.2.5). Aula instansi tidak tersentuh.
  */
 class AulaService
 {
+    public const ALASAN_BELUM_LUNAS = 'Belum dilunasi sampai batas H-1';
+
     public function __construct(private NotaService $nota) {}
+
+    /** Batas lunas aula perorangan: (tanggal acara - 1 hari) pukul jam check-in. */
+    public static function batasLunas(HallBooking $b): CarbonImmutable
+    {
+        [$jam, $menit] = array_map('intval', explode('.', ReservasiService::jamCheckIn()));
+
+        return CarbonImmutable::parse($b->start_at->toDateString())->subDay()->setTime($jam, $menit);
+    }
+
+    /** Kalimat untuk penyewa perorangan setelah disetujui (halaman staf, WhatsApp, nota). */
+    public static function teksLunas(HallBooking $b): string
+    {
+        return 'Lunasi paling lambat '.ReservasiService::teksWaktu(self::batasLunas($b)).'. Pemesanan dibatalkan otomatis bila belum lunas.';
+    }
+
+    /** Aula perorangan: disetujui, punya nota sendiri (bukan nota instansi) yang belum lunas. */
+    public static function perluDilunasi(HallBooking $b): bool
+    {
+        $b->loadMissing('invoice');
+
+        return $b->status === 'confirmed' && $b->invoice && $b->invoice->institution_id === null
+            && ! in_array($b->invoice->status, ['paid', 'cancelled'], true);
+    }
+
+    /**
+     * Penjadwal: aula perorangan yang belum lunas lewat batasLunas dibatalkan (batalkan(), alasan ALASAN_BELUM_LUNAS).
+     *
+     * @return list<HallBooking> pemesanan yang dibatalkan
+     */
+    public function batalkanBelumLunas(): array
+    {
+        return HallBooking::with('invoice', 'hall', 'customer')->where('status', 'confirmed')->whereNotNull('invoice_id')
+            ->whereHas('invoice', fn ($q) => $q->whereNull('institution_id')->whereNotIn('status', ['paid', 'cancelled']))
+            ->where('start_at', '<=', now()->addDays(2))
+            ->get()
+            ->filter(fn (HallBooking $b) => now()->gt(self::batasLunas($b)))
+            ->each(fn (HallBooking $b) => $this->batalkan($b, self::ALASAN_BELUM_LUNAS))
+            ->map->fresh(['invoice', 'hall', 'customer'])->values()->all();
+    }
 
     /** Pemesanan lain yang jadwalnya beririsan. */
     public function bentrok(int $hallId, CarbonInterface $mulai, CarbonInterface $selesai, ?int $kecuali = null): ?HallBooking
@@ -40,7 +86,8 @@ class AulaService
     {
         $this->periksaJadwal($aula, $mulai, $selesai, $peserta);
 
-        return DB::transaction(function () use ($penyewa, $aula, $mulai, $selesai, $peserta, $keperluan, $catatan, $harga, $oleh) {
+        // Dua lapis kunci: Cache::lock per aula, lalu baris aula (lockForUpdate) di dalam transaksi
+        return KunciAksi::tunggu('aula:'.$aula->id, 30, fn () => DB::transaction(function () use ($penyewa, $aula, $mulai, $selesai, $peserta, $keperluan, $catatan, $harga, $oleh) {
             // Kunci aula agar dua pengajuan bersamaan tidak sama-sama lolos pengecekan bentrok
             Hall::whereKey($aula->id)->lockForUpdate()->first();
             $this->tolakBilaBentrok($aula, $mulai, $selesai, null);
@@ -58,7 +105,7 @@ class AulaService
                 'created_by' => $oleh?->id,
                 'note' => $catatan,
             ]);
-        });
+        }), 15, 'jamMulai');
     }
 
     /** Harga usulan hasil perundingan staf dengan penyewa (sebelum disetujui Manager). */
@@ -75,6 +122,11 @@ class AulaService
      */
     public function setujui(HallBooking $b, float $harga, ?Institution $instansi, ?string $catatan, User $oleh): void
     {
+        KunciAksi::jalankan('aula-setujui:'.$b->id, 60, fn () => $this->setujuiTanpaKunci($b, $harga, $instansi, $catatan, $oleh));
+    }
+
+    private function setujuiTanpaKunci(HallBooking $b, float $harga, ?Institution $instansi, ?string $catatan, User $oleh): void
+    {
         if ($b->status !== 'pending') {
             throw ValidationException::withMessages(['status' => 'Pemesanan ini sudah diputuskan.']);
         }
@@ -82,7 +134,7 @@ class AulaService
             throw ValidationException::withMessages(['harga' => 'Isi harga sewa yang sudah disepakati.']);
         }
 
-        DB::transaction(function () use ($b, $harga, $instansi, $catatan, $oleh) {
+        KunciAksi::tunggu('aula:'.$b->hall_id, 30, fn () => DB::transaction(function () use ($b, $harga, $instansi, $catatan, $oleh) {
             Hall::whereKey($b->hall_id)->lockForUpdate()->first();
             $this->tolakBilaBentrok($b->hall, $b->start_at, $b->end_at, $b->id);
 
@@ -121,7 +173,7 @@ class AulaService
                 }
             }
             $b->save();
-        });
+        }), 15, 'harga');
         // Instansi bayar di muka: nota langsung dibuat begitu disetujui (skema lain menunggu acara selesai)
         if ($instansi) {
             app(PiutangService::class)->buatNotaAula($b->fresh());
@@ -129,6 +181,11 @@ class AulaService
     }
 
     public function tolak(HallBooking $b, string $alasan): void
+    {
+        KunciAksi::jalankan('aula-tolak:'.$b->id, 60, fn () => $this->tolakTanpaKunci($b, $alasan));
+    }
+
+    private function tolakTanpaKunci(HallBooking $b, string $alasan): void
     {
         if ($b->status !== 'pending') {
             throw ValidationException::withMessages(['status' => 'Pemesanan ini sudah diputuskan.']);
@@ -145,6 +202,11 @@ class AulaService
     }
 
     public function batalkan(HallBooking $b, string $alasan): void
+    {
+        KunciAksi::jalankan('aula-batal:'.$b->id, 60, fn () => $this->batalkanTanpaKunci($b, $alasan));
+    }
+
+    private function batalkanTanpaKunci(HallBooking $b, string $alasan): void
     {
         if (! in_array($b->status, ['pending', 'confirmed'], true)) {
             throw ValidationException::withMessages(['status' => 'Pemesanan ini tidak bisa dibatalkan.']);

@@ -61,11 +61,11 @@ class RestoFotoDanTawaranAkunTest extends TestCase
         $this->menu('TEH01', 'Teh Manis');
         Hall::create(['name' => 'Aula Utama', 'capacity' => 100, 'description' => 'Aula serbaguna', 'is_active' => true]);
 
-        // Resto: muncul saat Lanjut ditekan; varian tamu luar, tamu menginap, dan tamu menginap tanpa kode kamar
+        // Resto: muncul saat Lanjut ditekan; varian tamu luar, tamu menginap, dan tamu menginap tanpa tautan reservasi
         $this->get(route('menu'))->assertOk()
             ->assertSee('data-tawar-akun', false)->assertSee('Pesan lebih praktis dengan akun Anda')->assertSee('Buat akun gratis')
             ->assertSee('data-varian-akun="luar"', false)->assertSee('data-varian-akun="menginap"', false)->assertSee('data-varian-akun="kamar"', false)
-            ->assertSee('Lanjutkan sebagai tamu')->assertSee('Gunakan kode kamar')
+            ->assertSee('Lanjutkan sebagai tamu')->assertSee('Pakai tautan reservasi')
             ->assertSee("tawar-akun', { varian: 'kamar' }", false)
             ->assertSee('Isi keranjang Anda tetap tersimpan setelah masuk.')
             // Banner x-tawaran-masuk di atas panel pesanan sudah diganti pop-up
@@ -92,19 +92,21 @@ class RestoFotoDanTawaranAkunTest extends TestCase
     {
         $this->menu('TEH01', 'Teh Manis');
         $luar = 'Bayar langsung saat memesan.';
-        $menginap = 'Masukkan kode kamar, tagihan masuk ke nota kamar Anda.';
+        $menginap = 'Tagihan bisa masuk ke nota kamar Anda.';
 
         // Resto: keterangan mengikuti pilihan aktif (Alpine), awalnya Tidak menginap
         $this->get(route('menu'))->assertOk()
-            ->assertSeeInOrder(['Tidak menginap', 'Sedang menginap', 'data-keterangan-jenis'], false)
+            ->assertSeeInOrder(['Tidak menginap', 'Tamu menginap', 'data-keterangan-jenis'], false)
             ->assertSee($luar)->assertSee($menginap)
             ->assertDontSee('Saya tamu luar')->assertDontSee('Saya tamu yang sedang menginap');
 
-        // Laundry: keterangan sesuai jenis yang dipilih, nilai jenis tetap menginap/luar
+        // Laundry: keterangan sesuai jenis yang dipilih, nilai jenis tetap menginap/luar; tamu luar membayar setelah ditimbang
+        $luarLaundry = 'Antar cucian ke resepsionis, bayar setelah ditimbang.';
+        $menginap = 'Cucian dijemput ke kamar, tagihan bisa masuk ke nota kamar Anda.';
         Livewire::test(PesanLaundry::class)
-            ->assertSeeInOrder(['Sedang menginap', 'Tidak menginap'])->assertSee($menginap)->assertDontSee($luar)
+            ->assertSeeInOrder(['Tamu menginap', 'Tidak menginap'])->assertSee($menginap)->assertDontSee($luarLaundry)
             ->assertDontSee('Saya sedang menginap')->assertDontSee('Saya tamu luar')
             ->call('$set', 'jenis', 'luar')->assertSet('jenis', 'luar')
-            ->assertSee($luar)->assertDontSee($menginap);
+            ->assertSee($luarLaundry)->assertDontSee($menginap)->assertDontSee($luar);
     }
 }

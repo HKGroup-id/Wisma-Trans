@@ -20,6 +20,21 @@ final class TokenAkses
         return $token;
     }
 
+    /**
+     * Kode 8 karakter yang diturunkan dari $data dengan HMAC-SHA256 (kunci aplikasi), dipetakan ke alfabet yang sama
+     * (32 huruf, jadi setiap bita dipetakan rata). Dipakai untuk kode bukti instansi yang terpisah dari token akses.
+     */
+    public static function turunan(string $data): string
+    {
+        $hash = hash_hmac('sha256', $data, (string) config('app.key'), true);
+        $kode = '';
+        for ($i = 0; $i < 8; $i++) {
+            $kode .= self::HURUF[ord($hash[$i]) % strlen(self::HURUF)];
+        }
+
+        return $kode;
+    }
+
     /** LK7Q2M9X menjadi LK7Q-2M9X. */
     public static function tampil(?string $token): string
     {

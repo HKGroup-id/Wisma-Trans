@@ -3,12 +3,16 @@
 namespace App\Models;
 
 use App\Services\Dashboard\RingkasanDashboard;
+use App\Services\Keuangan\PembayaranMidtrans;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Payment extends Model
 {
+    /** Catatan pembayaran online pesanan makanan yang masuk setelah pesanan dibatalkan karena lewat batas bayar. */
+    public const CATATAN_BAYAR_TERLAMBAT = 'Dibayar setelah batas waktu; pesanan sudah dibatalkan, dana dikembalikan';
+
     public const METHODS = [
         'cash' => 'Tunai', 'bank_transfer' => 'Transfer bank', 'qris' => 'QRIS / dompet digital',
         'debit_card' => 'Kartu debit', 'credit_card' => 'Kartu kredit', 'virtual_account' => 'Virtual account',
@@ -61,6 +65,26 @@ class Payment extends Model
         if (! $user->hasRole('manager', 'front_office')) {
             $q->whereHas('invoice', fn ($n) => $n->terlihatOleh($user));
         }
+    }
+
+    /**
+     * Nama metode untuk tampilan (Keuangan, nota, riwayat, email/WA): pembayaran online memakai nama di
+     * PembayaranMidtrans::METODE ("BSI Virtual Account", "Kartu debit") dari pilihan tamu, atau dari payment_type Midtrans
+     * untuk pembayaran lama (termasuk "Semua metode Midtrans"); metode yang sudah tidak ditawarkan memakai LABEL_LAMA.
+     * Pembayaran di kasir memakai METHODS.
+     */
+    public function labelMetode(): string
+    {
+        $g = json_decode((string) $this->gateway_response, true);
+        $g = is_array($g) ? $g : [];
+        $pilihan = $g['pilihan'] ?? null;
+        $dikenal = fn ($k) => $k !== null && (isset(PembayaranMidtrans::METODE[$k]) || isset(PembayaranMidtrans::LABEL_LAMA[$k]));
+        $kunci = $dikenal($pilihan) ? $pilihan : PembayaranMidtrans::kunciDariStatus($g);
+        if ($kunci !== null) {
+            return PembayaranMidtrans::nama($kunci);
+        }
+
+        return self::METHODS[$this->method] ?? (string) $this->method;
     }
 
     /** Jumlah bertanda: refund negatif. */

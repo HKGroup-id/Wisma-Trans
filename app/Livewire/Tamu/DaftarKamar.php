@@ -6,6 +6,7 @@ use App\Livewire\Tamu\Concerns\PencarianKamar;
 use App\Livewire\Tamu\Concerns\PilihKamarTamu;
 use App\Models\Room;
 use App\Models\RoomType;
+use App\Services\Reservasi\DetailMenginap;
 use App\Support\PilihanKamar;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
@@ -74,6 +75,8 @@ class DaftarKamar extends Component
             // Batas dewasa dan anak per kamar di panel pencarian (RoomType::ATURAN_KAPASITAS)
             'batasTamu' => RoomType::batasPencarian(),
             'ketentuan' => $this->ketentuan(),
+            // "Lihat ketentuan lengkap": batas bertanggal bila tanggal sudah dipilih, aturan umum bila belum
+            'kebijakan' => $cari->masuk ? DetailMenginap::kebijakan($cari->masuk, null) : DetailMenginap::kebijakanUmum(),
         ])->layout('components.layouts.guest', ['title' => 'Kamar']);
     }
 }

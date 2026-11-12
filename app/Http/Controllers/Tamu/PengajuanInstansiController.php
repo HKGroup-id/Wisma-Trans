@@ -5,12 +5,16 @@ namespace App\Http\Controllers\Tamu;
 use App\Http\Controllers\Controller;
 use App\Rules\EmailWajar;
 use App\Rules\NomorHp;
+use App\Services\Notifikasi\NotifikasiManager;
 use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Services\Reservasi\ReservasiService;
+use App\Support\BatasPublik;
+use App\Support\Jebakan;
 use App\Support\NamaInstansi;
 use App\Support\Pelanggan;
 use App\Support\PersonName;
 use App\Support\Phone;
+use App\Support\TokenSekali;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -30,6 +34,9 @@ class PengajuanInstansiController extends Controller
 
     public function store(Request $request, ReservasiService $reservasi, NotifikasiReservasi $notifikasi): RedirectResponse
     {
+        if ($ada = TokenSekali::hasil($request->string('_sekali')->toString())) {
+            return redirect($ada['url']);
+        }
         $request->merge([
             'name' => PersonName::normalize((string) $request->input('name')),
             'phone' => Phone::normalizeInput((string) $request->input('phone')),
@@ -74,6 +81,10 @@ class PengajuanInstansiController extends Controller
             'peserta.gte' => 'Jumlah tamu tidak boleh lebih sedikit dari jumlah kamar.',
         ], ['catatan' => 'catatan', 'kegiatan' => 'nama kegiatan']);
 
+        // Penangkal bot dan batas percobaan per nomor WhatsApp dan per IP (galat di dekat tombol Kirim)
+        Jebakan::dariPermintaan($request, 'pengajuan-instansi');
+        BatasPublik::periksa('pengajuan-instansi', $data['phone']);
+
         // Staf yang mengisikan pengajuan untuk instansi tidak menautkan narahubung ke akunnya sendiri
         $staf = $request->user()?->isStaff() ? $request->user() : null;
         $pic = Pelanggan::dariIsian($data, $staf ? null : $request->user());
@@ -87,10 +98,20 @@ class PengajuanInstansiController extends Controller
             $data['catatan'] ?? null,
         ])->filter()->join("\n");
 
-        $r = $reservasi->ajukanInstansi($pic, $instansi, CarbonImmutable::parse($data['masuk']), CarbonImmutable::parse($data['keluar']),
-            (int) $data['jumlah'], $data['kegiatan'] ?? null, $catatan ?: null, $staf, ikutInstansiNarahubung: false);
-        $notifikasi->dibuat($r);
+        $buat = function () use ($reservasi, $notifikasi, $pic, $instansi, $data, $catatan, $staf) {
+            $r = $reservasi->ajukanInstansi($pic, $instansi, CarbonImmutable::parse($data['masuk']), CarbonImmutable::parse($data['keluar']),
+                (int) $data['jumlah'], $data['kegiatan'] ?? null, $catatan ?: null, $staf, ikutInstansiNarahubung: false);
+            $notifikasi->dibuat($r);
+            // BPMN 4.2.1: Manager diberi tahu pengajuan baru
+            app(NotifikasiManager::class)->pengajuanInstansi($r);
+            session()->flash('status', 'Pengajuan terkirim. Simpan kode '.$r->reservation_code.' dan tautan halaman ini untuk mengecek statusnya.');
 
-        return redirect($r->urlStatus())->with('status', 'Pengajuan terkirim. Simpan kode '.$r->reservation_code.' dan token '.$r->token().' untuk mengecek statusnya.');
+            return ['kode' => $r->reservation_code, 'url' => $r->urlStatus()];
+        };
+        // Token sekali pakai dari formulir (x-token-sekali): kiriman kedua diarahkan ke pengajuan yang sudah dibuat
+        $token = $request->string('_sekali')->toString();
+        $hasil = $token !== '' ? TokenSekali::jalankan($token, 60, $buat) : $buat();
+
+        return redirect($hasil['url']);
     }
 }

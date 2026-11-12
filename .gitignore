@@ -24,3 +24,6 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Pengaturan lokal Claude Code (hook suara notifikasi)
+.claude/settings.local.json

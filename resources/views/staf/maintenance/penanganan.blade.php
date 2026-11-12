@@ -54,6 +54,7 @@
 @endphp
 
 <x-layouts.staf title="Penanganan Maintenance">
+    <x-staf.data-baru area="maintenance" />
 <div x-data="formStaf({ baris: @js($baris), pilih: null, aksi: '', pengerja: 'staf', isi: {},
         get b() { return this.pilih === null ? null : this.baris[this.pilih]; },
         buka(i) { this.pilih = i; this.aksi = ''; this.galat = {}; },

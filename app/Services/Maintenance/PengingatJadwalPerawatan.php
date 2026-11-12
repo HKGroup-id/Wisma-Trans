@@ -6,6 +6,8 @@ use App\Models\MaintenanceSchedule;
 use App\Models\User;
 use App\Notifications\PesanReservasi;
 use App\Services\Notifikasi\WhatsAppService;
+use App\Support\PesanWa;
+use App\Support\TeksWa;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -36,7 +38,7 @@ class PengingatJadwalPerawatan
         return trim($j->facility->name.' '.$j->area_label);
     }
 
-    /** Satu baris per jadwal, misalnya "AC Lantai 2: perawatan berikutnya 20 Sep 2026, terlambat 16 hari (CV Sejuk Teknik)". */
+    /** Satu baris per jadwal, misalnya "AC Lantai 2: Min, 20 Sep 2026, terlambat 16 hari (CV Sejuk Teknik)". */
     public static function baris(MaintenanceSchedule $j): string
     {
         $sisa = (int) today()->diffInDays($j->next_due_date, false);
@@ -47,23 +49,26 @@ class PengingatJadwalPerawatan
             default => "{$sisa} hari lagi",
         };
 
-        return self::judul($j).': perawatan berikutnya '.$j->next_due_date->translatedFormat('d M Y').", {$kapan}"
-            .($j->vendor_name ? " ({$j->vendor_name})" : '');
+        return TeksWa::aman(self::judul($j)).': '.PesanWa::tanggal($j->next_due_date).", {$kapan}"
+            .($j->vendor_name ? ' ('.TeksWa::aman($j->vendor_name).')' : '');
     }
 
-    /** @param  Collection<int, MaintenanceSchedule>  $daftar */
-    public function teks(Collection $daftar, string $nama): string
+    /**
+     * Pesan internal untuk Manager (tanpa sapaan): *TERLAMBAT DIRAWAT* lalu *PERLU DIRAWAT n HARI KE DEPAN*.
+     *
+     * @param  Collection<int, MaintenanceSchedule>  $daftar
+     */
+    public function teks(Collection $daftar): string
     {
         [$lewat, $segera] = $daftar->partition(fn (MaintenanceSchedule $j) => $j->penanda() === 'lewat');
-        $teks = 'Halo '.Str::before($nama, ' ').', pengingat perawatan rutin Wisma Trans '.today()->translatedFormat('l, j F Y').'.';
-        if ($lewat->isNotEmpty()) {
-            $teks .= "\n\n*Terlambat dirawat*\n".$lewat->map(fn ($j) => '• '.self::baris($j))->implode("\n");
-        }
-        if ($segera->isNotEmpty()) {
-            $teks .= "\n\n*Perlu dirawat ".MaintenanceSchedule::HARI_SEGERA." hari ke depan*\n".$segera->map(fn ($j) => '• '.self::baris($j))->implode("\n");
-        }
 
-        return $teks."\n\nSetelah dirawat, catat perawatannya di Jadwal Rutin: ".route('staf.maintenance.jadwal');
+        return PesanWa::judul('Pengingat perawatan rutin', PesanWa::tanggal(today()))
+            ->pembuka($daftar->count().' jadwal perawatan rutin perlu dikerjakan.')
+            ->daftar('Terlambat dirawat', $lewat->map(fn ($j) => self::baris($j)))
+            ->daftar('Perlu dirawat '.MaintenanceSchedule::HARI_SEGERA.' hari ke depan', $segera->map(fn ($j) => self::baris($j)))
+            ->paragraf('Setelah dirawat, catat perawatannya supaya tanggal perawatan berikutnya dihitung ulang.')
+            ->tautan('Catat perawatan', route('staf.maintenance.jadwal'))
+            ->teks();
     }
 
     /** @return Collection<int, User> Manager aktif */
@@ -87,8 +92,8 @@ class PengingatJadwalPerawatan
             return 0;
         }
 
+        $teks = $this->teks($daftar);
         foreach (self::penerima() as $manager) {
-            $teks = $this->teks($daftar, $manager->name);
             try {
                 $this->wa->kirim($manager->phone, $teks);
             } catch (Throwable $e) {
@@ -98,11 +103,7 @@ class PengingatJadwalPerawatan
                 $manager->notify(new PesanReservasi(
                     'Pengingat perawatan rutin: '.$daftar->count().' jadwal perlu dirawat',
                     'Halo '.Str::before($manager->name, ' ').',',
-                    [
-                        'Perawatan rutin berikut sudah terlambat atau harus dilakukan dalam '.MaintenanceSchedule::HARI_SEGERA.' hari ke depan:',
-                        ...$daftar->map(fn ($j) => '• '.self::baris($j))->all(),
-                        'Setelah dirawat, catat perawatannya supaya tanggal perawatan berikutnya dihitung ulang.',
-                    ],
+                    PesanWa::barisEmail($teks),
                     'Buka Jadwal Rutin',
                     route('staf.maintenance.jadwal'),
                 ));

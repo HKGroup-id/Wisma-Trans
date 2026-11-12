@@ -88,7 +88,7 @@ class MidtransTanpaCacheTest extends TestCase
     public function test_MC01_tagihan_baru_tercatat_pending_di_payments_tanpa_baris_ganda(): void
     {
         $r = $this->reservasi();
-        $t = $this->midtrans->buatTagihan($r, 'bca');
+        $t = $this->midtrans->buatTagihan($r, 'bca_va');
 
         $b = Payment::where('midtrans_order_id', $t['order_id'])->sole();
         $this->assertStringStartsWith('WT-RSV', $t['order_id']);
@@ -96,7 +96,7 @@ class MidtransTanpaCacheTest extends TestCase
             [$b->status, $b->channel, $b->transaction_type, $b->payment_purpose, $b->method, (float) $b->amount, $b->invoice_id]);
 
         // Metode yang sama dipakai ulang: tidak ada baris baru
-        $this->midtrans->buatTagihan($r->fresh(), 'bca');
+        $this->midtrans->buatTagihan($r->fresh(), 'bca_va');
         $this->assertSame(1, Payment::count());
         $this->assertSame('qris', Payment::where('midtrans_order_id', $this->midtrans->buatTagihan($r->fresh(), 'qris')['order_id'])->value('method'));
     }
@@ -119,14 +119,14 @@ class MidtransTanpaCacheTest extends TestCase
     public function test_MC03_ganti_metode_dan_batal_mengakhiri_percobaan_lama(): void
     {
         $r = $this->reservasi();
-        $a = $this->midtrans->buatTagihan($r, 'bca');
+        $a = $this->midtrans->buatTagihan($r, 'bca_va');
         $b = $this->midtrans->buatTagihan($r->fresh(), 'qris');
         $this->assertSame(['expired', 'pending'], [Payment::where('midtrans_order_id', $a['order_id'])->value('status'), Payment::where('midtrans_order_id', $b['order_id'])->value('status')]);
         $this->assertSame([$a['order_id']], $this->midtrans->diakhiri);
 
         // Cache hilang: percobaan pending tetap diketahui dari payments dan diakhiri saat ganti metode
         Cache::flush();
-        $c = $this->midtrans->buatTagihan($r->fresh(), 'bni');
+        $c = $this->midtrans->buatTagihan($r->fresh(), 'bni_va');
         $this->assertSame('expired', Payment::where('midtrans_order_id', $b['order_id'])->value('status'));
         $this->assertSame([$c['order_id']], Payment::where('status', 'pending')->pluck('midtrans_order_id')->all());
 
@@ -141,8 +141,8 @@ class MidtransTanpaCacheTest extends TestCase
     public function test_MC04_perintah_midtrans_sinkron_menandai_pending_yang_sudah_settlement(): void
     {
         $r = $this->reservasi();
-        $t = $this->midtrans->buatTagihan($r, 'bca');
-        $lama = $this->midtrans->buatTagihan($this->reservasi('081299110033'), 'bca');
+        $t = $this->midtrans->buatTagihan($r, 'bca_va');
+        $lama = $this->midtrans->buatTagihan($this->reservasi('081299110033'), 'bca_va');
         Payment::where('midtrans_order_id', $lama['order_id'])->update(['created_at' => now()->subDays(3)]);
         Cache::flush();
         $this->midtrans->status[$t['order_id']] = $this->jawaban($t['order_id'], $t['jumlah']);
@@ -165,7 +165,7 @@ class MidtransTanpaCacheTest extends TestCase
     public function test_MC05_notifikasi_untuk_order_id_yang_sama_tidak_membuat_baris_ganda(): void
     {
         $r = $this->reservasi();
-        $t = $this->midtrans->buatTagihan($r, 'bca');
+        $t = $this->midtrans->buatTagihan($r, 'bca_va');
         $kirim = fn (array $st) => $this->postJson(route('midtrans.notifikasi'),
             $st + ['signature_key' => hash('sha512', $st['order_id'].$st['status_code'].$st['gross_amount'].'uji-server')])->assertOk();
 

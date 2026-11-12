@@ -3,6 +3,7 @@
 namespace App\Livewire\Staf\Kamar;
 
 use App\Enums\RoomStatus;
+use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Models\MaintenanceRequest;
 use App\Models\Room;
 use App\Models\RoomStatusLog;
@@ -24,6 +25,7 @@ use Livewire\WithPagination;
  */
 class RiwayatStatus extends Component
 {
+    use DengarDenyut;
     use WithPagination;
 
     #[Url(except: '')]
@@ -165,6 +167,11 @@ class RiwayatStatus extends Component
             'total' => $total,
             'tautan' => $laporan->map(fn ($id, $k) => $manager ? route('staf.maintenance.index', ['cari' => $k]) : route('staf.maintenance.saya', ['lihat' => $id])),
         ];
+    }
+
+    protected function areaDenyut(): array
+    {
+        return ['kamar'];
     }
 
     public function render(): View

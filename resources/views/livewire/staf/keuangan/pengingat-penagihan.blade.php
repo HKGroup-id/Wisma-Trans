@@ -95,20 +95,20 @@
                             <div>
                                 <label class="mb-1.5 flex items-center gap-2 text-[13px] font-semibold"><input type="checkbox" wire:model.live="kirimWa" class="h-4 w-4 accent-brown-800">WhatsApp</label>
                                 <input type="tel" wire:model="hp" @disabled(! $kirimWa) placeholder="08xxxxxxxxxx" @class(['wt-input', 'is-invalid' => $errors->has('hp')])>
-                                @error('hp')<p class="m-0 mt-1 text-xs text-status-dirty">{{ $message }}</p>@enderror
+                                @error('hp')<p class="m-0 mt-1 text-xs text-status-dirty" data-error>{{ $message }}</p>@enderror
                             </div>
                             <div>
                                 <label class="mb-1.5 flex items-center gap-2 text-[13px] font-semibold"><input type="checkbox" wire:model.live="kirimEmail" class="h-4 w-4 accent-brown-800">Email (PDF terlampir)</label>
                                 <input type="email" wire:model="email" @disabled(! $kirimEmail) placeholder="Email narahubung atau instansi" @class(['wt-input', 'is-invalid' => $errors->has('email')])>
-                                @error('email')<p class="m-0 mt-1 text-xs text-status-dirty">{{ $message }}</p>@enderror
+                                @error('email')<p class="m-0 mt-1 text-xs text-status-dirty" data-error>{{ $message }}</p>@enderror
                             </div>
                         </div>
-                        @error('kanal')<p class="m-0 text-[13px] text-status-dirty">{{ $message }}</p>@enderror
+                        @error('kanal')<p class="m-0 text-[13px] text-status-dirty" data-error>{{ $message }}</p>@enderror
                         <button class="h-10 rounded border-0 bg-clay-500 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Sudah diperiksa, kirim</button>
                     </form>
 
                     <form wire:submit="tunda" class="flex flex-wrap items-end gap-3 border-t border-cream-300 pt-4" novalidate>
-                        <x-staf.isian nama="tanggal" label="Tunda sampai" class="w-[180px]"><input type="date" wire:model="tanggalTunda" min="{{ today()->addDay()->toDateString() }}" @class(['wt-input', 'is-invalid' => $errors->has('tanggal')])></x-staf.isian>
+                        <x-staf.isian nama="tanggal" label="Tunda sampai" class="w-[180px]"><x-input-tanggal wire:model="tanggalTunda" :value="$tanggalTunda" :min="today()->addDay()->toDateString()" :kelas-isian="$errors->has('tanggal') ? 'is-invalid' : ''" label="Tunda sampai" /></x-staf.isian>
                         <button class="wt-btn-sm h-10">Tunda</button>
                     </form>
 

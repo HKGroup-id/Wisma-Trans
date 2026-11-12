@@ -11,6 +11,8 @@ use App\Notifications\PesanReservasi;
 use App\Services\Maintenance\PengingatJadwalPerawatan;
 use App\Services\Notifikasi\WhatsAppService;
 use App\Services\Reservasi\FolioService;
+use App\Support\PesanWa;
+use App\Support\TeksWa;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -170,15 +172,34 @@ class PengingatPenagihan
     /** Pesan pengingat untuk instansi (dipakai juga untuk pratinjau). */
     public function teks(Invoice|BillingStatement $t): string
     {
-        $t->loadMissing('institution');
+        $t->loadMissing('institution.primaryContact');
         $lewat = $t->due_date->lt(today());
+        $instansi = $t->institution->name;
+
+        return PesanWa::judul('Pengingat tagihan', self::nomor($t))
+            ->sapaInstansi($t->institution->primaryContact?->full_name, $instansi, 'kami mengingatkan tagihan '.config('wisma.nama').' atas nama '
+                .TeksWa::aman($instansi).($lewat ? ' yang telah lewat jatuh tempo.' : ' yang akan jatuh tempo.'))
+            ->bagian('Rincian', [
+                'Nomor tagihan' => self::nomor($t),
+                'Sisa tagihan' => PesanWa::rp(self::sisa($t)),
+                'Jatuh tempo' => PesanWa::tanggal($t->due_date),
+            ])
+            ->bagian('Pembayaran', self::barisRekening(self::nomor($t)))
+            ->tautan('Rincian tagihan', $this->tautan($t))
+            ->paragraf('Abaikan pesan ini bila sudah membayar. Terima kasih.')
+            ->penutupTamu()
+            ->teks();
+    }
+
+    /** Baris *PEMBAYARAN*: rekening tujuan dan berita transfer. */
+    public static function barisRekening(string $nomor): array
+    {
         $rekening = TagihanBulananService::rekening();
 
-        return 'Yth. '.$t->institution->name.', kami mengingatkan tagihan Wisma Trans '.self::nomor($t).' sebesar '.FolioService::rp(self::sisa($t))
-            .($lewat ? ' yang telah lewat jatuh tempo '.$t->due_date->translatedFormat('j F Y') : ' dengan jatuh tempo '.$t->due_date->translatedFormat('j F Y')).'.'
-            .($rekening ? "\nPembayaran ke {$rekening['bank']} {$rekening['nomor']} a.n. {$rekening['nama']}." : '')
-            ."\nRincian tagihan: ".$this->tautan($t)
-            ."\nAbaikan pesan ini bila sudah membayar. Terima kasih.";
+        return [
+            'Transfer ke' => $rekening ? "{$rekening['bank']} {$rekening['nomor']} a.n. {$rekening['nama']}" : 'hubungi resepsionis untuk rekening tujuan',
+            'Berita transfer' => $nomor,
+        ];
     }
 
     public function tautan(Invoice|BillingStatement $t): string
@@ -269,18 +290,22 @@ class PengingatPenagihan
     /** Ringkasan ke semua Manager. @return array{email: bool, whatsapp: bool} */
     public function kirimRingkasan(Collection $tagihan): array
     {
-        $daftar = $tagihan->map(fn ($t) => self::nomor($t).' '.$t->institution->name.' '.FolioService::rp(self::sisa($t))
-            .', jatuh tempo '.$t->due_date->translatedFormat('j M'))->values();
+        $daftar = $tagihan->map(fn ($t) => self::nomor($t).' '.TeksWa::aman($t->institution->name).': '.PesanWa::rp(self::sisa($t))
+            .', jatuh tempo '.PesanWa::tanggal($t->due_date))->values();
         $judul = $daftar->count().' tagihan instansi menjelang jatuh tempo';
         $url = route('staf.keuangan.pengingat');
+        $teks = PesanWa::judul('Pengingat penagihan', PesanWa::tanggal(today()))
+            ->pembuka($daftar->count().' tagihan instansi menjelang atau sudah lewat jatuh tempo.')
+            ->daftar('Daftar tagihan', $daftar)
+            ->paragraf('Periksa lalu kirim pengingat ke instansi dari menu Pengingat Penagihan.')
+            ->tautan('Periksa', $url)
+            ->teks();
         $hasil = ['email' => false, 'whatsapp' => false];
         foreach (PengingatJadwalPerawatan::penerima() as $m) {
-            $hasil['whatsapp'] = $this->kirimWa($m->phone, $judul.': '.$daftar->join('; ').". Periksa di {$url}") || $hasil['whatsapp'];
+            $hasil['whatsapp'] = $this->kirimWa($m->phone, $teks) || $hasil['whatsapp'];
             if ($m->email) {
                 try {
-                    $m->notify(new PesanReservasi($judul, 'Halo '.Str::before($m->name, ' ').',',
-                        ['Tagihan instansi berikut menjelang atau sudah lewat jatuh tempo:', ...$daftar->map(fn ($d) => '• '.$d)->all(),
-                            'Periksa lalu kirim pengingat ke instansi dari menu Pengingat Penagihan.'], 'Periksa pengingat', $url));
+                    $m->notify(new PesanReservasi($judul, 'Halo '.Str::before($m->name, ' ').',', PesanWa::barisEmail($teks), 'Periksa pengingat', $url));
                     $hasil['email'] = true;
                 } catch (Throwable $e) {
                     Log::warning('Ringkasan penagihan via email gagal', ['user' => $m->id, 'pesan' => $e->getMessage()]);
@@ -311,7 +336,7 @@ class PengingatPenagihan
             $cc = $narahubung && Str::lower($narahubung) !== Str::lower($email) ? [$narahubung] : [];
             Notification::route('mail', $email)->notify(new PesanReservasi(
                 'Pengingat tagihan '.self::nomor($t).' Wisma Trans', 'Yth. '.$t->institution->name.',',
-                array_filter(explode("\n", $this->teks($t))), 'Lihat tagihan', $this->tautan($t),
+                PesanWa::barisEmail($this->teks($t)), 'Lihat tagihan', $this->tautan($t),
                 $nota ? [$this->notaPdf->isi($t), $this->notaPdf->namaBerkas($t)] : [$this->bulanan->pdf($t), $this->bulanan->namaBerkas($t)], $cc,
             ));
 

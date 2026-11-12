@@ -137,16 +137,17 @@ class EarlyCheckInTest extends TestCase
         // Kamar 201 (Deluxe, kotor) ditetapkan; Deluxe lain yang Siap: 111, 113, …
         $r = $this->walkIn(['201']);
         $baris = $r->rooms()->sole();
-        $banner = 'Check-in normal mulai pukul 14.00 WITA. Tamu yang datang lebih awal bisa langsung masuk bila kamarnya sudah Siap (early check-in).';
+        $banner = 'Sebelum 14.00: early check-in hanya untuk kamar Siap.';
 
         Carbon::setTestNow('2026-10-06 12:00:00');
         $layar = Livewire::actingAs($this->akun('fo'))->test(CheckIn::class)->assertSee($banner)
             ->call('open', $r->id)
             ->assertSee('data-lencana-early', false)->assertSee('Early check-in')
             ->assertSee('Kamar 113 · Twin Double')->assertDontSee('(belum siap)')->assertDontSee('Kamar 201 ·')
-            // Kamar yang ditetapkan belum Siap dikosongkan, FO memilih kamar yang Siap
-            ->assertSet('penempatan.'.$baris->id, '');
-        $layar->call('simpan')->assertHasErrors(['kamar.'.$baris->id]);
+            // Kamar yang ditetapkan belum Siap diganti usulan kamar Siap berjenis kasur sama; FO tetap bisa mengganti
+            ->assertSet('penempatan.'.$baris->id, fn ($v) => $v !== '' && $v !== (string) $this->kamar('201')->id)
+            ->assertSee('data-usulan', false)->assertSee('siap, jenis kasur sama dengan pesanan');
+        $layar->set('penempatan.'.$baris->id, '')->call('simpan')->assertHasErrors(['kamar.'.$baris->id]);
         $layar->set('penempatan.'.$baris->id, (string) $this->kamar('201')->id)->call('simpan')
             ->assertHasErrors(['kamar.'.$baris->id => 'Kamar 201 belum siap. Early check-in hanya untuk kamar berstatus Siap.']);
         $layar->set('penempatan.'.$baris->id, (string) $this->kamar('113')->id)->call('simpan')->assertHasNoErrors();
@@ -169,11 +170,11 @@ class EarlyCheckInTest extends TestCase
 
         // Baris belum ada: isian tetap tampil dengan bawaan 06.00, di samping jam check-in
         $this->actingAs($this->akun('admin'))->get(route('staf.pengaturan'))->assertOk()
-            ->assertSeeInOrder(['Jam check-in', 'Early check-in mulai pukul'])->assertSee('06:00');
+            ->assertSeeInOrder(['Jam check-in', 'Early check-in mulai'])->assertSee('06:00');
 
         $isi = fn (array $ubah) => Setting::all()->pluck('value', 'setting_key')->merge($ubah)->all();
         $this->actingAs($this->akun('admin'))->putJson(route('staf.pengaturan.update'), $isi(['early_check_in_from' => '07:00']))->assertOk()
-            ->assertJsonPath('pesan', 'Pengaturan disimpan (1 diubah).');
+            ->assertJsonPath('pesan', 'Pengaturan disimpan dan langsung berlaku.');
         $baris = Setting::find('early_check_in_from');
         $this->assertSame(['07:00', 'time', $this->akun('admin')->id], [$baris->value, $baris->type, $baris->updated_by]);
         $this->assertSame('07.00', ReservasiService::jamEarlyCheckIn());
@@ -190,7 +191,10 @@ class EarlyCheckInTest extends TestCase
         $r = $this->walkIn(['104'], '2026-10-10', '2026-10-12');
 
         $this->get($r->urlStatus())->assertOk()->assertSee('data-early-check-in', false)->assertSee($kalimat);
-        $this->assertStringContainsString('WITA, Sabtu, 10 Okt 2026. '.$kalimat, app(NotifikasiReservasi::class)->teksUangMukaDiterima($r));
+        // WhatsApp uang muka diterima tidak lagi memuat kalimat early check-in (sama seperti email)
+        $wa = app(NotifikasiReservasi::class)->teksUangMukaDiterima($r);
+        $this->assertStringContainsString('Check-in 14.00 · Check-out 12.00 WITA', $wa);
+        $this->assertStringNotContainsString('Early check-in', $wa);
 
         // Sudah menginap: kalimat tidak tampil lagi
         $r->update(['status' => 'checked_in']);

@@ -59,14 +59,16 @@ class PengingatJadwalTest extends TestCase
             $teks = $r['message'];
 
             return $r['target'] === '081234567890'
-                && str_contains($teks, 'Halo Lina')
-                && str_contains($teks, "*Terlambat dirawat*\n• AC Lantai 2: perawatan berikutnya 20 Sep 2026, terlambat 16 hari (CV Sejuk Teknik)")
-                && str_contains($teks, "*Perlu dirawat 7 hari ke depan*\n• AC Aula: perawatan berikutnya 10 Okt 2026, 4 hari lagi")
-                && str_contains($teks, '• AC Lantai 1: perawatan berikutnya 13 Okt 2026, 7 hari lagi')
+                // Pesan internal: judul berkode tanggal, tanpa sapaan, daftar "- "
+                && str_starts_with($teks, "*PENGINGAT PERAWATAN RUTIN · Sel, 6 Okt 2026*\n3 jadwal perawatan rutin perlu dikerjakan.\n\n")
+                && ! str_contains($teks, 'Halo')
+                && str_contains($teks, "*TERLAMBAT DIRAWAT*\n- AC Lantai 2: Min, 20 Sep 2026, terlambat 16 hari (CV Sejuk Teknik)")
+                && str_contains($teks, "*PERLU DIRAWAT 7 HARI KE DEPAN*\n- AC Aula: Sab, 10 Okt 2026, 4 hari lagi")
+                && str_contains($teks, '- AC Lantai 1: Sel, 13 Okt 2026, 7 hari lagi')
                 && ! str_contains($teks, 'jatuh tempo')
                 && ! str_contains($teks, 'WiFi')
                 && ! str_contains($teks, 'Water Heater')
-                && str_contains($teks, route('staf.maintenance.jadwal'));
+                && str_contains($teks, "Catat perawatan:\n".route('staf.maintenance.jadwal'));
         });
 
         Notification::assertSentTo(User::find(2), PesanReservasi::class, fn (PesanReservasi $n) => str_contains($n->subjek, '3 jadwal perlu dirawat')
@@ -83,7 +85,7 @@ class PengingatJadwalTest extends TestCase
 
         $this->artisan('maintenance:pengingat-jadwal')->assertSuccessful();
 
-        Http::assertSent(fn (Request $r) => str_contains($r['message'], 'AC Aula: perawatan berikutnya 06 Okt 2026, hari ini'));
+        Http::assertSent(fn (Request $r) => str_contains($r['message'], '- AC Aula: Sel, 6 Okt 2026, hari ini'));
         Http::assertNotSent(fn (Request $r) => $r['target'] === '081200000020');
         Notification::assertNotSentTo(User::find(20), PesanReservasi::class);
     }

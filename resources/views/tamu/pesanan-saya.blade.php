@@ -17,6 +17,10 @@
 <x-layouts.guest :title="$title">
 <div class="wt-container max-w-[1040px] animate-wt-masuk py-10 sm:py-14"
      x-data="pesananSaya(@js(['data' => $data, 'hariIni' => today()->toDateString(), 'keadaan' => PesananAkun::KEADAAN, 'jenis' => PesananAkun::JENIS]))">
+    {{-- Status yang diubah staf (disetujui, dimasak, diantar, check-in) tampil tanpa muat ulang manual --}}
+    @isset($pantau)
+        <x-pantau-status :url="route('pesanan.versi-akun')" :data="$pantau" />
+    @endisset
 
     {{-- Kepala halaman --}}
     <header>
@@ -25,17 +29,16 @@
         <p class="mb-0 mt-1.5 text-sm text-ink-500">Pantau pesanan kamar, makanan, laundry, dan aula Anda di satu tempat.</p>
     </header>
 
-    {{-- Kode kamar untuk reservasi yang akan atau sedang menginap --}}
-    @if ($kodeKamar->isNotEmpty())
-        <section class="mt-7 grid gap-3 md:grid-cols-2" aria-label="Kode kamar">
-            @foreach ($kodeKamar as $r)
+    {{-- Reservasi yang sedang menginap: pesan makanan dan laundry ke kamar (tautan bertoken reservasi) --}}
+    @if ($menginap->isNotEmpty())
+        <section class="mt-7 grid gap-3 md:grid-cols-2" aria-label="Sedang menginap" data-sedang-menginap>
+            @foreach ($menginap as $r)
                 @php $nomor = $r->rooms->map(fn ($b) => $b->room?->room_number)->filter()->join(', '); @endphp
                 <div class="wt-card flex flex-col gap-3 p-5 shadow-wt-xs">
                     <div class="flex flex-wrap items-center justify-between gap-2 text-[13px]">
                         <span class="font-semibold tabular-nums">{{ $r->reservation_code }}@if ($nomor) · Kamar {{ $nomor }}@endif</span>
                         <span class="text-ink-500">{{ $r->status === 'checked_in' ? 'Sedang menginap' : 'Check-in '.$r->masuk()?->translatedFormat('j M') }}</span>
                     </div>
-                    <x-kode-kamar :reservasi="$r" />
                     @if ($r->status === 'checked_in')
                         <div class="flex flex-wrap gap-2">
                             <a href="{{ $r->urlPesanMakanan() }}" class="inline-flex h-9 items-center rounded-full bg-clay-500 px-4 text-[13px] font-semibold text-cream-50 hover:bg-clay-600 hover:text-cream-50 hover:no-underline">Pesan makanan</a>

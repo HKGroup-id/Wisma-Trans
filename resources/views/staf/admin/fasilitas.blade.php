@@ -48,7 +48,7 @@
         </table>
     </div>
 
-    <x-staf.panel nama="fasilitas">
+    <x-staf.panel nama="fasilitas" ringkas>
         <x-staf.field nama="name" label="Nama fasilitas">
             <input type="text" name="name" x-model="isi.name" @input="hapus('name')" maxlength="80" placeholder="Contoh: Kulkas mini" class="wt-input" :class="pesan('name') && 'is-invalid'">
         </x-staf.field>

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Staf\Layanan;
 
+use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Models\Service;
 use App\Services\Layanan\PesananMakananService;
 use Illuminate\Support\Facades\Gate;
@@ -15,6 +16,8 @@ use Livewire\Component;
  */
 class KetersediaanMenu extends Component
 {
+    use DengarDenyut;
+
     /** semua | habis */
     #[Url(except: 'semua')]
     public string $saring = 'semua';
@@ -45,14 +48,19 @@ class KetersediaanMenu extends Component
         $this->dispatch('toast', teks: $habis ? "{$menu->name} ditandai habis. Pesanan yang sudah masuk tetap diproses." : "{$menu->name} tersedia lagi.", peringatan: $habis);
     }
 
+    /** Menu yang ditandai staf lain di perangkat lain langsung tampil. */
+    protected function areaDenyut(): array
+    {
+        return ['menu'];
+    }
+
     public function render(): View
     {
         $kata = mb_strtolower(trim($this->cari));
         $menu = Service::menuKafe()->orderBy('id')->get();
 
         return view('livewire.staf.layanan.ketersediaan-menu', [
-            'grup' => $menu->filter(fn ($m) => ($this->saring !== 'habis' || $m->habis()) && ($kata === '' || str_contains(mb_strtolower($m->name), $kata)))
-                ->groupBy(fn ($m) => $m->menu_group ?: 'Lainnya'),
+            'grup' => Service::kelompokkan($menu->filter(fn ($m) => ($this->saring !== 'habis' || $m->habis()) && ($kata === '' || str_contains(mb_strtolower($m->name), $kata)))),
             'jumlah' => $menu->count(),
             'jumlahHabis' => $menu->filter->habis()->count(),
             'bolehKelola' => Gate::allows('manage-fnb'),

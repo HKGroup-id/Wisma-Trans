@@ -4,9 +4,12 @@
     $pelanggan = $pengguna?->customer;
     $wa = 'https://wa.me/'.($wisma['whatsapp'] ?? '');
     $tanyaWa = $wa.'?text='.rawurlencode('Halo Wisma Trans, saya ingin bertanya tentang reservasi instansi.');
-    $galat = fn ($f) => $errors->has($f) ? '<span class="mt-1.5 flex text-xs font-medium leading-snug text-status-dirty" role="alert">'.e($errors->first($f)).'</span>' : '';
+    $galat = fn ($f) => $errors->has($f) ? '<span class="mt-1.5 flex text-xs font-medium leading-snug text-status-dirty" role="alert" data-error>'.e($errors->first($f)).'</span>' : '';
     $jumlahAwal = max(1, min(32, (int) old('jumlah', request('kamar')) ?: 1));
     $maksMalam = \App\Services\Reservasi\ReservasiService::MAKS_MALAM_INSTANSI;
+    // "Ajukan kembali" dari pengajuan yang ditolak: instansi dan narahubung sebelumnya lewat query (hanya mengisi formulir)
+    $ulang = fn (string $k, int $maks) => mb_substr(trim((string) (is_string(request($k)) ? request($k) : '')), 0, $maks) ?: null;
+    $instansiAwal = old('instansi', $ulang('instansi', 150) ?? '');
     $ikonWa = fn (int $u) => '<span class="block flex-none bg-current" style="width:'.$u.'px; height:'.$u.'px; -webkit-mask: url('.asset('ds/icons/whatsapp.svg').') center/contain no-repeat; mask: url('.asset('ds/icons/whatsapp.svg').') center/contain no-repeat" aria-hidden="true"></span>';
 @endphp
 <x-layouts.guest title="Pengajuan reservasi instansi">
@@ -22,11 +25,13 @@
                   'peserta' => (int) old('peserta', min(200, $jumlahAwal * 2)),
                   'pesertaDiubah' => old('peserta') !== null,
                   'maksMalam' => $maksMalam,
-                  'instansi' => old('instansi', ''),
+                  'instansi' => $instansiAwal,
                   'catatan' => old('catatan', ''),
               ]))" @resize.window.debounce.150ms="lebar = window.innerWidth"
               class="grid scroll-mt-24 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
             @csrf
+            <x-token-sekali jenis="pengajuan-instansi" />
+            <x-jebakan />
             <div class="wt-card min-w-0">
                 {{-- ① Data instansi dan penanggung jawab --}}
                 <fieldset class="m-0 min-w-0 border-0 p-5 sm:p-6">
@@ -40,18 +45,19 @@
                         <x-tawaran-masuk class="sm:col-span-2" manfaat="data narahubung terisi otomatis" />
                         <label class="block sm:col-span-2">
                             <span class="wt-field-label mb-1.5 block">Nama instansi atau perusahaan</span>
-                            <input type="text" name="instansi" x-model="instansi" value="{{ old('instansi') }}" autocomplete="organization" placeholder="Nama resmi instansi atau perusahaan" class="wt-input h-11 {{ $isian('instansi') }}">
+                            <input type="text" name="instansi" x-model="instansi" value="{{ $instansiAwal }}" autocomplete="organization" placeholder="Nama resmi instansi atau perusahaan" class="wt-input h-11 {{ $isian('instansi') }}">
                             {!! $galat('instansi') !!}
                         </label>
                         @foreach ([
-                            ['name', 'Nama penanggung jawab', 'text', 'name', 'Nama lengkap', '', $pelanggan?->full_name ?? $pengguna?->name],
-                            ['phone', 'Nomor WhatsApp', 'tel', 'tel', '08xxxxxxxxxx', '', $pelanggan?->phone ?? $pengguna?->phone],
-                            ['email', 'Email (opsional)', 'email', 'email', 'Untuk konfirmasi dan tagihan', 'sm:col-span-2', $pelanggan?->email ?? $pengguna?->email],
+                            ['name', 'Nama penanggung jawab', 'text', 'name', 'Nama lengkap', '', $ulang('nama', 100) ?? $pelanggan?->full_name ?? $pengguna?->name],
+                            ['phone', 'Nomor WhatsApp', 'tel', 'tel', '08xxxxxxxxxx', '', $ulang('hp', 20) ?? $pelanggan?->phone ?? $pengguna?->phone],
+                            ['email', 'Email (opsional)', 'email', 'email', 'Untuk konfirmasi dan tagihan', 'sm:col-span-2', $ulang('email', 150) ?? $pelanggan?->email ?? $pengguna?->email],
                         ] as [$f, $label, $type, $auto, $ph, $kolom, $bawaan])
                             <label class="block {{ $kolom }}">
                                 <span class="wt-field-label mb-1.5 block">{{ $label }}</span>
                                 <input type="{{ $type }}" name="{{ $f }}" value="{{ old($f, $bawaan) }}" autocomplete="{{ $auto }}" placeholder="{{ $ph }}" class="wt-input h-11 {{ $isian($f) }}">
                                 {!! $galat($f) !!}
+                                @if ($f === 'email')<span class="mt-1.5 block text-xs leading-snug text-ink-500" data-bantuan-email>Bukti pemesanan dan nota dikirim ke email ini.</span>@endif
                             </label>
                         @endforeach
                     </div>
@@ -133,13 +139,15 @@
                         <span class="wt-field-label mb-1.5 block">Catatan (opsional)</span>
                         <textarea name="catatan" x-model="catatan" rows="3" maxlength="500" placeholder="Tuliskan kebutuhan lain bila ada" class="wt-input {{ $isian('catatan') }}">{{ old('catatan') }}</textarea>
                         {!! $galat('catatan') !!}
+                        <span class="mt-1 block text-right text-xs tabular-nums" :class="catatan.length > 450 ? 'text-status-dirty' : 'text-ink-500'" aria-live="polite" data-hitung-karakter="catatan"><span x-text="catatan.length">0</span>/500</span>
                     </label>
                 </fieldset>
 
                 {{-- Ponsel: ringkasan di atas tombol kirim; tombol menempel di bawah layar selama kartu formulir terlihat --}}
                 <div class="px-5 sm:px-6 lg:hidden">@include('tamu.partials.ringkasan-instansi')</div>
                 <div class="sticky bottom-0 z-10 rounded-b-[6px] border-t border-cream-300 bg-cream-50/95 px-5 pb-4 pt-3 backdrop-blur-sm max-lg:mt-5 sm:px-6 lg:static lg:border-0 lg:bg-transparent lg:pb-6 lg:pt-0 lg:backdrop-blur-none">
-                    <button class="wt-btn-primary h-12 w-full text-[13px] tracking-[.08em]" data-kirim-instansi>Kirim pengajuan</button>
+                    {!! $galat('aksi') !!}
+                    <button class="wt-btn-primary h-12 w-full text-[13px] tracking-[.08em]" data-kirim-instansi data-proses="Mengirim…">Kirim pengajuan</button>
                     <p class="mb-0 mt-2 text-center text-xs text-ink-500">Tidak ada pembayaran sekarang. Kami menghubungi Anda lewat WhatsApp dalam 1×24 jam.</p>
                 </div>
             </div>

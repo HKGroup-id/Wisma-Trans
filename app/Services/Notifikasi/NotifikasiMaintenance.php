@@ -7,6 +7,9 @@ use App\Models\ReservationRoom;
 use App\Models\Room;
 use App\Models\User;
 use App\Notifications\PesanReservasi;
+use App\Support\KirimNanti;
+use App\Support\PesanWa;
+use App\Support\TeksWa;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -48,18 +51,19 @@ class NotifikasiMaintenance
     public function teksManager(MaintenanceRequest $l, bool $foDiberiTahu, ?ReservationRoom $tamu): string
     {
         $l->loadMissing('reporter', 'unit.room', 'room');
-        $teks = "Laporan kerusakan {$l->request_code} (prioritas ".MaintenanceRequest::PRIORITAS[$l->priority].'), '.Str::lower($l->labelStatus())
-            ."\nLokasi: {$l->lokasi()}"
-            ."\nKerusakan: ".Str::limit($l->damage_description, 300);
-        if ($l->blocks_room) {
-            $teks .= "\nKamar tidak bisa dipakai.";
-        }
-        if ($foDiberiTahu) {
-            $teks .= ' Ada tamu'.($tamu ? " {$tamu->reservation->reservation_code}" : '').'; Front Office sudah diminta memindahkan kamarnya.';
-        }
 
-        return $teks."\nPelapor: {$l->reporter?->name}, ".$l->reported_at->translatedFormat('j M Y, H.i').' WITA'
-            ."\n\nTangani di: ".route('staf.maintenance.index');
+        return PesanWa::judul('Laporan kerusakan', $l->request_code)
+            ->pembuka('Prioritas '.MaintenanceRequest::PRIORITAS[$l->priority].', '.Str::lower($l->labelStatus()).'.')
+            ->bagian('Rincian', [
+                'Lokasi' => $l->lokasi(),
+                'Kerusakan' => TeksWa::aman(Str::limit($l->damage_description, 300)),
+                'Kamar' => $l->blocks_room ? 'tidak bisa dipakai' : null,
+                'Tamu' => $foDiberiTahu ? ($tamu ? $tamu->reservation->reservation_code.', ' : '').'Front Office sudah diminta memindahkan kamarnya' : null,
+                'Pelapor' => TeksWa::aman($l->reporter?->name),
+                'Dilaporkan' => PesanWa::waktu($l->reported_at),
+            ])
+            ->tautan('Tangani', route('staf.maintenance.index'))
+            ->teks();
     }
 
     /** Tautan Reservasi: langsung ke reservasi tamu bila diketahui. */
@@ -71,18 +75,22 @@ class NotifikasiMaintenance
     /** $tamu null: kamar terisi tetapi tidak tercatat di reservasi (misalnya check-in manual dari Papan Status). */
     public function teksFrontOffice(MaintenanceRequest $l, Room $kamar, ?ReservationRoom $tamu): string
     {
-        $teks = "Mohon pindahkan tamu: kamar {$kamar->room_number} tidak bisa dipakai karena kerusakan ({$l->request_code}: ".Str::limit($l->damage_description, 120).').';
-        if ($tamu) {
-            $tamu->loadMissing('reservation.customer');
-            $keadaan = $tamu->status === 'checked_in'
-                ? 'sedang menginap sampai '.$tamu->check_out_date->translatedFormat('j M Y')
-                : 'dijadwalkan masuk '.($tamu->check_in_date->lte(today()) ? 'hari ini' : 'besok').' ('.$tamu->rentang().')';
-            $teks .= "\nTamu: {$tamu->reservation->customer?->full_name} ({$tamu->reservation->reservation_code}), {$keadaan}.";
-        } else {
-            $teks .= "\nKamar sedang terisi tamu.";
-        }
+        $tamu?->loadMissing('reservation.customer');
 
-        return $teks."\nPindahkan ke kamar lain dengan tipe yang sama lewat menu Reservasi: ".self::urlReservasi($tamu);
+        return PesanWa::judul('Pindahkan tamu', $l->request_code)
+            ->pembuka("Kamar {$kamar->room_number} tidak bisa dipakai karena kerusakan. Mohon pindahkan tamu ke kamar lain dengan tipe yang sama.")
+            ->bagian('Rincian', [
+                'Kamar' => $kamar->room_number,
+                'Kerusakan' => TeksWa::aman(Str::limit($l->damage_description, 120)),
+                'Tamu' => $tamu ? TeksWa::aman($tamu->reservation->customer?->full_name).' ('.$tamu->reservation->reservation_code.')' : 'kamar sedang terisi, tidak tercatat di reservasi',
+                'Keadaan' => match (true) {
+                    $tamu === null => null,
+                    $tamu->status === 'checked_in' => 'sedang menginap sampai '.PesanWa::tanggal($tamu->check_out_date),
+                    default => 'dijadwalkan masuk '.($tamu->check_in_date->lte(today()) ? 'hari ini' : 'besok').' ('.$tamu->rentang().')',
+                },
+            ])
+            ->tautan('Proses di Reservasi', self::urlReservasi($tamu))
+            ->teks();
     }
 
     /**
@@ -120,8 +128,13 @@ class NotifikasiMaintenance
         };
     }
 
-    /** WhatsApp dan email; baris email mengikuti baris teks WhatsApp (tautan diganti tombol). */
+    /** WhatsApp dan email setelah respons (KirimNanti); baris email mengikuti baris teks WhatsApp (tautan diganti tombol). */
     private function kirim(User $ke, string $teks, string $subjek, string $tombol, string $url): void
+    {
+        KirimNanti::jalankan(fn () => $this->kirimSekarang($ke, $teks, $subjek, $tombol, $url));
+    }
+
+    private function kirimSekarang(User $ke, string $teks, string $subjek, string $tombol, string $url): void
     {
         try {
             $this->wa->kirim($ke->phone, $teks);
@@ -129,8 +142,7 @@ class NotifikasiMaintenance
             Log::warning('Pemberitahuan maintenance via WhatsApp gagal', ['user' => $ke->id, 'pesan' => $e->getMessage()]);
         }
         try {
-            $baris = collect(explode("\n", $teks))->filter()->reject(fn ($b) => str_contains($b, 'http'))->values()->all();
-            $ke->notify(new PesanReservasi($subjek, 'Halo '.Str::before($ke->name, ' ').',', $baris, $tombol, $url));
+            $ke->notify(new PesanReservasi($subjek, 'Halo '.Str::before($ke->name, ' ').',', PesanWa::barisEmail($teks), $tombol, $url));
         } catch (Throwable $e) {
             Log::warning('Pemberitahuan maintenance via email gagal', ['user' => $ke->id, 'pesan' => $e->getMessage()]);
         }

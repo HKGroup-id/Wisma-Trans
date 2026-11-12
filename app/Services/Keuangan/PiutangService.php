@@ -8,11 +8,15 @@ use App\Models\Institution;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\Reservation;
+use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Services\Reservasi\FolioService;
 use App\Support\Nomor;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Piutang instansi. "Tagihan" = nota kredit instansi yang belum masuk tagihan bulanan, atau tagihan bulanan (statement).
@@ -22,6 +26,9 @@ use Illuminate\Support\Facades\DB;
 class PiutangService
 {
     public const UMUR = ['belum' => 'Belum jatuh tempo', '1-30' => '1–30 hari', '31-60' => '31–60 hari', '60+' => '> 60 hari'];
+
+    /** Instansi jatuh tempo setelah check-out yang menginap lebih dari sekian malam ditagih per sekian malam selama menginap. */
+    public const MALAM_PER_PERIODE = 30;
 
     public function __construct(private NotaService $nota) {}
 
@@ -212,32 +219,101 @@ class PiutangService
     }
 
     /**
-     * Nota periode menginap panjang instansi tagihan bulanan: untuk reservasi yang masih menginap, setiap periode yang sudah
-     * berakhir (period_end < hari ini) dan belum bernota dibuatkan nota kredit berisi malam dalam periode itu saja.
-     * Reservasi yang sudah check-out tidak diproses, karena check-out sudah menagih semua malamnya.
+     * Periode tagih menginap panjang instansi yang memuat $tanggal, menurut skema reservasi; null bila skema tidak
+     * menagih per periode selama menginap.
+     *   monthly_fixed_date  periode tagihan bulanan instansi (Institution::periodeTagihan)
+     *   due_after_checkout  blok MALAM_PER_PERIODE malam dihitung dari tanggal masuk (malam ke-1–30, 31–60, ...)
+     *
+     * @return array{mulai: CarbonImmutable, akhir: CarbonImmutable, terbit: CarbonImmutable}|null
+     */
+    public static function periodeMenginap(Reservation $r, CarbonInterface $tanggal): ?array
+    {
+        $masuk = $r->masuk();
+
+        return match (FolioService::skemaTagih($r)) {
+            'monthly_fixed_date' => $r->institution?->periodeTagihan($tanggal),
+            'due_after_checkout' => $masuk ? self::blokMalam($masuk, $tanggal) : null,
+            default => null,
+        };
+    }
+
+    /**
+     * Blok MALAM_PER_PERIODE malam yang memuat malam $tanggal, dihitung dari $masuk. period_end = malam terakhir blok
+     * (inklusif), sama seperti periode tagihan bulanan; nota diterbitkan sehari setelahnya.
+     *
+     * @return array{mulai: CarbonImmutable, akhir: CarbonImmutable, terbit: CarbonImmutable}
+     */
+    public static function blokMalam(CarbonInterface $masuk, CarbonInterface $tanggal): array
+    {
+        $awal = CarbonImmutable::parse($masuk->toDateString());
+        $hari = (int) $awal->diffInDays(CarbonImmutable::parse($tanggal->toDateString()), false);
+        $mulai = $awal->addDays(intdiv(max(0, $hari), self::MALAM_PER_PERIODE) * self::MALAM_PER_PERIODE);
+        $akhir = $mulai->addDays(self::MALAM_PER_PERIODE - 1);
+
+        return ['mulai' => $mulai, 'akhir' => $akhir, 'terbit' => $akhir->addDay()];
+    }
+
+    /** "malam ke-31–60" untuk blok malam due_after_checkout. */
+    public static function teksMalamKe(Reservation $r, CarbonInterface $mulai, CarbonInterface $akhir): string
+    {
+        $awal = CarbonImmutable::parse($r->masuk()?->toDateString() ?? $mulai->toDateString());
+        $ke = fn (CarbonInterface $t) => (int) $awal->diffInDays(CarbonImmutable::parse($t->toDateString()), false) + 1;
+
+        return 'malam ke-'.$ke($mulai).'–'.$ke($akhir);
+    }
+
+    /** Reservasi instansi yang menginap ditagih per periode: tagihan bulanan dengan tanggal tagih, atau jatuh tempo > 30 malam. */
+    public static function ditagihPerPeriode(Reservation $r): bool
+    {
+        return match (FolioService::skemaTagih($r)) {
+            'monthly_fixed_date' => (bool) $r->institution?->billing_day,
+            'due_after_checkout' => $r->masuk() && $r->keluar() && (int) $r->masuk()->diffInDays($r->keluar()) > self::MALAM_PER_PERIODE,
+            default => false,
+        };
+    }
+
+    /**
+     * Nota periode menginap panjang instansi: untuk reservasi yang masih menginap, setiap periode yang sudah berakhir
+     * (period_end < hari ini) dan belum bernota dibuatkan nota kredit berisi malam dalam periode itu saja.
+     * Tagihan bulanan memakai periode tanggal tagih (tanpa jatuh tempo; masuk draft tagihan bulanan). Jatuh tempo setelah
+     * check-out yang menginap lebih dari 30 malam ditagih per 30 malam: jatuh tempo = terbit + due_days, dan nota dikirim
+     * ke narahubung instansi. Reservasi yang sudah check-out tidak diproses, karena check-out sudah menagih sisa malamnya.
      */
     public function notaPeriode(): int
     {
         $n = 0;
         Reservation::with('institution', 'rooms.room', 'rooms.roomType')->where('status', 'checked_in')->whereNotNull('institution_id')->get()
-            ->filter(fn (Reservation $r) => FolioService::skemaTagih($r) === 'monthly_fixed_date' && $r->institution?->billing_day)
+            ->filter(fn (Reservation $r) => self::ditagihPerPeriode($r))
             ->each(function (Reservation $r) use (&$n) {
-                $p = $r->institution->periodeTagihan($r->masuk());
-                while ($p['akhir']->lt(today())) {
-                    if ($this->buatNotaPeriode($r, $p)) {
+                $p = self::periodeMenginap($r, $r->masuk());
+                while ($p && $p['akhir']->lt(today())) {
+                    if ($nota = $this->buatNotaPeriode($r, $p)) {
                         $n++;
+                        if ($nota->due_date !== null) {
+                            $this->kirimNotaPeriode($nota);
+                        }
                     }
-                    $p = $r->institution->periodeTagihan($p['akhir']->addDay());
+                    $p = self::periodeMenginap($r, $p['akhir']->addDay());
                 }
             });
 
         return $n;
     }
 
+    /** Nota periode jatuh tempo dikirim ke narahubung instansi lewat pengiriman nota yang sama dengan kirim ulang nota. */
+    private function kirimNotaPeriode(Invoice $nota): void
+    {
+        try {
+            app(NotifikasiReservasi::class)->kirimNota($nota);
+        } catch (Throwable $e) {
+            Log::warning('Nota periode menginap gagal dikirim', ['nota' => $nota->invoice_number, 'pesan' => $e->getMessage()]);
+        }
+    }
+
     private function buatNotaPeriode(Reservation $r, array $p): ?Invoice
     {
         return DB::transaction(function () use ($r, $p) {
-            $r = Reservation::whereKey($r->id)->lockForUpdate()->first();
+            $r = Reservation::with('institution')->whereKey($r->id)->lockForUpdate()->first();
             $ada = $r->invoices()->where('invoice_type', 'stay')->where('status', '!=', 'cancelled')
                 ->whereDate('period_start', $p['mulai']->toDateString())->exists();
             if ($r->status !== 'checked_in' || $ada) {
@@ -249,6 +325,8 @@ class PiutangService
             if ($malam === 0) {
                 return null;
             }
+            $jatuhTempo = FolioService::skemaTagih($r) === 'due_after_checkout';
+            $rentang = $p['mulai']->translatedFormat('j M').' – '.$p['akhir']->translatedFormat('j M Y');
             $nota = Invoice::create([
                 'invoice_number' => Nomor::nota(),
                 'invoice_type' => 'stay',
@@ -259,8 +337,11 @@ class PiutangService
                 'issue_date' => today()->toDateString(),
                 'period_start' => $p['mulai']->toDateString(),
                 'period_end' => $p['akhir']->toDateString(),
+                'due_date' => $jatuhTempo ? today()->addDays(TagihanBulananService::hariJatuhTempo($r->institution))->toDateString() : null,
                 'status' => 'issued',
-                'note' => 'Menginap '.$r->reservation_code.' periode '.$p['mulai']->translatedFormat('j M').' – '.$p['akhir']->translatedFormat('j M Y'),
+                'note' => $jatuhTempo
+                    ? 'Menginap '.$r->reservation_code.' '.self::teksMalamKe($r, $p['mulai'], $p['akhir']).' ('.$rentang.')'
+                    : 'Menginap '.$r->reservation_code.' periode '.$rentang,
             ]);
 
             return $this->nota->susunKamar($nota, $r, $p['mulai'], $p['akhir']);

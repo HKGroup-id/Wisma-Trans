@@ -77,9 +77,20 @@ class RoomStatusServiceTest extends TestCase
         $this->assertSame($log + 2, $this->jumlahLog('203'));
     }
 
-    public function test_ST05_fo_mencatat_check_out_manual(): void
+    public function test_ST05_check_out_hanya_lewat_proses_check_out_bukan_manual(): void
     {
-        $this->assertSame(RoomStatus::VacantDirty, $this->ubah('204', RoomStatus::VacantDirty, 'fo')->status);
+        // Terisi → Kosong kotor dan Siap → Terisi tidak bisa diubah manual oleh peran mana pun
+        foreach ([['204', RoomStatus::VacantDirty], ['101', RoomStatus::OccupiedClean]] as [$nomor, $ke]) {
+            try {
+                $this->ubah($nomor, $ke, 'fo');
+                $this->fail('Perubahan manual seharusnya ditolak.');
+            } catch (ValidationException $e) {
+                $this->assertStringContainsString('tidak diizinkan', $e->errors()['status'][0]);
+            }
+        }
+        // Proses check-out (sumber 'check-out') tetap memakai tabel perpindahan yang sama
+        app(RoomStatusService::class)->change($this->kamar('204'), RoomStatus::VacantDirty, 'Check-out RSV-0001', $this->akun('fo'), 'check-out');
+        $this->assertSame(RoomStatus::VacantDirty, $this->kamar('204')->status);
     }
 
     public function test_ST06_hk_tidak_boleh_mencatat_check_out(): void
@@ -142,11 +153,11 @@ class RoomStatusServiceTest extends TestCase
 
     public function test_ST14_peran_gabungan_fo_dan_hk_mendapat_hak_keduanya(): void
     {
-        $this->ubah('204', RoomStatus::VacantDirty, 'fo_hk');   // hak FO
-        $this->ubah('204', RoomStatus::Cleaning, 'fo_hk');      // hak HK
-        $kamar = $this->ubah('204', RoomStatus::Available, 'fo_hk');
+        $this->ubah('204', RoomStatus::OccupiedDirty, 'fo_hk');   // tamu minta dibersihkan (FO/HK)
+        $this->ubah('204', RoomStatus::Cleaning, 'fo_hk');        // hak HK
+        $kamar = $this->ubah('204', RoomStatus::OccupiedClean, 'fo_hk');
 
-        $this->assertSame(RoomStatus::Available, $kamar->status);
+        $this->assertSame(RoomStatus::OccupiedClean, $kamar->status);
     }
 
     public function test_ST16_kamar_nonaktif_tidak_bisa_diganti_statusnya(): void
@@ -165,7 +176,9 @@ class RoomStatusServiceTest extends TestCase
 
     public function test_DS02_dari_occupied_dirty_ke_vacant_dirty_waktu_lama_dipertahankan(): void
     {
-        $kamar = $this->ubah('203', RoomStatus::VacantDirty, 'fo');
+        $kamar = $this->kamar('203');
+        app(RoomStatusService::class)->change($kamar, RoomStatus::VacantDirty, 'Check-out', $this->akun('fo'), 'check-out');
+        $kamar->refresh();
 
         $this->assertSame('2026-10-06 09:30:00', $kamar->dirty_since->format('Y-m-d H:i:s'));
     }

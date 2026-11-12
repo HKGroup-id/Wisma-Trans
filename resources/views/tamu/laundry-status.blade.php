@@ -24,7 +24,11 @@
 
 <x-layouts.guest :title="$title">
 <div @class(['wt-container animate-wt-masuk py-10 sm:py-14', 'max-w-[980px]' => $bayar, 'max-w-[760px]' => ! $bayar])
-     x-data="{ init() { @if ($pantau) setInterval(() => { if (document.visibilityState === 'visible') location.reload(); }, 30000); @endif } }">
+     x-data>
+    {{-- Status dari laundry tampil tanpa muat ulang manual (StatusTamu::pesanan, dicek tiap 10 detik) --}}
+    @if ($pantau)
+        <x-pantau-status :url="route('pesanan.versi', array_filter(['kode' => $order->kodeUrl(), 't' => $hanyaLihat ? null : $order->access_token]))" :data="\App\Services\Realtime\StatusTamu::pesanan($order)" />
+    @endif
 
     @auth
         <a href="{{ route('pesanan') }}" class="mb-4 inline-flex items-center gap-1.5 text-[13px] text-ink-500 hover:text-clay-600">
@@ -103,16 +107,33 @@
 
     @unless ($bayar)
         <div class="wt-card mt-8 overflow-hidden">
-            <div class="flex items-center justify-between gap-4 px-5 py-3.5 text-sm">
+            @php
+                // Belum ditimbang: perkiraan berat × harga dengan rumus tagihan yang sama (LaundryService::hitung, minimal 2 kg)
+                $perkiraan = ! $ditimbang && ! $batal && $item ? \App\Services\Layanan\LaundryService::hitung((float) $item->quantity, (float) $item->unit_price) : null;
+            @endphp
+            <div class="flex items-center justify-between gap-4 px-5 py-3.5 text-sm" @if ($perkiraan) data-perkiraan-laundry @endif>
                 <div>
                     <div class="font-semibold">{{ $item?->service?->name }}</div>
-                    <div class="text-xs text-ink-500">{{ $item?->note }} · {{ $rp($item?->unit_price) }}/kg</div>
+                    @if ($perkiraan)
+                        <div class="text-xs tabular-nums text-ink-500">Perkiraan {{ \App\Services\Layanan\LaundryService::kg($perkiraan['ditagih']) }} × {{ $rp($perkiraan['harga']) }}/kg</div>
+                    @else
+                        <div class="text-xs text-ink-500">{{ $item?->note }} · {{ $rp($item?->unit_price) }}/kg</div>
+                    @endif
                 </div>
                 <div class="text-right">
-                    <div class="font-display text-lg font-extrabold tabular-nums">{{ $ditimbang ? $rp($item?->subtotal) : '±'.$rp($item?->subtotal) }}</div>
-                    <div class="text-xs text-ink-500">{{ $ditimbang ? 'hasil timbang' : 'menunggu ditimbang' }}</div>
+                    @if ($perkiraan)
+                        <div class="text-[11px] font-semibold uppercase tracking-[.06em] text-ink-500">Perkiraan</div>
+                        <div class="font-display text-lg font-extrabold tabular-nums">{{ $rp($perkiraan['subtotal']) }}</div>
+                        <div class="text-xs text-ink-500">menunggu ditimbang</div>
+                    @else
+                        <div class="font-display text-lg font-extrabold tabular-nums">{{ $rp($item?->subtotal) }}</div>
+                        <div class="text-xs text-ink-500">{{ $ditimbang ? 'hasil timbang' : '' }}</div>
+                    @endif
                 </div>
             </div>
+            @if ($perkiraan)
+                <div class="border-t border-cream-300 px-5 py-2.5 text-xs text-ink-500">Hanya perkiraan; tagihan mengikuti hasil timbang (minimal {{ \App\Services\Layanan\LaundryService::kg(\App\Services\Layanan\LaundryService::MIN_KG) }}).</div>
+            @endif
             @if ($order->note)
                 <div class="border-t border-cream-300 px-5 py-3 text-sm"><span class="text-ink-500">Catatan:</span> {{ $order->note }}</div>
             @endif
@@ -122,7 +143,7 @@
                     @if ($order->payment_mode === 'charge_to_room')
                         Ditagihkan ke kamar {{ $kamar }}
                     @elseif ($bayarBerhasil)
-                        Lunas · {{ Payment::METHODS[$bayarBerhasil->method] ?? $bayarBerhasil->method }}
+                        Lunas · {{ $bayarBerhasil->labelMetode() }}
                     @elseif ($order->invoice)
                         Belum dibayar
                     @else

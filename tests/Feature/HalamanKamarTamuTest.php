@@ -123,7 +123,7 @@ class HalamanKamarTamuTest extends TestCase
             ->assertSee('Kamar nyaman dan bersih untuk istirahat setelah perjalanan dinas atau liburan singkat. Pilihan tepat dengan harga terbaik.')
             ->assertSeeInOrder(['Standard Room', 'Sarapan 2 orang', 'Air panas', 'Kulkas mini', 'Family Room', 'Sarapan hingga 4 orang', '3 pilihan kasur', 'Kulkas mini'])
             ->assertSee('Harga per kamar per malam, termasuk pajak &amp; sarapan', false)->assertDontSee('data-pita-info', false)->assertDontSee('data-poin-kamar', false)
-            ->assertSee('Uang muka 50% dibayar online')->assertSee('Check-in mulai 14.00 WITA, check-out paling lambat 12.00 WITA')
+            ->assertSee('Uang muka 50% secara online')->assertSee('Check-in 14.00 · Check-out 12.00')
             ->assertSee('Pilih tanggal untuk cek ketersediaan')->assertDontSee('data-sisa-kamar', false);
 
         // Tipe tanpa entri keunggulan tidak menampilkan barisnya
@@ -136,14 +136,53 @@ class HalamanKamarTamuTest extends TestCase
             ['setting_key' => 'check_out_time', 'value' => '11:00', 'type' => 'time', 'description' => 'Jam check-out'],
         ]);
         Cache::forget('settings.all');
-        Livewire::test(DaftarKamar::class)->assertSee('Uang muka 30% dibayar online')->assertSee('Check-in mulai 13.00 WITA, check-out paling lambat 11.00 WITA')
-            ->assertDontSee('Uang muka 50%');
+        Livewire::test(DaftarKamar::class)->assertSee('Uang muka 30% secara online')->assertSee('Check-in 13.00 · Check-out 11.00')
+            ->assertSee('Batal gratis sampai H-1 pukul 13.00')->assertDontSee('Uang muka 50%');
 
-        // Halaman detail: deskripsi lengkap dan keunggulan
+        // Halaman detail: ringkasan di bawah judul (data tipe + keunggulan yang belum tersebut), deskripsi di Tentang kamar
         Livewire::test(DetailKamar::class, ['kode' => 'fam'])
-            ->assertSee('Kamar luas untuk keluarga atau rombongan kecil, dengan pilihan kasur yang fleksibel. Semua bisa beristirahat dengan nyaman di satu kamar.')
-            ->assertSeeInOrder(['Family Room', 'Sarapan hingga 4 orang', '3 pilihan kasur', 'Kulkas mini'])
-            ->assertSee('data-keunggulan', false);
+            ->assertSeeInOrder(['Family Room', 'Hingga 4 dewasa + 2 anak', '3 pilihan kasur', 'Sarapan untuk 4 orang', 'Kulkas mini', 'Tentang kamar',
+                'Kamar luas untuk keluarga atau rombongan kecil, dengan pilihan kasur yang fleksibel. Semua bisa beristirahat dengan nyaman di satu kamar.'])
+            ->assertSee('data-keunggulan', false)->assertDontSee('Sarapan hingga 4 orang');
+    }
+
+    public function test_DK06b_kartu_sebelum_memesan_dan_ajakan_instansi(): void
+    {
+        // Empat ketentuan dari pengaturan; uang muka mengikuti batas bayar terbaru (jam setelah memesan atau jam check-in)
+        Livewire::test(DaftarKamar::class)
+            ->assertSeeInOrder(['Sebelum memesan', 'Ketentuan singkat menginap di Wisma Trans'])->assertDontSee('Waktu WITA')
+            ->assertSeeInOrder(['Jam menginap', 'Check-in 14.00 · Check-out 12.00', 'Early check-in mulai 06.00 bila kamar siap.',
+                'Pembayaran', 'Uang muka 50% secara online', 'Bayar dalam 24 jam setelah memesan, atau sebelum jam check-in bila lebih dulu. Sisanya saat check-out.',
+                'Pembatalan', 'Batal gratis sampai H-1 pukul 14.00', 'Uang muka dikembalikan 100% sebelum batas.',
+                'Kamar', 'Jenis kasur dijamin', 'Sesuai pilihan Anda saat memesan.',
+                // Baris bawah: pertanyaan, tombol ke /kontak, lalu ketentuan lengkap
+                'Ada pertanyaan sebelum memesan?', 'Hubungi resepsionis', 'Lihat ketentuan lengkap'])
+            ->assertDontSee('Check-out 12.00 WITA')->assertSee('href="'.route('kontak').'" class="inline-flex min-h-11', false)
+            ->assertSee('md:grid-cols-2 md:grid-rows-2', false)
+            // Tanpa tanggal: modal kebijakan berisi aturan umum tanpa tanggal dan nominal
+            ->assertSee('data-kebijakan-umum', false)->assertSee('Pembatalan gratis sebelum <strong>H-1 pukul 14.00 WITA</strong>. Uang muka dikembalikan 100%.', false)
+            ->assertSee('paling lambat <strong>H-1 pukul 14.00 WITA</strong>', false)
+            // Ajakan instansi
+            ->assertSee('Instansi &amp; rombongan', false)->assertSee('Menginap bersama tim atau rombongan?')
+            ->assertSeeInOrder(['Tanpa uang muka online, tagihan mengikuti skema penagihan instansi', 'Ketersediaan kamar dan harga dikonfirmasi oleh Manager',
+                'Bukti pemesanan resmi untuk instansi setelah disetujui', 'Ajukan pemesanan instansi', 'Sudah mengajukan? Cek status pengajuan'])
+            ->assertSee('href="'.route('instansi').'"', false)->assertSee('href="'.route('cek').'"', false);
+        $this->assertSame(4, substr_count(Livewire::test(DaftarKamar::class)->html(), 'data-ketentuan'));
+
+        // Dengan tanggal: batas bertanggal
+        Livewire::test(DaftarKamar::class, ['masuk' => '2026-10-20', 'keluar' => '2026-10-22'])
+            ->assertDontSee('data-kebijakan-umum', false)->assertSee('Pembatalan gratis sebelum <strong>Sen, 19 Okt 2026 pukul 14.00 WITA</strong>', false);
+
+        // Batas bayar, batas batal, dan persen pengembalian mengikuti pengaturan
+        DB::table('settings')->insert([
+            ['setting_key' => 'dp_due_hours', 'value' => '12', 'type' => 'integer', 'description' => 'Batas bayar'],
+            ['setting_key' => 'cancellation_min_days', 'value' => '2', 'type' => 'integer', 'description' => 'Batas batal'],
+            ['setting_key' => 'cancellation_refund_percent', 'value' => '50', 'type' => 'integer', 'description' => 'Pengembalian'],
+        ]);
+        Cache::forget('settings.all');
+        Livewire::test(DaftarKamar::class)
+            ->assertSee('Bayar dalam 12 jam setelah memesan')->assertSee('Batal sampai H-3 pukul 14.00')->assertDontSee('Batal gratis')
+            ->assertSee('Uang muka dikembalikan 50% sebelum batas.');
     }
 
     public function test_DK03_semua_penuh_menampilkan_pesan_dan_whatsapp(): void
@@ -192,7 +231,7 @@ class HalamanKamarTamuTest extends TestCase
     public function test_DT01_detail_pilih_kasur_mengisi_bar_ringkasan(): void
     {
         $d = Livewire::test(DetailKamar::class, ['kode' => 'dlx', 'masuk' => '2026-10-06', 'keluar' => '2026-10-09', 'tamu' => '2-0_2-0'])
-            ->assertSee('Tersedia untuk 3 malam')->assertDontSee('Sisa 15 kamar')->assertDontSee('data-bar-pilihan', false)
+            ->assertDontSee('kamar untuk tanggal ini')->assertDontSee('data-bar-pilihan', false)
             ->call('pilihKasur', 'DLX', 'twin_double')->call('pilihKasur', 'DLX', 'king')
             ->assertSee('Deluxe · Twin Double × 1')->assertSee('Deluxe · King Bed × 1')
             ->assertSee('Rp2.760.000')->assertSee('Lihat kamar lain')

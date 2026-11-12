@@ -20,6 +20,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\Concerns\DataContohWisma;
 use Tests\TestCase;
@@ -111,7 +112,7 @@ class LayananFnbTest extends TestCase
     {
         $this->postJson(route('resto.pesan'), [
             'items' => $items ?? [['id' => $this->nasi->id, 'qty' => 1, 'note' => 'tidak pedas']],
-            'name' => 'Dian Permata', 'phone' => '081234567890', 'serving_type' => 'take_away', 'metode' => 'bca',
+            'name' => 'Dian Permata', 'phone' => '081234567890', 'serving_type' => 'take_away', 'metode' => 'bca_va',
         ])->assertOk();
 
         return ServiceOrder::latest('id')->firstOrFail();
@@ -170,7 +171,8 @@ class LayananFnbTest extends TestCase
         // Menu sidebar dan kartu dasbor
         $this->actingAs($this->akun('fnb'))->get(route('staf.dashboard'))
             ->assertSee(route('staf.fnb.papan'))->assertSee(route('staf.fnb.kasir'))
-            ->assertSeeInOrder(['Pesanan aktif', '1', 'Terlambat', '0', 'Menunggu pembayaran', '0', 'Menu habis', '0']);
+            // Dashboard F&B: kartu Antrean dapur berisi pesanan yang sedang diproses, kartu Menu habis kosong
+            ->assertSeeInOrder(['Antrean dapur', $o->order_code, 'Diproses', 'Siap'])->assertSee('Semua menu tersedia.');
         $this->actingAs($this->akun('fo'))->get(route('staf.dashboard'))->assertSee(route('staf.fnb.kasir'))->assertDontSee(route('staf.fnb.papan'));
     }
 
@@ -206,7 +208,8 @@ class LayananFnbTest extends TestCase
         $this->assertSame('in_progress', $o->fresh()->status);
         $papan->call('siap', $o->id)->assertHasNoErrors();
         $this->assertSame('ready', $o->fresh()->status);
-        Http::assertSent(fn (Request $q) => str_contains((string) $q['message'], "pesanan {$o->order_code} sudah siap"));
+        Http::assertSent(fn (Request $q) => str_starts_with((string) $q['message'], "*PESANAN MAKANAN · {$o->order_code}*\n")
+            && str_contains((string) $q['message'], 'pesanan Anda sudah siap. Silakan ambil di restoran Wisma Trans.'));
 
         // Detail tamu luar berstatus Siap: tautan kirim ulang WhatsApp
         $papan->call('open', $o->id)->assertSee('Kirim ulang WhatsApp');
@@ -264,7 +267,8 @@ class LayananFnbTest extends TestCase
     {
         // Tamu menginap, tagihan kamar: tanpa nota, langsung masuk dapur
         $kasir = Livewire::actingAs($this->akun('fnb'))->test(Kasir::class);
-        $this->assertSame([$this->kamar205->id => '205 · Budi Santoso (RSV-0012)'], $kasir->viewData('kamarTerisi')->all());
+        $this->assertSame([$this->kamar205->id => ['nomor' => '205', 'nama' => 'Budi Santoso', 'kode' => 'RSV-0012', 'tipe' => 'Deluxe',
+            'keluar' => $this->kamar205->check_out_date->translatedFormat('j M')]], $kasir->viewData('kamarTerisi')->all());
         // Tata letak: pencarian menempel selebar kolom menu; panel Pesanan bertinggi tetap dengan isi bergulir dan kaki Total + tombol
         $kasir->assertSee('data-cari-kasir', false)->assertDontSee('max-w-[360px]', false)
             ->assertSee('data-panel-kasir', false)->assertSee('data-isi-panel', false)->assertSee('lg:overflow-y-auto', false)
@@ -283,12 +287,54 @@ class LayananFnbTest extends TestCase
         $fo = $this->akun('fo');
         Livewire::actingAs($fo)->test(Kasir::class)
             ->set('jenis', 'luar')->set('nama', 'Yudi Kurniawan')->set('hp', '082199887766')
-            ->call('tambah', $this->teh->id)->set('metode', 'cash')
+            ->call('tambah', $this->teh->id)->set('metode', 'cash')->set('diterima', '20.000')
             ->call('simpan')->assertHasNoErrors()->assertSet('terakhir.kode', 'ORD/2026/10/0002')->assertSee('Kirim lewat WhatsApp');
         $o = ServiceOrder::with('invoice.payments')->latest('id')->first();
         $this->assertSame(['pay_now', 'paid', 'outside_guest'], [$o->payment_mode, $o->invoice->status, $o->order_type]);
         $this->assertDatabaseHas('payments', ['invoice_id' => $o->invoice_id, 'method' => 'cash', 'status' => 'success', 'received_by' => $fo->id, 'amount' => 10000]);
         $this->assertTrue(PesananMakananService::diDapur()->whereKey($o->id)->exists());
+    }
+
+    public function test_06c_kasir_tab_kategori_kartu_menu_dan_tombol_kurang(): void
+    {
+        $this->teh->update(['menu_group' => 'Teh']);
+        if (Service::adaPenandaRekomendasi()) {
+            $this->nasi->update(['is_recommended' => true]);
+        }
+        $kasir = Livewire::actingAs($this->akun('fnb'))->test(Kasir::class);
+
+        // Tab teks: Semua, Rekomendasi, lalu tiap kelompok menu (urutan Service::kelompokkan); judul kategori tidak kapital, berisi jumlah menu
+        $kasir->assertSeeHtmlInOrder(['data-tab-kategori', '>Semua</button>', '>Rekomendasi</button>', '>Teh</button>', '>Makanan Utama</button>'])
+            ->assertSeeHtml('Makanan Utama <span class="ml-1.5 font-normal text-[#B9A897]">2</span>')
+            ->assertSee('data-lencana-chef', false)->assertSee('CHEF')->assertDontSee('uppercase tracking-[.08em]', false);
+        $kasir->set('kategori', 'Teh')->assertSee('Teh Manis')->assertDontSee('Nasi Goreng');
+        $kasir->set('kategori', 'rekomendasi')->assertSee('Nasi Goreng')->assertDontSee('Teh Manis');
+        $kasir->set('kategori', 'tidak-ada')->assertSee('Teh Manis')->assertSee('Nasi Goreng');
+
+        // Tombol simpan nonaktif dengan alasan; pil "− n +" di kartu; kurang() menghapus porsi terakhir
+        $kasir->set('kategori', 'semua')->assertSeeHtml('data-alasan-kasir>Keranjang masih kosong</p>')
+            ->call('tambah', $this->nasi->id)->call('tambah', $this->nasi->id)
+            ->assertSee('data-pil-jumlah', false)->assertSee('2 porsi')->assertSeeHtml('data-alasan-kasir>Pilih kamar tamu</p>')
+            ->call('kurang', $this->nasi->id)->assertSet('keranjang.'.$this->nasi->id.'.qty', '1')
+            ->call('kurang', $this->nasi->id)->assertSet('keranjang', [])->call('kurang', $this->nasi->id)->assertSet('keranjang', []);
+
+        // Kartu kamar terpilih: nomor, nama tamu, tipe, dan tanggal keluar
+        $kasir->call('tambah', $this->teh->id)->set('kamar', (string) $this->kamar205->id)
+            ->assertSeeHtmlInOrder(['data-pilih-kamar', '205</span>', 'Budi Santoso', 'Deluxe · s.d. '.$this->kamar205->check_out_date->translatedFormat('j M')])
+            ->assertSeeHtml('data-alasan-kasir></p>')->assertSee('Simpan pesanan')
+            // Penyajian satu baris: 3 kolom untuk tamu menginap, 2 kolom untuk tamu luar; daftar item tidak bisa digeser ke samping
+            ->assertSeeHtml('class="grid gap-2 grid-cols-3" data-pilih-penyajian')->assertSee('overflow-x-hidden', false)
+            // Tanpa pesanan yang belum dibayar dan tanpa jadwal: kedua bagian tidak tampil
+            ->assertDontSee('data-menunggu-bayar', false)->assertDontSee('data-kolom-terjadwal', false);
+        $kasir->set('jenis', 'luar')->assertSeeHtml('data-alasan-kasir>Isi nama dan nomor WhatsApp tamu</p>')
+            ->assertSeeHtml('class="grid gap-2 grid-cols-2" data-pilih-penyajian')->assertDontSee('Antar ke kamar');
+
+        // Menu habis: lencana Habis, tidak ada tombol tambah
+        $this->teh->update(['is_sold_out' => true]);
+        $html = Livewire::actingAs($this->akun('fnb'))->test(Kasir::class)->html();
+        $kartu = Str::before(Str::after($html, 'wire:key="menu-'.$this->teh->id.'"'), '</p>');
+        $this->assertStringContainsString('data-habis', $kartu);
+        $this->assertStringNotContainsString('wire:click', $kartu);
     }
 
     public function test_06b_kasir_menolak_isian_yang_tidak_sah(): void
@@ -306,7 +352,7 @@ class LayananFnbTest extends TestCase
         $this->assertSame('Kamar ini tidak sedang ditempati.', $t->errors()->first('kamar'));
 
         // Menu harga pasar: tanpa harga ditolak, dengan harga diterima
-        $t = $kasir()->call('tambah', $this->ikan->id)->assertSee('Harga sesuai ukuran')->set('kamar', (string) $this->kamar205->id)->call('simpan');
+        $t = $kasir()->assertSee('Pilih ukuran')->call('tambah', $this->ikan->id)->assertSee('Harga per porsi sesuai ukuran')->set('kamar', (string) $this->kamar205->id)->call('simpan');
         $this->assertSame('Isi harga Ikan Bakar sesuai ukuran.', $t->errors()->first('keranjang'));
         $t->set('keranjang.'.$this->ikan->id.'.harga', '85.000')->call('simpan')->assertHasNoErrors();
         $this->assertSame(85000.0, (float) ServiceOrder::latest('id')->first()->items->first()->unit_price);
@@ -364,7 +410,7 @@ class LayananFnbTest extends TestCase
         $this->get(route('menu'))->assertOk()->assertSee('Sedang tidak tersedia');
         $this->postJson(route('resto.pesan'), [
             'items' => [['id' => $this->nasi->id, 'qty' => 1]], 'name' => 'Dian Permata', 'phone' => '081234567890',
-            'serving_type' => 'take_away', 'metode' => 'bca',
+            'serving_type' => 'take_away', 'metode' => 'bca_va',
         ])->assertUnprocessable()->assertJsonPath('hapus', [$this->nasi->id]);
 
         // Tersedia lagi dari Papan Pesanan
@@ -400,6 +446,10 @@ class LayananFnbTest extends TestCase
         $this->assertSame([['Nasi Goreng', 3], ['Teh Manis', 1]], $ringkasan['terlaris']->map(fn ($t) => [$t->name, (int) $t->porsi])->all());
         $r->assertSee('Nasi Goreng ×2')->assertSee('Rp70.000');
 
+        // Halaman Resto: bagian menu terlaris (dihitung tanpa batas periode)
+        $this->get(route('menu'))->assertOk()->assertDontSee('Pilihan favorit tamu')
+            ->assertSeeInOrder(['Paling sering dipesan', 'Menu terlaris', 'Lima menu yang paling banyak dipesan tamu.']);
+
         $ids = fn ($t) => collect($t->viewData('daftar')->items())->pluck('id')->sort()->values()->all();
         $this->assertSame([$luar->id], $ids($r->set('bayar', 'lunas')));
         $this->assertSame([$kamar->id], $ids($r->set('bayar', 'tagihan-kamar')));
@@ -429,7 +479,7 @@ class LayananFnbTest extends TestCase
         $o = $this->pesanOnline();
         $this->assertNotNull($this->midtrans()->tagihanAktif($o));
 
-        Livewire::actingAs($this->akun('fo'))->test(Kasir::class)->call('mulaiBayar', $o->id)->set('metodeBayar', 'cash')->call('terimaBayar')->assertHasNoErrors();
+        Livewire::actingAs($this->akun('fo'))->test(Kasir::class)->call('mulaiBayar', $o->id)->set('metode', 'cash')->set('diterima', '35.000')->call('terimaBayar')->assertHasNoErrors();
         // bayar() mengakhiri VA/QRIS yang sudah dibuat
         $this->assertSame(["Pesanan {$o->order_code}"], $this->midtrans()->diakhiri);
         $this->assertNull($this->midtrans()->tagihanAktif($o));
@@ -483,12 +533,12 @@ class LayananFnbTest extends TestCase
     {
         $o = $this->pesanOnline();
         $fo = $this->akun('fo');
-        $kasir = Livewire::actingAs($fo)->test(Kasir::class)->assertSee('Belum dibayar (1)')->assertSee($o->order_code);
+        $kasir = Livewire::actingAs($fo)->test(Kasir::class)->assertSeeHtml('Menunggu pembayaran <span class="ml-1 font-normal text-[#B9A897]">1</span>')->assertDontSee('Belum dibayar')->assertSee($o->order_code);
         $this->assertFalse(PesananMakananService::diDapur()->whereKey($o->id)->exists());
 
-        $kasir->call('mulaiBayar', $o->id)->set('metodeBayar', 'qris')->call('terimaBayar')->assertHasNoErrors()
+        $kasir->call('mulaiBayar', $o->id)->set('metode', 'qris')->set('referensi', '401234567890')->call('terimaBayar')->assertHasNoErrors()
             ->assertDispatched('toast', teks: "Pembayaran {$o->order_code} diterima. Pesanan masuk dapur.")
-            ->assertSee('Belum dibayar (0)');
+            ->assertDontSee('data-menunggu-bayar', false)->assertDontSee('Menunggu pembayaran')->assertDontSee('Tidak ada.');
         $this->assertSame('paid', $o->fresh()->invoice->status);
         $this->assertDatabaseHas('payments', ['invoice_id' => $o->invoice_id, 'method' => 'qris', 'received_by' => $fo->id, 'amount' => 35000]);
         $this->assertSame([$o->id], $this->papan()->viewData('kolom')['pending']->pluck('id')->all());

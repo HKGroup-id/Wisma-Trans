@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Staf\Layanan;
 
+use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Livewire\Staf\Layanan\Concerns\DetailPesanan;
 use App\Models\Service;
 use App\Services\Keuangan\PembayaranMidtrans;
@@ -18,6 +19,7 @@ use Livewire\Component;
  */
 class PapanPesanan extends Component
 {
+    use DengarDenyut;
     use DetailPesanan;
 
     public function mount(): void
@@ -61,10 +63,22 @@ class PapanPesanan extends Component
         $this->dispatch('toast', teks: "{$menu->name} tersedia lagi.");
     }
 
+    protected function areaDenyut(): array
+    {
+        return ['layanan'];
+    }
+
+    protected function sedangSibuk(): bool
+    {
+        return $this->selectedId !== null;
+    }
+
     public function render(): View
     {
-        $dapur = PesananMakananService::diDapur()->with(self::RELASI)->orderBy('order_date')->get()
+        // Pesanan terjadwal masuk kolom Antre 30 menit sebelum waktunya (dihitung saat render, tanpa job)
+        $dapur = PesananMakananService::diDapur()->with([...self::RELASI, 'reservationRoom.reservation:id,status'])->orderBy('order_date')->get()
             ->sortBy(fn ($o) => PesananMakananService::mulaiAntre($o)->timestamp)->values();
+        $terjadwal = PesananMakananService::terjadwal()->with([...self::RELASI, 'reservationRoom.reservation:id,status'])->get();
         $menungguBayar = PesananMakananService::query()->with(self::RELASI)->where('status', 'pending')->where('payment_mode', 'pay_now')
             ->whereHas('invoice', fn ($q) => $q->whereNotIn('status', ['paid', 'cancelled']))
             ->where('order_date', '>=', now()->subDay())->orderByDesc('order_date')->get()
@@ -77,6 +91,7 @@ class PapanPesanan extends Component
                 'ready' => $dapur->where('status', 'ready'),
             ],
             'menungguBayar' => $menungguBayar,
+            'terjadwal' => $terjadwal,
             'terlambat' => $dapur->filter(fn ($x) => PesananMakananService::terlambat($x))->count(),
             'batas' => PesananMakananService::batasTunggu(),
             'selesaiHariIni' => PesananMakananService::query()->where('status', 'delivered')->whereDate('updated_at', today())->count(),

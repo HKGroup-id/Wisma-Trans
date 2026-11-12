@@ -1,6 +1,9 @@
 <?php
 
 use App\Http\Middleware\PastikanStaf;
+use App\Http\Middleware\PeriksaSesiPerangkat;
+use App\Http\Middleware\RapikanIsian;
+use App\Http\Middleware\TanpaSimpan;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -23,8 +26,12 @@ return Application::configure(basePath: dirname(__DIR__))
             'midtrans/notification',
         ]);
 
+        // Teks formulir biasa dirapikan (spasi ganda) sebelum validasi
+        $middleware->web(append: [RapikanIsian::class, PeriksaSesiPerangkat::class]);
+
         $middleware->alias([
             'staf' => PastikanStaf::class,
+            'tanpa-simpan' => TanpaSimpan::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

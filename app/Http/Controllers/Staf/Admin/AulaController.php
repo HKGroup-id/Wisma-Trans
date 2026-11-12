@@ -16,12 +16,25 @@ class AulaController extends MasterController
         return view('staf.admin.aula', ['aula' => Hall::orderByDesc('is_active')->orderBy('name')->get()]);
     }
 
+    public function create(): View
+    {
+        return view('staf.admin.form.aula', ['aula' => null, 'isi' => ['name' => '', 'capacity' => '', 'description' => '', 'foto' => []]]);
+    }
+
+    public function edit(Hall $aula): View
+    {
+        return view('staf.admin.form.aula', ['aula' => $aula, 'isi' => [
+            'name' => $aula->name, 'capacity' => $aula->capacity, 'description' => $aula->description ?? '',
+            'foto' => array_map(fn ($f) => $f + ['jenis' => 'lama'], self::daftarFoto($aula->photos)),
+        ]]);
+    }
+
     public function store(Request $request): JsonResponse|RedirectResponse
     {
         $data = $this->validasi($request);
-        Hall::create($data + ['photos' => $this->susunFoto($request, [], 'aula'), 'is_active' => true]);
+        $aula = Hall::create($data + ['photos' => $this->susunFoto($request, [], 'aula'), 'is_active' => true]);
 
-        return $this->selesai($request, "{$data['name']} ditambahkan.");
+        return $this->selesai($request, "{$data['name']} ditambahkan.", route('staf.aula.index'), $aula->id);
     }
 
     public function update(Request $request, Hall $aula): JsonResponse|RedirectResponse
@@ -29,10 +42,10 @@ class AulaController extends MasterController
         $data = $this->validasi($request, $aula);
         $aula->update($data + ['photos' => $this->susunFoto($request, $aula->photos ?? [], 'aula')]);
 
-        return $this->selesai($request, "{$data['name']} disimpan.");
+        return $this->selesai($request, "{$data['name']} disimpan.", route('staf.aula.index'), $aula->id);
     }
 
-    public function toggle(Hall $aula): RedirectResponse
+    public function toggle(Hall $aula): JsonResponse|RedirectResponse
     {
         return $this->balikAktif($aula, $aula->name);
     }

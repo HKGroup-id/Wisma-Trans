@@ -2,11 +2,12 @@
 
 namespace App\Services\Dashboard;
 
+use App\Models\Payment;
 use App\Models\Reservation;
 use App\Models\ReservationRoom;
 use App\Models\User;
-use App\Services\Keuangan\PembayaranMidtrans;
 use App\Services\Keuangan\PiutangService;
+use App\Services\Keuangan\RekapKas;
 use App\Services\Laporan\Format;
 use App\Services\Laporan\LaporanHunian;
 use App\Services\Laporan\LaporanPendapatan;
@@ -17,7 +18,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 
 /**
- * Kartu Dashboard Manager dan Front Office. Tidak ada perhitungan baru: okupansi, ADR, dan pendapatan diambil dari
+ * Kartu Dashboard Manager dan arus tamu hari ini (dipakai juga oleh DaftarKerja untuk butir Front Office). Tidak ada perhitungan baru: okupansi, ADR, dan pendapatan diambil dari
  * LaporanHunian dan LaporanPendapatan (preset Periode yang sama dengan halaman Laporan), piutang dari PiutangService,
  * kedatangan dari daftar Check-in (Reservation::menungguCheckIn), dan batas terlambat dari FolioService::batasKeluar,
  * sama dengan halaman Check-out.
@@ -78,10 +79,11 @@ class RingkasanDashboard
     /* ---------- Manager ---------- */
 
     /** @return array{hariIni: list<array>, bulanIni: list<array>} */
-    public function manager(): array
+    /** $user: penyaring transaksi seperti Rekap Kas; null untuk semua transaksi (Dashboard Admin, baca saja). */
+    public function manager(?User $user = null): array
     {
         return [
-            'hariIni' => $this->hariIni(),
+            'hariIni' => [...$this->hariIni(), $this->transaksiHariIni($user)],
             'bulanIni' => Cache::remember(self::kunciBulan(), now()->addMinutes(self::MENIT_CACHE_BULAN), fn () => $this->bulanIni()),
         ];
     }
@@ -96,19 +98,43 @@ class RingkasanDashboard
         $hunian = route('staf.laporan.hunian', $p->query());
         $operasional = route('staf.laporan.operasional', $p->query());
         $menginap = ReservationRoom::where('status', 'checked_in');
+        $reservasi = Reservation::where('status', 'checked_in')->count();
+        $kamar = (clone $menginap)->count();
 
+        // 'angka': bilangan yang sama dengan teks nilai/ket, untuk tampilan ringkas (kartu Operasional Admin)
         return [
-            ['label' => 'Tamu menginap', 'nilai' => Reservation::where('status', 'checked_in')->count().' reservasi',
-                'ket' => (clone $menginap)->count().' kamar', 'url' => $hunian, 'awas' => false],
+            ['label' => 'Tamu menginap', 'nilai' => $reservasi.' reservasi',
+                'ket' => $kamar.' kamar', 'url' => $hunian, 'awas' => false, 'kunci' => 'tamu', 'angka' => ['reservasi' => $reservasi, 'kamar' => $kamar]],
             ['label' => 'Kamar terisi malam ini', 'nilai' => $h['terisi'].' / '.$h['tersedia'],
-                'ket' => $h['terisi'].' terisi · +'.$a['akanDatang'].' akan datang', 'url' => $hunian, 'awas' => false, 'kunci' => 'terisi'],
+                'ket' => $h['terisi'].' terisi · +'.$a['akanDatang'].' akan datang', 'url' => $hunian, 'awas' => false, 'kunci' => 'terisi',
+                'angka' => ['terisi' => $h['terisi'], 'tersedia' => $h['tersedia'], 'akanDatang' => $a['akanDatang']]],
             ['label' => 'Okupansi malam ini', 'nilai' => self::persen($h['okupansi']),
-                'ket' => self::persen($h['okupansi']).' · '.self::persen($proyeksi).' bila semua datang', 'url' => $hunian, 'awas' => false, 'kunci' => 'okupansi'],
+                'ket' => self::persen($h['okupansi']).' · '.self::persen($proyeksi).' bila semua datang', 'url' => $hunian, 'awas' => false, 'kunci' => 'okupansi',
+                'angka' => ['proyeksi' => self::persen($proyeksi)]],
             ['label' => 'Kedatangan hari ini', 'nilai' => $a['sudahMasuk'].' sudah check-in',
-                'ket' => $a['menunggu']->count().' reservasi belum check-in', 'url' => $operasional, 'awas' => false],
+                'ket' => $a['menunggu']->count().' reservasi belum check-in', 'url' => $operasional, 'awas' => false, 'kunci' => 'kedatangan',
+                'angka' => ['sudah' => $a['sudahMasuk'], 'belum' => $a['menunggu']->count()]],
             ['label' => 'Keberangkatan hari ini', 'nilai' => $a['sudahKeluar'].' kamar sudah keluar',
-                'ket' => $a['keberangkatan']->count().' kamar lagi · '.$a['terlambat']->count().' terlambat', 'url' => $operasional, 'awas' => false],
+                'ket' => $a['keberangkatan']->count().' kamar lagi · '.$a['terlambat']->count().' terlambat', 'url' => $operasional, 'awas' => false, 'kunci' => 'keberangkatan',
+                'angka' => ['sudah' => $a['sudahKeluar'], 'lagi' => $a['keberangkatan']->count(), 'terlambat' => $a['terlambat']->count()]],
         ];
+    }
+
+    /**
+     * Kartu "Transaksi hari ini": jumlah dan total pembayaran berhasil hari ini, dengan rincian per metode (Tunai, VA,
+     * QRIS, lalu metode lain yang dipakai). Angkanya dari RekapKas, sama dengan Keuangan › Pembayaran.
+     */
+    public function transaksiHariIni(?User $user): array
+    {
+        $rekap = RekapKas::untuk(today(), $user);
+        $singkat = ['cash' => 'Tunai', 'virtual_account' => 'VA', 'qris' => 'QRIS'];
+        $masuk = collect($rekap['metode'])->map(fn ($m) => $m['masuk']);
+        $rincian = collect($singkat)->map(fn ($label, $k) => $label.' '.FolioService::rp($masuk[$k] ?? 0))
+            ->merge($masuk->except(array_keys($singkat))->filter()->map(fn ($n, $k) => (Payment::METHODS[$k] ?? $k).' '.FolioService::rp($n)))
+            ->values()->all();
+
+        return ['label' => 'Transaksi hari ini', 'nilai' => FolioService::rp($rekap['masuk']), 'ket' => $rekap['jumlahMasuk'].' pembayaran berhasil',
+            'rincian' => $rincian, 'url' => route('staf.keuangan.pembayaran', ['tanggal' => today()->toDateString()]), 'awas' => false, 'kunci' => 'transaksi'];
     }
 
     /** Dari tanggal 1 sampai hari ini, dibanding tanggal yang sama bulan lalu (Periode::sebelumnya). @return list<array> */
@@ -131,31 +157,6 @@ class RingkasanDashboard
             $kartu('Pendapatan laundry', $uang['laundry'], $uangLalu['laundry'], 'rp', $kePendapatan),
             $kartu('Okupansi rata-rata', $h['okupansi'], $hLalu['okupansi'], 'persen', $keHunian),
             $kartu('ADR', $h['adr'], $hLalu['adr'], 'rp', $keHunian),
-        ];
-    }
-
-    /* ---------- Front Office ---------- */
-
-    /** @return list<array> */
-    public function frontOffice(User $user): array
-    {
-        $a = $this->arusHariIni();
-        $uangMuka = Reservation::where('status', 'pending_payment')
-            ->where(fn ($q) => $q->whereNull('dp_due_at')->orWhere('dp_due_at', '>', now()))->count();
-        $refund = PembayaranMidtrans::jumlahPerluRefund($user);
-
-        return [
-            ['label' => 'Kedatangan hari ini', 'nilai' => $a['menunggu']->count().' reservasi',
-                'ket' => $a['dariKemarin'] > 0 ? 'termasuk '.$a['dariKemarin'].' dari kemarin' : 'belum check-in',
-                'url' => route('staf.check-in'), 'awas' => $a['dariKemarin'] > 0, 'kunci' => 'kedatangan'],
-            ['label' => 'Keberangkatan hari ini', 'nilai' => self::kamarReservasi($a['keberangkatan']),
-                'ket' => 'check-out sebelum pukul '.str_replace(':', '.', FolioService::jamKeluar()), 'url' => route('staf.check-out'), 'awas' => false, 'kunci' => 'keberangkatan'],
-            ['label' => 'Terlambat check-out', 'nilai' => self::kamarReservasi($a['terlambat']),
-                'ket' => 'lewat jam check-out, masih menginap', 'url' => route('staf.check-out').'#terlambat', 'awas' => $a['terlambat']->isNotEmpty(), 'kunci' => 'terlambat'],
-            ['label' => 'Menunggu uang muka', 'nilai' => $uangMuka.' reservasi', 'ket' => 'belum lewat batas bayar',
-                'url' => route('staf.reservasi', ['status' => 'pending_payment']), 'awas' => false, 'kunci' => 'uang-muka'],
-            ['label' => 'Refund menunggu', 'nilai' => $refund.' pengembalian', 'ket' => 'perlu dikembalikan ke tamu',
-                'url' => route('staf.keuangan.pembayaran', ['tab' => 'refund']), 'awas' => $refund > 0, 'kunci' => 'refund'],
         ];
     }
 

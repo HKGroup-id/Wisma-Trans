@@ -4,6 +4,13 @@ namespace App\Providers;
 
 use App\Models\Setting;
 use App\Models\User;
+use App\Support\KesehatanSistem;
+use App\Support\SesiPerangkat;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Console\Events\ScheduledTaskFailed;
+use Illuminate\Console\Events\ScheduledTaskFinished;
+use Illuminate\Mail\Events\MessageSent;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -23,6 +30,18 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Sesi baru mencatat versi sesi akun (App\Support\SesiPerangkat), supaya "keluarkan dari perangkat lain" hanya mengenai sesi lama
+        Event::listen(Login::class, function (Login $e) {
+            if ($e->user instanceof User) {
+                SesiPerangkat::tandai($e->user);
+            }
+        });
+
+        // Kesehatan sistem di Dashboard Admin: hasil perintah terjadwal terakhir dan email terakhir terkirim
+        Event::listen(ScheduledTaskFinished::class, fn (ScheduledTaskFinished $e) => KesehatanSistem::catatPerintah($e->task, (int) ($e->task->exitCode ?? 0) === 0));
+        Event::listen(ScheduledTaskFailed::class, fn (ScheduledTaskFailed $e) => KesehatanSistem::catatPerintah($e->task, false));
+        Event::listen(MessageSent::class, fn () => KesehatanSistem::catatEmail());
+
         // Hak akses modul kamar. Admin hanya mengelola data master (Tipe Kamar, Kamar), bukan status operasional.
         // Staf yang merangkap peran mendapat gabungan haknya.
         Gate::define('manage-rooms', fn (User $user) => $user->hasRole('admin'));
@@ -65,20 +84,23 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('report-damage', fn (User $user) => $user->hasRole('manager', 'front_office', 'fnb', 'housekeeping'));
         Gate::define('manage-maintenance', fn (User $user) => $user->hasRole('manager'));
 
-        // Smart Cleaning (M6): Manager menghitung prioritas, mengatur ketersediaan staf, dan membagi tugas;
-        // staf Housekeeping mengerjakan tugasnya. Admin tidak ikut (hanya data master).
-        Gate::define('view-cleaning-priority', fn (User $user) => $user->hasRole('manager'));
+        // Smart Cleaning (M6): Manager menghitung prioritas, mengatur bobot, ketersediaan staf, dan membagi tugas;
+        // staf Housekeeping melihat prioritas (baca saja) dan mengerjakan tugasnya. Admin tidak ikut (hanya data master).
+        Gate::define('view-cleaning-priority', fn (User $user) => $user->hasRole('manager', 'housekeeping'));
+        Gate::define('manage-cleaning-priority', fn (User $user) => $user->hasRole('manager'));
         Gate::define('manage-housekeeping', fn (User $user) => $user->hasRole('manager'));
         Gate::define('do-housekeeping-task', fn (User $user) => $user->hasRole('housekeeping'));
 
         // Info wisma yang tampil di navbar, footer, dan beranda
         View::composer(['components.layouts.guest', 'tamu.home', 'tamu.resto', 'tamu.pesanan-status', 'tamu.pesanan-saya', 'tamu.reservasi-status', 'tamu.cek-pesanan', 'tamu.instansi', 'livewire.tamu.pesan-kamar', 'pdf.nota', 'pdf.tagihan-bulanan', 'pdf.surat-tagihan', 'tamu.kontak', 'tamu.laundry-status', 'livewire.tamu.pesan-laundry', 'livewire.tamu.sewa-aula', 'tamu.aula', 'tamu.laundry', 'livewire.tamu.daftar-kamar', 'livewire.tamu.detail-kamar', 'errors::403', 'errors.403', 'errors::404', 'errors.404', 'errors::429', 'errors.429'], function ($view) {
             $view->with('wisma', [
-                'telepon' => '0822-9222-4111',
-                'whatsapp' => '6282292224111',
+                'nama' => config('wisma.nama'),
+                'telepon' => config('wisma.telepon'),
+                'whatsapp' => config('wisma.whatsapp'),
+                'email' => config('wisma.email'),
                 'instagram' => 'https://www.instagram.com/wisma.trans/',
                 'facebook' => 'https://www.facebook.com/wismatrans.lutim',
-                'alamat' => ['Jln. Soekarno Hatta No. 17', 'Malili, Luwu Timur', 'Sulawesi Selatan'],
+                'alamat' => config('wisma.alamat'),
                 'maps' => 'https://maps.app.goo.gl/1zgjjPLge9yRiE4Y6',
                 'checkIn' => Setting::get('check_in_time', '14:00'),
                 'checkOut' => Setting::get('check_out_time', '12:00'),

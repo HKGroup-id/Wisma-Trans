@@ -1,12 +1,16 @@
-@props(['title', 'grup' => null])
+@props(['title', 'grup' => null, 'induk' => null]) {{-- induk: [label, url] halaman daftar di jejak halaman formulir --}}
 @php
     $user = auth()->user()->loadMissing('roles');
     $menu = \App\Support\MenuStaf::untuk($user);
     $grup ??= \App\Support\MenuStaf::grupAktif();
-    $inisial = collect(explode(' ', $user->name))->filter()->take(2)->map(fn ($k) => mb_substr($k, 0, 1))->join('');
     $namaPeran = $user->roles->whereIn('code', \App\Models\Role::STAFF)->pluck('name')->join(', ');
-    // Menu akun: Admin dan Manager mendapat Lihat situs dan Keluar; staf operasional (FO, F&B, HK) hanya Keluar
+    // Menu akun: semua staf mendapat Profil saya (foto, data diri, kata sandi) dan Keluar; Admin dan Manager juga Lihat situs
     $lihatSitus = $user->roles->whereIn('code', ['admin', 'manager'])->isNotEmpty();
+    // Denyut realtime (resources/js/denyut.js): versi awal, lencana menu, dan item yang sudah ada saat halaman dibuka
+    // Di Dashboard denyut juga membawa versi angka daftar kerja (area "kerja", App\Services\Dashboard\DaftarKerja::versi)
+    $denyutKerja = request()->routeIs('staf.dashboard');
+    $denyut = \App\Services\Realtime\Denyut::untuk($user, $denyutKerja);
+    $lencana = $denyut['lencana'];
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -22,7 +26,8 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>
-<body class="min-h-dvh" x-data="panelStaf" @keydown.escape.window="laci = false; akun = false">
+<body class="min-h-dvh" x-data="panelStaf" @keydown.escape.window="laci = false; akun = false" data-denyut="{{ route('staf.denyut', $denyutKerja ? ['kerja' => 1] : []) }}">
+<script type="application/json" id="denyut-awal">@json($denyut)</script>
 
 {{-- Sidebar: 256px, dapat diciutkan menjadi 72px berisi ikon. Di layar kecil menjadi laci.
      Gaya ciut diatur CSS (.wt-sidebar.is-ciut) supaya perubahan lebar terasa halus. --}}
@@ -59,14 +64,21 @@
                             :class="melayang === 'g{{ $loop->index }}' && 'bg-[rgba(242,235,220,.10)] text-cream-50'"
                             @class(['flex h-10 pointer-coarse:h-11 w-full items-center gap-3 rounded border-0 bg-transparent pl-[15px] pr-3 text-left text-sm hover:bg-[rgba(242,235,220,.10)]',
                                 'wt-grup-aktif text-cream-50' => $g['aktif'], 'text-[rgba(242,235,220,.78)] hover:text-cream-50' => ! $g['aktif']])>
-                        <x-staf.ikon :nama="$g['ikon']" />
+                        <span class="relative flex flex-none">
+                            <x-staf.ikon :nama="$g['ikon']" />
+                            {{-- Titik bila ada submenu berlencana (juga saat sidebar diciutkan) --}}
+                            @if ($g['lencana'] ?? [])
+                                <span data-lencana-grup="{{ implode(' ', $g['lencana']) }}" @unless (collect($g['lencana'])->sum(fn ($k) => $lencana[$k] ?? 0)) hidden @endunless
+                                      class="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-sand-300 ring-2 ring-brown-800" aria-hidden="true"></span>
+                            @endif
+                        </span>
                         <span class="wt-label flex-1 @if ($g['aktif']) font-semibold @endif">{{ $g['label'] }}</span>
                         <span class="wt-label flex flex-none"><x-staf.ikon nama="panah" ukuran="14" class="opacity-60 transition-transform duration-300" ::class="buka && 'rotate-180'" /></span>
                     </button>
                     {{-- Submenu membuka dan menutup dengan animasi tinggi, juga saat sidebar diciutkan --}}
                     <div x-show="buka && (!ciut || laci)" x-collapse.duration.300ms x-cloak>
                         {{-- Garis cabang tepat di bawah tengah ikon grup (12px nav + 15px + 9px) --}}
-                        <x-staf.submenu :anak="$g['anak']" class="wt-label ml-6 pb-1 pt-0.5" />
+                        <x-staf.submenu :anak="$g['anak']" :lencana="$lencana" class="wt-label ml-6 pb-1 pt-0.5" />
                     </div>
                 </div>
             @endif
@@ -82,15 +94,14 @@
                 <span class="wt-label">Lihat situs tamu</span>
             </a>
         @endif
-        <form method="POST" action="{{ route('logout') }}" data-sidebar-keluar
-              @submit.prevent="$store.konfirmasi.tanya({ judul: 'Keluar dari panel staf?', pesan: 'Anda perlu masuk lagi untuk membuka panel staf.', label: 'Keluar', aksi: () => $el.submit() })">
-            @csrf
-            <button type="submit" data-tip="Keluar"
+        {{-- Konfirmasi keluar bersama (x-konfirmasi-keluar di bawah halaman) --}}
+        <div data-sidebar-keluar>
+            <button type="button" data-tip="Keluar" @click="$dispatch('konfirmasi-keluar')"
                     class="flex h-10 pointer-coarse:h-11 w-full items-center gap-3 rounded border-0 bg-transparent px-[15px] text-left text-sm font-medium text-[#F0918A] hover:bg-[rgba(212,81,74,.22)] hover:text-[#FFC2BC]">
                 <x-staf.ikon nama="keluar" />
                 <span class="wt-label">Keluar</span>
             </button>
-        </form>
+        </div>
     </div>
 </aside>
 
@@ -103,7 +114,7 @@
              x-transition:leave="transition duration-100" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0"
              class="fixed z-[70] hidden w-[236px] rounded-lg border border-[rgba(242,235,220,.12)] bg-brown-800 p-2 shadow-wt-lg before:absolute before:inset-y-0 before:-left-[12px] before:w-[12px] md:block">
             <div class="flex h-9 items-center px-3 font-display text-[11px] font-bold uppercase tracking-[.12em] text-sand-300">{{ $g['label'] }}</div>
-            <x-staf.submenu :anak="$g['anak']" class="ml-[21px] pb-1" />
+            <x-staf.submenu :anak="$g['anak']" :lencana="$lencana" class="ml-[21px] pb-1" />
         </div>
     @endif
 @endforeach
@@ -138,6 +149,11 @@
                         <span class="text-cream-400" aria-hidden="true">›</span>{{ $grup }}
                     </li>
                 @endif
+                @if ($induk)
+                    <li class="hidden flex-none items-center gap-1.5 sm:flex">
+                        <span class="text-cream-400" aria-hidden="true">›</span><a href="{{ $induk[1] }}" class="text-ink-500 hover:text-ink-900">{{ $induk[0] }}</a>
+                    </li>
+                @endif
                 <li class="flex min-w-0 items-center gap-1.5">
                     <span class="hidden text-cream-400 sm:inline" aria-hidden="true">›</span>
                     <h1 class="m-0 truncate font-sans text-[14px] font-semibold normal-case leading-tight tracking-normal text-ink-900 sm:font-medium" aria-current="page" title="{{ $title }}">{{ $title }}</h1>
@@ -156,8 +172,8 @@
         </div>
 
         <div class="relative" @click.outside="akun = false">
-            <button type="button" @click="akun = !akun" :aria-expanded="akun" aria-label="Akun {{ $user->name }}" class="flex items-center gap-2.5 rounded-full border border-cream-300 bg-cream-50 p-1 shadow-wt-xs transition hover:bg-cream-200 sm:pr-4">
-                <span class="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-clay-500 font-display text-[13px] font-bold text-cream-50">{{ $inisial }}</span>
+            <button type="button" x-ref="tombolAkun" @click="akun = !akun" :aria-expanded="akun" aria-label="Akun {{ $user->name }}" class="flex items-center gap-2.5 rounded-full border border-cream-300 bg-cream-50 p-1 shadow-wt-xs transition hover:bg-cream-200 sm:pr-4">
+                <x-avatar :user="$user" :ukuran="36" />
                 <span class="hidden min-w-0 text-left sm:block">
                     <span class="block max-w-[180px] truncate text-[13px] font-semibold uppercase leading-tight tracking-[.02em] text-ink-900">{{ $user->name }}</span>
                     <span class="block max-w-[180px] truncate text-[11px] leading-tight text-ink-500">{{ $namaPeran }}</span>
@@ -169,13 +185,21 @@
                     <div class="truncate text-sm font-semibold">{{ $user->name }}</div>
                     <div class="truncate text-xs text-ink-500">{{ $namaPeran }}</div>
                 </div>
+                <a href="{{ route('profil') }}" @class(['flex items-center gap-2.5 px-4 py-2.5 text-sm text-ink-900 hover:bg-row-hover hover:text-ink-900 hover:no-underline', 'bg-row-hover font-semibold' => request()->routeIs('profil')]) data-menu-profil><x-staf.ikon nama="pelanggan" ukuran="16" class="text-ink-500" />Profil saya</a>
+                {{-- Suara notifikasi item baru (denyut), disimpan di localStorage peramban ini --}}
+                <button type="button" @click="$store.notifStaf.alihSuara()" role="menuitemcheckbox" :aria-checked="$store.notifStaf.suara.toString()"
+                        class="flex w-full items-center gap-2.5 border-0 bg-transparent px-4 py-2.5 text-left text-sm text-ink-900 hover:bg-row-hover" data-menu-suara>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="flex-none text-ink-500" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+                    <span class="flex-1">Suara notifikasi</span>
+                    <span class="text-xs font-semibold" :class="$store.notifStaf.suara ? 'text-status-available' : 'text-ink-500'" x-text="$store.notifStaf.suara ? 'Aktif' : 'Mati'"></span>
+                </button>
                 @if ($lihatSitus)
                     <a href="{{ route('home') }}" class="flex items-center gap-2.5 px-4 py-2.5 text-sm text-ink-900 hover:bg-row-hover hover:text-ink-900 hover:no-underline" data-menu-situs><x-staf.ikon nama="situs" ukuran="16" class="text-ink-500" />Lihat situs</a>
                 @endif
-                <form method="POST" action="{{ route('logout') }}" @class(['border-t border-cream-300' => $lihatSitus])>
-                    @csrf
-                    <button type="submit" class="flex w-full items-center gap-2.5 border-0 bg-transparent px-4 py-2.5 text-left text-sm text-status-dirty hover:bg-row-hover"><x-staf.ikon nama="keluar" ukuran="16" />Keluar</button>
-                </form>
+                <div class="border-t border-cream-300">
+                    <button type="button" @click="akun = false; $dispatch('konfirmasi-keluar', { kembali: $refs.tombolAkun })" data-menu-keluar
+                            class="flex w-full items-center gap-2.5 border-0 bg-transparent px-4 py-2.5 text-left text-sm text-status-dirty hover:bg-row-hover"><x-staf.ikon nama="keluar" ukuran="16" />Keluar</button>
+                </div>
             </div>
         </div>
     </header>
@@ -203,6 +227,27 @@
                     class="h-10 rounded border-0 bg-status-dirty px-4 font-display text-[13px] font-semibold text-cream-50 hover:opacity-90" x-text="$store.konfirmasi.label"></button>
         </div>
     </div>
+</div>
+
+<x-konfirmasi-keluar versi="staf" />
+
+{{-- Toast "Urungkan" (sakelar aktif di tabel data master), 5 detik --}}
+<div x-data x-show="$store.urungkan.item" x-cloak x-transition.opacity role="status" aria-live="polite" data-toast-urungkan
+     class="fixed bottom-[max(16px,env(safe-area-inset-bottom))] left-1/2 z-[330] flex w-[min(420px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded-xl bg-[#2B211A] py-2.5 pl-4 pr-2 text-[13.5px] text-[#FAF7F2] shadow-wt-lg">
+    <span class="min-w-0 flex-1" x-text="$store.urungkan.item?.teks"></span>
+    <button type="button" @click="$store.urungkan.urungkan()" class="h-9 flex-none rounded-lg border-0 bg-transparent px-3 font-semibold text-sand-300 hover:bg-[rgba(250,247,242,.1)]" data-tombol-urungkan>Urungkan</button>
+</div>
+
+{{-- Notifikasi item baru dari denyut (resources/js/denyut.js): kanan bawah, maks. 3, hilang setelah 8 detik --}}
+<div x-data class="pointer-events-none fixed bottom-4 right-4 z-[310] flex w-[360px] max-w-[calc(100vw-32px)] flex-col gap-2" aria-live="polite" data-notif-staf>
+    <template x-for="t in $store.notifStaf.items" :key="t.kunci">
+        <div class="pointer-events-auto flex animate-wt-fade items-center gap-3 rounded-lg border border-l-4 border-cream-300 border-l-clay-500 bg-cream-50 py-2.5 pl-4 pr-2 shadow-wt-lg" role="status">
+            <p class="m-0 min-w-0 flex-1 text-[13px] leading-snug text-ink-900" x-text="t.teks"></p>
+            <a :href="t.url" class="flex h-8 flex-none items-center rounded bg-clay-500 px-3 text-xs font-semibold text-cream-50 hover:bg-clay-600 hover:text-cream-50 hover:no-underline">Tinjau</a>
+            <button type="button" @click="$store.notifStaf.tutup(t.kunci)" aria-label="Tutup notifikasi"
+                    class="flex h-8 w-8 flex-none items-center justify-center rounded border-0 bg-transparent text-ink-500 hover:bg-cream-200 hover:text-ink-900"><x-staf.ikon nama="tutup" ukuran="14" /></button>
+        </div>
+    </template>
 </div>
 
 @include('partials.toasts')

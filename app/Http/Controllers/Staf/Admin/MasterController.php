@@ -21,24 +21,39 @@ abstract class MasterController extends Controller
 
     protected ?int $maksUkuranFotoKb = 4096;
 
-    protected function selesai(Request $request, string $pesan): JsonResponse|RedirectResponse
+    /**
+     * Selesai menyimpan. Dari halaman formulir (isian _halaman, lihat x-staf.halaman-form): kembali ke daftar $kembali dengan
+     * baris $sorot disorot sebentar; dari panel: halaman dimuat ulang oleh skrip, lalu pesan tampil sebagai notifikasi.
+     */
+    protected function selesai(Request $request, string $pesan, ?string $kembali = null, int|string|null $sorot = null): JsonResponse|RedirectResponse
     {
+        $halaman = $kembali !== null && $request->boolean('_halaman');
+        $request->session()->flash('status', $pesan);
+        if ($halaman && $sorot !== null) {
+            $request->session()->flash('sorot', (string) $sorot);
+        }
         if ($request->expectsJson()) {
-            // Halaman dimuat ulang oleh skrip, lalu pesan tampil sebagai notifikasi
-            $request->session()->flash('status', $pesan);
-
-            return response()->json(['pesan' => $pesan]);
+            return response()->json(array_filter(['pesan' => $pesan, 'redirect' => $halaman ? $kembali : null]));
         }
 
-        return back()->with('status', $pesan);
+        return $halaman ? redirect($kembali) : back();
     }
 
-    /** Menonaktifkan tidak menghapus data, jadi riwayat transaksi tetap utuh. */
-    protected function balikAktif(Model $model, string $nama, string $kolom = 'is_active'): RedirectResponse
+    /** Menonaktifkan tidak menghapus data, jadi riwayat transaksi tetap utuh. Sakelar di tabel memakai JSON (bisa diurungkan). */
+    protected function balikAktif(Model $model, string $nama, string $kolom = 'is_active'): JsonResponse|RedirectResponse
     {
         $model->update([$kolom => ! $model->{$kolom}]);
+        $pesan = $model->{$kolom} ? "{$nama} diaktifkan." : "{$nama} dinonaktifkan.";
 
-        return back()->with('status', $model->{$kolom} ? "{$nama} diaktifkan." : "{$nama} dinonaktifkan.");
+        return request()->expectsJson()
+            ? response()->json(['aktif' => (bool) $model->{$kolom}, 'pesan' => $pesan])
+            : back()->with('status', $pesan);
+    }
+
+    /** Sakelar aktif ditolak: pesan galat (JSON 422 untuk sakelar di tabel). */
+    protected function tolakAktif(string $pesan): JsonResponse|RedirectResponse
+    {
+        return request()->expectsJson() ? response()->json(['pesan' => $pesan], 422) : back()->with('error', $pesan);
     }
 
     /** Aturan validasi galeri: urutan[] berisi "lama:<path>" atau "baru:<indeks foto_baru>". */

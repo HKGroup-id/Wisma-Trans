@@ -31,7 +31,7 @@ class PesananMakananTest extends TestCase
                 $this->dibuat[] = $metode;
 
                 $tagihan = ['metode' => $metode, 'order_id' => 'WT-UJI', 'jumlah' => $order->jumlahBayar(),
-                    'nomor' => $metode === 'qris' ? null : '8277000012345678', 'kode_perusahaan' => $metode === 'mandiri' ? '70012' : null,
+                    'nomor' => $metode === 'qris' ? null : '8277000012345678', 'kode_perusahaan' => $metode === 'echannel' ? '70012' : null,
                     'qr' => $metode === 'qris' ? 'https://contoh.test/qr.png' : null];
                 Cache::put(PembayaranMidtrans::kunci($order, 'tagihan'), $tagihan);
 
@@ -50,7 +50,7 @@ class PesananMakananTest extends TestCase
         ]);
     }
 
-    private function pesan(array $items, ?string $metode = 'bca')
+    private function pesan(array $items, ?string $metode = 'bca_va')
     {
         return $this->postJson(route('resto.pesan'), [
             'items' => $items, 'name' => 'Dian Permata', 'phone' => '081234567890',
@@ -97,7 +97,7 @@ class PesananMakananTest extends TestCase
             ->assertSee('Meja dekat jendela');
     }
 
-    public function test_PM04_belum_dibayar_menampilkan_pilihan_metode_tanpa_midtrans_snap(): void
+    public function test_PM04_belum_dibayar_menampilkan_pilihan_metode_per_kelompok_dan_snap_js(): void
     {
         $nasi = $this->menu('F-NGK', 'Nasi Goreng Kampung', 35000);
         $this->pesan([['id' => $nasi->id, 'qty' => 1]])->assertOk();
@@ -107,11 +107,15 @@ class PesananMakananTest extends TestCase
         $this->get(ServiceOrder::sole()->urlStatus())
             ->assertOk()
             ->assertSee('Selesaikan pembayaran')
-            ->assertSee('Scan kode QR')
-            ->assertSee('Transfer virtual account')
-            ->assertSee('BCA Virtual Account')
+            ->assertSee('E-wallet & QRIS')
+            ->assertSee('Virtual account')
+            ->assertSee('data-metode="bca_va"', false)
+            ->assertSee('QRIS, GoPay, ShopeePay')
+            ->assertSee('Pembayaran diproses aman oleh Midtrans.')
             ->assertSee('Rp35.000')
-            ->assertDontSee('snap.js', false);
+            // Metode Snap aktif (kartu kredit/debit): snap.js sandbox dimuat dengan client key
+            ->assertSee('https://app.sandbox.midtrans.com/snap/snap.js', false)
+            ->assertSee('data-client-key=', false);
     }
 
     public function test_PM10_metode_dipilih_di_keranjang_lalu_halaman_pesanan_menampilkan_nomor_bayar(): void
@@ -122,8 +126,8 @@ class PesananMakananTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors(['metode' => 'Pilih metode pembayaran.']);
         $this->assertSame(0, ServiceOrder::count());
 
-        $this->pesan([['id' => $nasi->id, 'qty' => 1]], 'mandiri')->assertOk();
-        $this->assertSame(['mandiri'], app(PembayaranMidtrans::class)->dibuat);
+        $this->pesan([['id' => $nasi->id, 'qty' => 1]], 'echannel')->assertOk();
+        $this->assertSame(['echannel'], app(PembayaranMidtrans::class)->dibuat);
 
         $this->get(ServiceOrder::sole()->urlStatus())
             ->assertOk()
@@ -168,9 +172,9 @@ class PesananMakananTest extends TestCase
         $tautan = ['kode' => $order->kodeUrl(), 't' => $order->access_token];
 
         $this->postJson(route('pesanan.bayar', $tautan), ['metode' => 'bank-lain'])
-            ->assertUnprocessable()->assertJsonValidationErrors(['metode' => 'Pilih metode pembayaran.']);
+            ->assertUnprocessable()->assertJsonValidationErrors(['metode' => PembayaranMidtrans::PESAN_NONAKTIF]);
 
-        $this->postJson(route('pesanan.bayar', $tautan), ['metode' => 'mandiri'])
+        $this->postJson(route('pesanan.bayar', $tautan), ['metode' => 'echannel'])
             ->assertOk()
             ->assertJsonPath('tagihan.nomor', '8277000012345678')
             ->assertJsonPath('tagihan.kode_perusahaan', '70012')
@@ -179,7 +183,7 @@ class PesananMakananTest extends TestCase
         $this->getJson(route('pesanan.cek', $tautan))->assertOk()->assertExactJson(['dibayar' => false, 'batal' => false]);
         $order->invoice->update(['status' => 'paid']);
         $this->getJson(route('pesanan.cek', $tautan))->assertOk()->assertJsonPath('dibayar', true);
-        $this->postJson(route('pesanan.bayar', $tautan), ['metode' => 'bca'])->assertStatus(409);
+        $this->postJson(route('pesanan.bayar', $tautan), ['metode' => 'bca_va'])->assertStatus(409);
 
         // Tautan tanpa token akses tidak bisa dipakai
         $this->getJson(route('pesanan.cek', ['kode' => $order->kodeUrl()]))->assertNotFound();
@@ -197,8 +201,8 @@ class PesananMakananTest extends TestCase
         (new PembayaranMidtrans)->terapkan($status('AAAA'));
         $this->assertSame('pending', $order->fresh()->status);
 
-        // Batas waktu lewat: pesanan dibatalkan
-        $order->update(['order_date' => now()->subMinutes(61)]);
+        // Batas waktu lewat (pesan sekarang: 15 menit sejak dibuat): pesanan dibatalkan
+        $order->forceFill(['order_date' => now()->subMinutes(16), 'created_at' => now()->subMinutes(16)])->save();
         (new PembayaranMidtrans)->terapkan($status('BBBB'));
         $this->assertSame('cancelled', $order->fresh()->status);
     }
@@ -231,7 +235,7 @@ class PesananMakananTest extends TestCase
         }
         [$lewat, $dibayar, $selesai] = ServiceOrder::orderBy('id')->take(3)->get();
         // Lewat batas bayar: dibatalkan saat daftar dibuka
-        $lewat->update(['order_date' => now()->subHours(3)]);
+        $lewat->forceFill(['order_date' => now()->subHours(3), 'created_at' => now()->subHours(3)])->save();
         foreach ([$dibayar, $selesai] as $o) {
             $o->invoice->update(['status' => 'paid']);
         }

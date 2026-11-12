@@ -17,18 +17,28 @@ class NotaPdf
 
     public function isi(Invoice $nota): string
     {
-        $nota->loadMissing(['items', 'customer', 'reservation.rooms.room', 'reservation.rooms.roomType', 'reservation.institution',
-            'payments' => fn ($q) => $q->where('status', 'success')->orderBy('paid_at')]);
-
         // Hanya huruf yang dipakai yang disematkan, supaya lampiran email tetap kecil
         return Pdf::setOption(['isFontSubsettingEnabled' => true])
-            ->loadView('pdf.nota', ['nota' => $nota])->setPaper('a4')->output();
+            ->loadView('pdf.nota', ['nota' => $this->muat($nota)])->setPaper('a4')->output();
     }
 
-    /** INV/2026/10/0010 menjadi Nota-INV-2026-10-0010.pdf */
+    /** HTML nota sebelum diubah menjadi PDF (pratinjau dan pengujian). */
+    public function html(Invoice $nota): string
+    {
+        return view('pdf.nota', ['nota' => $this->muat($nota)])->render();
+    }
+
+    private function muat(Invoice $nota): Invoice
+    {
+        return $nota->loadMissing(['items', 'customer', 'institution.primaryContact', 'hallBooking.hall', 'serviceOrders',
+            'reservation.rooms.room', 'reservation.rooms.roomType', 'reservation.institution.primaryContact',
+            'payments' => fn ($q) => $q->where('status', 'success')->orderBy('paid_at')]);
+    }
+
+    /** INV/2026/10/0010 menjadi Nota-INV-2026-10-0010.pdf (bukti pembatalan: Pembatalan-INV-2026-10-0010.pdf) */
     public function namaBerkas(Invoice $nota): string
     {
-        return 'Nota-'.str_replace('/', '-', $nota->invoice_number).'.pdf';
+        return ($nota->status === 'cancelled' ? 'Pembatalan-' : 'Nota-').str_replace('/', '-', $nota->invoice_number).'.pdf';
     }
 
     public function tautan(Invoice $nota): string

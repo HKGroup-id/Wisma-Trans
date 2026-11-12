@@ -1,72 +1,87 @@
 @php
     use App\Services\Laporan\Format;
+    use App\Services\Reservasi\FolioService;
 
-    $kelasKartu = 'wt-card block p-5 text-ink-900 hover:border-cream-400 hover:bg-row-hover hover:text-ink-900 hover:no-underline';
+    // Kolom samping Dashboard: kartu kecil Hari ini, Bulan ini, dan Piutang instansi. Admin tanpa peran Manager: baca saja (tanpa tautan)
+    $bacaSaja ??= false;
+    $tag = $bacaSaja ? 'div' : 'a';
+    $baris = 'flex items-start justify-between gap-3 border-t border-cream-300 py-2.5 text-ink-900 first:border-t-0'
+        .($bacaSaja ? '' : ' hover:text-clay-600 hover:no-underline');
+    $judul = 'm-0 font-display text-[13px] font-bold uppercase tracking-[.08em]';
 @endphp
 
 {{-- Dimuat ulang tiap 60 detik, berhenti saat tab tidak terlihat --}}
-<div wire:poll.60s.visible class="flex flex-col gap-6">
-    @if ($frontOffice)
-        <section aria-labelledby="judul-fo">
-            <div class="mb-2.5 flex items-baseline justify-between gap-3">
-                <h2 id="judul-fo" class="m-0 font-display text-sm font-bold uppercase tracking-[.08em]">Front Office hari ini</h2>
-                <span class="text-[12px] text-ink-500">Diperbarui {{ now()->format('H.i') }} WITA</span>
-            </div>
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                @foreach ($frontOffice as $k)
-                    <a href="{{ $k['url'] }}" class="{{ $kelasKartu }}" data-kartu="{{ $k['kunci'] }}" @if ($k['awas']) data-awas @endif>
-                        <div class="text-xs font-semibold uppercase tracking-[.08em] text-ink-500">{{ $k['label'] }}</div>
-                        <div @class(['mt-1 font-display text-[22px] font-extrabold tabular-nums', 'text-status-dirty' => $k['awas']])>{{ $k['nilai'] }}</div>
-                        <div @class(['mt-1 text-[12px]', 'font-semibold text-status-dirty' => $k['awas'], 'text-ink-500' => ! $k['awas']])>{{ $k['ket'] }}</div>
-                    </a>
-                @endforeach
-            </div>
-        </section>
-    @endif
-
+<div wire:poll.60s.visible class="flex flex-col gap-4">
+  @if ($bacaSaja && $manager)
+    {{-- Admin tanpa peran Manager: satu kartu ringkas "Operasional" (Hari ini / Bulan ini) --}}
+    <div>@include('livewire.staf.dashboard.partials.operasional-ringkas')</div>
+  @else
     @if ($manager)
-        <section aria-labelledby="judul-hari-ini">
-            <div class="mb-2.5 flex items-baseline justify-between gap-3">
-                <h2 id="judul-hari-ini" class="m-0 font-display text-sm font-bold uppercase tracking-[.08em]">Hari ini</h2>
-                <span class="text-[12px] text-ink-500">Diperbarui {{ now()->format('H.i') }} WITA</span>
+        <section class="wt-card rounded-xl px-5 py-4" aria-labelledby="judul-hari-ini">
+            <div class="mb-1 flex items-baseline justify-between gap-3">
+                <h2 id="judul-hari-ini" class="{{ $judul }}">Hari ini</h2>
+                <span class="text-[11px] text-ink-500">{{ $bacaSaja ? 'Tampilan baca saja · ' : '' }}{{ now()->format('H.i') }} WITA</span>
             </div>
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div class="flex flex-col">
                 @foreach ($manager['hariIni'] as $k)
-                    <a href="{{ $k['url'] }}" class="{{ $kelasKartu }}" @isset($k['kunci']) data-kartu="{{ $k['kunci'] }}" @endisset>
-                        <div class="text-xs font-semibold uppercase tracking-[.08em] text-ink-500">{{ $k['label'] }}</div>
-                        <div class="mt-1 font-display text-[22px] font-extrabold tabular-nums">{{ $k['nilai'] }}</div>
-                        <div class="mt-1 text-[12px] text-ink-500">{{ $k['ket'] }}</div>
-                    </a>
+                    <{{ $tag }} @unless ($bacaSaja) href="{{ $k['url'] }}" @endunless class="{{ $baris }}" @isset($k['kunci']) data-kartu="{{ $k['kunci'] }}" @endisset>
+                        <span class="min-w-0">
+                            <span class="block text-[13px] font-semibold">{{ $k['label'] }}</span>
+                            <span class="block text-[12px] text-ink-500">{{ $k['ket'] }}</span>
+                            @if (! empty($k['rincian']))
+                                <span class="mt-0.5 flex flex-wrap gap-x-2 text-[11px] tabular-nums text-ink-500" data-rincian-metode>
+                                    @foreach ($k['rincian'] as $r)<span>{{ $r }}</span>@endforeach
+                                </span>
+                            @endif
+                        </span>
+                        <span class="flex-none text-right font-display text-[15px] font-extrabold tabular-nums">{{ $k['nilai'] }}</span>
+                    </{{ $tag }}>
                 @endforeach
             </div>
-            <p class="mb-0 mt-2 text-[12px] text-ink-500">Kamar terisi dan okupansi dihitung dari reservasi, sama dengan Laporan Hunian.</p>
         </section>
 
-        <section aria-labelledby="judul-bulan-ini">
-            <div class="mb-2.5 flex items-baseline justify-between gap-3">
-                <h2 id="judul-bulan-ini" class="m-0 font-display text-sm font-bold uppercase tracking-[.08em]">Bulan ini</h2>
-                <span class="text-[12px] text-ink-500">1–{{ today()->translatedFormat('j M') }}, dibanding tanggal yang sama bulan lalu</span>
+        <section class="wt-card rounded-xl px-5 py-4" aria-labelledby="judul-bulan-ini">
+            <div class="mb-1 flex items-baseline justify-between gap-3">
+                <h2 id="judul-bulan-ini" class="{{ $judul }}">Bulan ini</h2>
+                <span class="text-[11px] text-ink-500">1–{{ today()->translatedFormat('j M') }} vs bulan lalu</span>
             </div>
-            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div class="flex flex-col">
                 @foreach ($manager['bulanIni'] as $k)
                     @php $u = Format::perubahan($k['nilai'], $k['sebelum']); $teks = Format::teksPerubahan($k['nilai'], $k['sebelum']); @endphp
-                    <a href="{{ $k['url'] }}" class="{{ $kelasKartu }}" data-kartu="{{ $k['label'] }}">
-                        <div class="text-xs font-semibold uppercase tracking-[.08em] text-ink-500">{{ $k['label'] }}</div>
-                        <div class="mt-1 font-display text-[22px] font-extrabold tabular-nums">{{ Format::tampil($k['nilai'], $k['format']) }}</div>
-                        @if ($teks)
-                            <div @class(['mt-1 text-[12px] font-semibold', 'text-status-available' => $u['arah'] === 'naik', 'text-status-dirty' => $u['arah'] === 'turun', 'text-ink-500' => $u['arah'] === 'tetap'])
-                                 title="Bulan lalu {{ Format::tampil($k['sebelum'], $k['format']) }}">{{ $teks }}</div>
-                        @endif
-                    </a>
+                    <{{ $tag }} @unless ($bacaSaja) href="{{ $k['url'] }}" @endunless class="{{ $baris }}" data-kartu="{{ $k['label'] }}">
+                        <span class="text-[13px] font-semibold">{{ $k['label'] }}</span>
+                        <span class="flex-none text-right">
+                            <span class="block font-display text-[15px] font-extrabold tabular-nums">{{ Format::tampil($k['nilai'], $k['format']) }}</span>
+                            @if ($teks)
+                                <span @class(['block text-[11px] font-semibold', 'text-status-available' => $u['arah'] === 'naik', 'text-status-dirty' => $u['arah'] === 'turun', 'text-ink-500' => $u['arah'] === 'tetap'])
+                                      title="Bulan lalu {{ Format::tampil($k['sebelum'], $k['format']) }}">{{ $teks }}</span>
+                            @endif
+                        </span>
+                    </{{ $tag }}>
                 @endforeach
             </div>
         </section>
     @endif
 
     @if ($piutang)
-        <section aria-label="Piutang instansi">
-            <h2 class="mb-2.5 mt-0 font-display text-sm font-bold uppercase tracking-[.08em]">Piutang instansi</h2>
-            @include('livewire.staf.keuangan.partials.kartu-piutang', ['ringkasan' => $piutang])
+        <section class="wt-card rounded-xl px-5 py-4" aria-labelledby="judul-piutang" data-kartu-piutang>
+            <h2 id="judul-piutang" class="{{ $judul }} mb-1">Piutang instansi</h2>
+            <div class="flex flex-col">
+                @foreach ([
+                    ['Total piutang', FolioService::rp($piutang['total']), 'belum lunas', false],
+                    ['Lewat jatuh tempo', FolioService::rp($piutang['lewat']), $piutang['jumlahLewat'].' tagihan', $piutang['lewat'] > 0],
+                    ['Diterima bulan ini', FolioService::rp($piutang['diterima']), now()->translatedFormat('F Y'), false],
+                ] as [$label, $nilai, $ket, $awas])
+                    <{{ $tag }} @unless ($bacaSaja) href="{{ route('staf.keuangan.piutang') }}" @endunless class="{{ $baris }}">
+                        <span class="min-w-0">
+                            <span class="block text-[13px] font-semibold">{{ $label }}</span>
+                            <span class="block text-[12px] text-ink-500">{{ $ket }}</span>
+                        </span>
+                        <span @class(['flex-none font-display text-[15px] font-extrabold tabular-nums', 'text-status-dirty' => $awas])>{{ $nilai }}</span>
+                    </{{ $tag }}>
+                @endforeach
+            </div>
         </section>
     @endif
+  @endif
 </div>

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -27,7 +28,7 @@ class Service extends Model
      */
     public const KODE_TAMBAHAN_KAMAR = [self::SARAPAN_TAMBAHAN];
 
-    protected $fillable = ['code', 'name', 'description', 'category', 'menu_group', 'department', 'unit', 'price', 'photo', 'is_active', 'is_sold_out'];
+    protected $fillable = ['code', 'name', 'description', 'category', 'menu_group', 'department', 'unit', 'price', 'photo', 'is_active', 'is_sold_out', 'is_recommended'];
 
     protected function casts(): array
     {
@@ -35,7 +36,44 @@ class Service extends Model
             'price' => 'decimal:2',
             'is_active' => 'boolean',
             'is_sold_out' => 'boolean',
+            'is_recommended' => 'boolean',
         ];
+    }
+
+    /**
+     * Kolom is_recommended ditambahkan lewat SQL terpisah (database/sql/2026-11-08-menu-rekomendasi.sql). Selama belum
+     * dijalankan di sebuah basis data, tidak ada menu rekomendasi dan sakelarnya disembunyikan agar halaman tidak galat.
+     */
+    public static function adaPenandaRekomendasi(): bool
+    {
+        static $ada = null;
+
+        return $ada ??= Schema::hasColumn('services', 'is_recommended');
+    }
+
+    /** Menu rekomendasi chef (diatur Admin); kosong bila kolomnya belum ada. */
+    public function scopeRekomendasi(Builder $q): void
+    {
+        self::adaPenandaRekomendasi() ? $q->where('is_recommended', true) : $q->whereRaw('1 = 0');
+    }
+
+    /** Ditandai Admin sebagai rekomendasi chef. */
+    public function direkomendasikan(): bool
+    {
+        return (bool) ($this->is_recommended ?? false);
+    }
+
+    /**
+     * Menu dikelompokkan per menu_group, urut seperti menu cetak (id terkecil di kelompok). Menu rekomendasi tidak ikut
+     * menentukan urutan, karena bisa berasal dari baris lama mana pun (dulu kelompok Rekomendasi ada di urutan teratas).
+     *
+     * @param  Collection<int, self>  $menu  urut id
+     * @return Collection<string, Collection<int, self>>
+     */
+    public static function kelompokkan(Collection $menu): Collection
+    {
+        return $menu->groupBy(fn (self $m) => $m->menu_group ?: 'Lainnya')
+            ->sortBy(fn (Collection $isi) => ($isi->reject->direkomendasikan()->min('id') ?? $isi->min('id')));
     }
 
     /**

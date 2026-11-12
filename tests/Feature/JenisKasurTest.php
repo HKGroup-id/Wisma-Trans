@@ -75,8 +75,10 @@ class JenisKasurTest extends TestCase
         $d = $this->detail()
             ->assertSee('Pilih jenis kasur')
             ->assertSeeInOrder(['Twin Single', '2 kasur single', 'Double Bed', '1 kasur double', 'Queen Bed', '1 kasur queen'])
-            ->assertSee('Maks. 2 dewasa + 1 anak')->assertSee('Termasuk sarapan 2 orang')
-            ->assertSee('Tersedia')->assertDontSee('Tinggal 2 kamar!') // sisa tetap dihitung (Queen: 103 perbaikan), tidak ditampilkan
+            // Keterangan kartu: "2 kasur single · hingga 2 dewasa + 1 anak", tanpa jumlah sisa kamar
+            ->assertSee('hingga 2 dewasa + 1 anak')->assertDontSee('sisa 4 kamar')->assertDontSee('data-sisa-kasur-angka', false)
+            // Queen tinggal 2 (103 perbaikan): lencana sisa nyata
+            ->assertSee('Tinggal 2 kamar!')
             ->assertSee('Pilih jenis kasur')->assertDontSee('Pesan Sekarang');
         // Kamar 103 (Queen) sedang perbaikan
         $this->assertSame(['twin_single' => 4, 'double' => 3, 'queen' => 2], $this->sisaKartu($d));
@@ -117,7 +119,10 @@ class JenisKasurTest extends TestCase
                 'check_out_date' => '2026-10-23', 'price_per_night' => 360000, 'status' => 'booked']);
         }
 
-        $this->assertSame(['twin_single' => 2, 'double' => 2, 'queen' => 2], $this->sisaKartu($this->detail()->assertDontSee('Tinggal 2 kamar!')));
+        $d = $this->detail();
+        $this->assertSame(['twin_single' => 2, 'double' => 2, 'queen' => 2], $this->sisaKartu($d));
+        // Ketiga jenis kasur tinggal 2: masing-masing berlencana
+        $this->assertSame(3, substr_count($d->html(), '>Tinggal 2 kamar!<'));
     }
 
     public function test_E4_pesan_double_bed_mengisi_nomor_kamar_berjenis_double(): void
@@ -127,8 +132,8 @@ class JenisKasurTest extends TestCase
         $this->assertSame('double', $q['kasur']);
 
         Livewire::withQueryParams($q)->test(PesanKamar::class, ['kode' => 'std'])
-            ->assertSee('Standard Room · Double Bed × 1')
-            ->set('nama', 'Rizky Pratama')->set('hp', '081299110022')->set('metode', 'bca')
+            ->assertSee('Standard Room × 1 · 2 malam')->assertSee('1 Double Bed')
+            ->set('nama', 'Rizky Pratama')->set('hp', '081299110022')->set('metode', 'bca_va')
             ->call('pesan')->assertHasNoErrors();
 
         $baris = Reservation::sole()->rooms()->with('room')->sole();
@@ -155,13 +160,13 @@ class JenisKasurTest extends TestCase
             $pesan('081200000002');
             $this->fail('Pemesanan kedua seharusnya ditolak.');
         } catch (ValidationException $e) {
-            $this->assertSame('Maaf, Standard · Double Bed baru saja habis. Silakan pilih jenis kasur lain untuk Kamar 1.', $e->errors()['kamar'][0]);
+            $this->assertSame('Maaf, Standard Room · Double Bed baru saja dipesan tamu lain. Silakan pilih jenis kasur atau tanggal lain.', $e->errors()['kamar'][0]);
         }
         $this->assertSame(1, Reservation::where('booking_channel', 'online')->count());
 
         // Halaman pemesan juga menolak sebelum menyimpan
         Livewire::withQueryParams(self::CARI + ['kasur' => 'double'])->test(PesanKamar::class, ['kode' => 'std'])
-            ->assertSee('Maaf, Standard · Double Bed baru saja habis. Silakan pilih jenis kasur lain untuk Kamar 1.');
+            ->assertSee('Maaf, Standard Room · Double Bed sudah habis untuk tanggal itu. Silakan pilih jenis kasur atau tanggal lain.');
     }
 
     public function test_E6_ubah_tanggal_mempertahankan_jenis_kasur(): void
@@ -174,18 +179,19 @@ class JenisKasurTest extends TestCase
 
         // Kamar 102 dipakai tamu lain pada tanggal baru: pindah ke kamar Double Bed lain
         $this->pakai(['102'], '2026-10-24', '2026-10-26');
-        $layanan->ubahTanggal($r->fresh(), $this->tgl('2026-10-24'), $this->tgl('2026-10-26'), null);
+        $layanan->ubahReservasi($r->fresh(), $this->tgl('2026-10-24'), $this->tgl('2026-10-26'), [], null);
         $baris = $r->rooms()->sole();
         $this->assertSame(['105', 'double', '2026-10-24'], [$baris->room->room_number, $baris->room->bed_type, $baris->check_in_date->toDateString()]);
-        $this->assertStringContainsString('kamar 102 diganti 105 (jenis kasur sama)', $r->logs()->latest('id')->first()->note);
+        $this->assertStringContainsString('kamar 1 nomor 102 → 105 (jenis kasur sama)', $r->logs()->latest('id')->first()->note);
 
         // Semua Double Bed terisi pada tanggal lain: ditolak dengan pesan jelas, tanggal tidak berubah
         $this->pakai(['102', '105', '108'], '2026-10-28', '2026-10-30');
         try {
-            $layanan->ubahTanggal($r->fresh(), $this->tgl('2026-10-28'), $this->tgl('2026-10-30'), null);
+            // Perubahan kedua oleh Front Office (tamu hanya boleh sekali)
+            $layanan->ubahReservasi($r->fresh(), $this->tgl('2026-10-28'), $this->tgl('2026-10-30'), [], $this->akun('fo'), olehStaf: true);
             $this->fail('Seharusnya ditolak.');
         } catch (ValidationException $e) {
-            $this->assertSame('Tidak ada kamar Standard Room Double Bed yang kosong pada tanggal baru. Pilih tanggal lain atau hubungi resepsionis.', $e->errors()['tanggal'][0]);
+            $this->assertSame('Kamar 1: Standard · Double Bed tidak tersedia pada tanggal itu. Pilih tipe atau jenis kasur lain.', $e->errors()['kamar'][0]);
         }
         $this->assertSame('2026-10-24', $r->rooms()->sole()->check_in_date->toDateString());
     }
@@ -260,10 +266,11 @@ class JenisKasurTest extends TestCase
         $this->assertSame(['dewasa' => 2, 'anak' => 1], $this->tipe('VIP')->kapasitasKasur('king'));
 
         Livewire::test(DetailKamar::class, ['kode' => 'fam'] + self::CARI)
-            ->assertSeeInOrder(['King Bed', 'Maks. 2 dewasa + 2 anak', 'Termasuk sarapan 4 orang',
-                'Twin Queen', 'Maks. 4 dewasa + 2 anak', 'Termasuk sarapan 4 orang', 'Triple Single', 'Maks. 3 dewasa + 2 anak', 'Termasuk sarapan 4 orang']);
+            ->assertSee('Sarapan untuk 4 orang')
+            ->assertSeeInOrder(['King Bed', 'hingga 2 dewasa + 2 anak', 'Twin Queen', 'hingga 4 dewasa + 2 anak', 'Triple Single', 'hingga 3 dewasa + 2 anak']);
         Livewire::test(DetailKamar::class, ['kode' => 'dlx'] + self::CARI)
-            ->assertSeeInOrder(['Twin Double', 'Maks. 2 dewasa + 1 anak', 'Termasuk sarapan 2 orang'])->assertDontSee('<span data-kapasitas-kasur>Maks. 4 dewasa', false);
+            ->assertSee('Sarapan untuk 2 orang')
+            ->assertSeeInOrder(['Twin Double', 'hingga 2 dewasa + 1 anak'])->assertDontSee('<span data-kapasitas-kasur>hingga 4 dewasa', false);
 
         // Daftar kamar: dewasa dan anak terbesar dari jenis kasurnya
         Livewire::test(DaftarKamar::class)->assertSeeInOrder(['Deluxe Room', 'Maks. 2 dewasa + 1 anak', 'Family Room', 'Maks. 4 dewasa + 2 anak']);
@@ -294,7 +301,7 @@ class JenisKasurTest extends TestCase
         Livewire::withQueryParams($q)->test(PesanKamar::class, ['kode' => 'fam'])
             ->assertSee('data-extra-wajib', false)->assertSee('Extra bed × 1')
             ->call('aturTambahan', 1, 'extra', 0)->assertSet('tambahan.1.extra', 1)
-            ->set('nama', 'Rizky Pratama')->set('hp', '081299110022')->set('metode', 'bca')->call('pesan')->assertHasNoErrors();
+            ->set('nama', 'Rizky Pratama')->set('hp', '081299110022')->set('metode', 'bca_va')->call('pesan')->assertHasNoErrors();
         $baris = Reservation::sole()->rooms()->with('room', 'tambahan.items')->sole();
         $this->assertSame('king', $baris->room->bed_type);
         $this->assertSame(1, (int) $baris->tambahan->items->sole()->quantity);
@@ -343,7 +350,7 @@ class JenisKasurTest extends TestCase
 
         // Reservasi Langsung: dewasa/anak per kamar hanya untuk peringatan
         $t = Livewire::actingAs($this->akun('fo'))->test(ReservasiLangsung::class)->set('kamar', [(string) $king->id])
-            ->assertSee('maks 2 dewasa + 2 anak')
+            ->assertSee('data-baris-tambahan="'.$king->id.'"', false)
             ->set("tamuKamar.{$king->id}.dewasa", 2)->set("tamuKamar.{$king->id}.anak", 2)->assertDontSee('data-peringatan-kapasitas', false)
             ->set("tamuKamar.{$king->id}.dewasa", 3)->set("tamuKamar.{$king->id}.anak", 0)
             ->assertSee('Melebihi kapasitas kamar ini (maks 2 dewasa + 2 anak). Tambahkan 1 extra bed atau pilih kamar lain.')

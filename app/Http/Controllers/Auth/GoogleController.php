@@ -9,6 +9,8 @@ use App\Http\Controllers\Tamu\HomeController;
 use App\Models\SocialAccount;
 use App\Models\User;
 use App\Rules\NomorHp;
+use App\Support\FotoProfil;
+use App\Support\KirimNanti;
 use App\Support\PersonName;
 use App\Support\Phone;
 use Illuminate\Http\JsonResponse;
@@ -61,7 +63,7 @@ class GoogleController extends Controller
         }
 
         return $this->masuk($request, (string) $google->getId(), (string) $google->getEmail(),
-            (bool) ($google->user['email_verified'] ?? false), $google->getName());
+            (bool) ($google->user['email_verified'] ?? false), $google->getName(), $google->getAvatar());
     }
 
     /**
@@ -94,13 +96,13 @@ class GoogleController extends Controller
 
         $this->simpanKembali($request);
         $tujuan = $this->masuk($request, (string) $data['sub'], (string) ($data['email'] ?? ''),
-            in_array($data['email_verified'] ?? false, [true, 'true'], true), $data['name'] ?? null);
+            in_array($data['email_verified'] ?? false, [true, 'true'], true), $data['name'] ?? null, $data['picture'] ?? null);
 
         return response()->json(['redirect' => $tujuan->getTargetUrl()]);
     }
 
-    /** Aturan akun bersama untuk callback OAuth dan One Tap. */
-    private function masuk(Request $request, string $googleId, string $email, bool $terverifikasi, ?string $nama): RedirectResponse
+    /** Aturan akun bersama untuk callback OAuth dan One Tap. $foto: URL avatar Google, dipakai saat akun dihubungkan atau dibuat. */
+    private function masuk(Request $request, string $googleId, string $email, bool $terverifikasi, ?string $nama, ?string $foto = null): RedirectResponse
     {
         $email = Str::lower($email);
         if ($email === '' || ! $terverifikasi) {
@@ -119,6 +121,7 @@ class GoogleController extends Controller
                     return redirect()->route('home')->with('error', 'Akun ini sudah terhubung dengan akun Google lain.');
                 }
                 $this->linkGoogle($user, $googleId, $email);
+                $this->fotoGoogle($user, $foto);
             }
         }
 
@@ -142,6 +145,7 @@ class GoogleController extends Controller
             'id' => $googleId,
             'email' => $email,
             'name' => $nama ?: Str::before($email, '@'),
+            'foto' => $foto,
         ]);
 
         return redirect()->route('auth.google.lengkapi');
@@ -201,6 +205,7 @@ class GoogleController extends Controller
         });
 
         $request->session()->forget(self::PENDING);
+        $this->fotoGoogle($user, $pending['foto'] ?? null);
         Auth::login($user, remember: true);
         $request->session()->regenerate();
 
@@ -212,6 +217,14 @@ class GoogleController extends Controller
         $request->session()->forget(self::PENDING);
 
         return redirect()->route('home');
+    }
+
+    /** Avatar Google diunduh sekali setelah respons dikirim, hanya bila akun belum punya foto; gagal diabaikan. */
+    private function fotoGoogle(User $user, ?string $url): void
+    {
+        if (! $user->photo && $url) {
+            KirimNanti::jalankan(fn () => FotoProfil::dariGoogle($user, $url), 'foto-google-'.$user->id);
+        }
     }
 
     private function linkGoogle(User $user, string $googleId, string $email): void

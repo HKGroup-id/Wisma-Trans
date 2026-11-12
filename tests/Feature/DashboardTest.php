@@ -8,7 +8,10 @@ use App\Models\Customer;
 use App\Models\Institution;
 use App\Models\Invoice;
 use App\Models\Payment;
+use App\Models\Role;
+use App\Services\Dashboard\DaftarKerja;
 use App\Services\Keuangan\NotaService;
+use App\Services\Keuangan\RekapKas;
 use App\Services\Laporan\Format;
 use App\Services\Laporan\LaporanHunian;
 use App\Services\Laporan\LaporanPendapatan;
@@ -27,7 +30,7 @@ use Livewire\Livewire;
 use Tests\Concerns\DataContohWisma;
 use Tests\TestCase;
 
-/** Dashboard Manager (Hari ini, Bulan ini) dan Front Office: angka sama dengan Laporan dan halaman Check-in/Check-out. */
+/** Dashboard Manager (Hari ini, Bulan ini) dan butir Front Office di daftar kerja: angka sama dengan Laporan dan halaman Check-in/Check-out. */
 class DashboardTest extends TestCase
 {
     use DataContohWisma, RefreshDatabase;
@@ -84,7 +87,13 @@ class DashboardTest extends TestCase
 
     private function kartu($t, string $bagian): Collection
     {
-        return collect($bagian === 'fo' ? $t->viewData('frontOffice') : $t->viewData('manager')[$bagian])->keyBy(fn ($k) => $k['kunci'] ?? $k['label']);
+        return collect($t->viewData('manager')[$bagian])->keyBy(fn ($k) => $k['kunci'] ?? $k['label']);
+    }
+
+    /** Butir daftar kerja Dashboard satu akun uji, menurut kunci. */
+    private function butir(string $akun): Collection
+    {
+        return collect(app(DaftarKerja::class)->kelompok($this->akun($akun)))->flatMap(fn ($k) => $k['butir'])->keyBy('kunci');
     }
 
     /* ---------------- 1. Manager sama dengan Laporan ---------------- */
@@ -133,51 +142,97 @@ class DashboardTest extends TestCase
         $this->reservasi('checked_in', [['107', '2026-10-11', '2026-10-14', 'checked_in']]);
         $this->reservasi('pending_payment', [[null, '2026-10-20', '2026-10-21', 'booked']], ['dp_due_at' => '2026-10-12 18:00:00']);
         $this->reservasi('pending_payment', [[null, '2026-10-20', '2026-10-21', 'booked']], ['dp_due_at' => '2026-10-12 08:00:00']);
+        $this->reservasi('pending_payment', [[null, '2026-10-20', '2026-10-21', 'booked']], ['dp_due_at' => '2026-10-12 11:30:00']);
 
-        $fo = $this->kartu($t = Livewire::actingAs($this->akun('fo'))->test(Operasional::class), 'fo');
-        $this->assertSame(['2 reservasi', 'termasuk 1 dari kemarin', true], [$fo['kedatangan']['nilai'], $fo['kedatangan']['ket'], $fo['kedatangan']['awas']]);
-        $this->assertSame(['3 kamar (2 reservasi)', false], [$fo['keberangkatan']['nilai'], $fo['keberangkatan']['awas']]);
-        $this->assertSame(['1 kamar (1 reservasi)', true], [$fo['terlambat']['nilai'], $fo['terlambat']['awas']]);
-        $this->assertSame('1 reservasi', $fo['uang-muka']['nilai']);
-        $this->assertSame(route('staf.check-out').'#terlambat', $fo['terlambat']['url']);
-        $t->assertSee('Front Office hari ini')->assertSee('termasuk 1 dari kemarin');
-        $this->assertSame(2, substr_count($t->html(), 'data-awas'));
+        $fo = $this->butir('fo');
+        $this->assertSame([1, 'kuning'], [$fo['kedatangan']['angka'], $fo['kedatangan']['tingkat']]);
+        $this->assertSame([1, 'merah'], [$fo['datang-terlambat']['angka'], $fo['datang-terlambat']['tingkat']]);
+        $this->assertSame([3, '3 kamar (2 reservasi), sebelum pukul 12.00'], [$fo['keberangkatan']['angka'], $fo['keberangkatan']['ket']]);
+        $this->assertSame([1, 'merah', route('staf.check-out').'#terlambat'], [$fo['lewat-check-out']['angka'], $fo['lewat-check-out']['tingkat'], $fo['lewat-check-out']['url']]);
+        // Uang muka: hanya yang batas bayarnya kurang dari 2 jam lagi
+        $this->assertSame([1, 'Batas bayar terdekat pukul 11.30'], [$fo['uang-muka']['angka'], $fo['uang-muka']['ket']]);
 
-        // Angka kedatangan sama dengan isi daftar Check-in
-        $this->assertSame(2, Livewire::actingAs($this->akun('fo'))->test(CheckIn::class)->viewData('daftar')->count());
+        // Kedatangan dan tamu datang terlambat bersama-sama sama dengan isi daftar Check-in
+        $this->assertSame(2, Livewire::actingAs($this->akun('fo'))->test(CheckIn::class)->set('saring', 'semua')->viewData('daftar')->count());
 
         // Setelah pukul 12.00 kamar yang keluar hari ini pindah ke Terlambat, tidak dihitung dua kali
         Carbon::setTestNow('2026-10-12 13:00:00');
-        $fo = $this->kartu(Livewire::actingAs($this->akun('fo'))->test(Operasional::class), 'fo');
-        $this->assertSame(['0 kamar (0 reservasi)', '4 kamar (3 reservasi)'], [$fo['keberangkatan']['nilai'], $fo['terlambat']['nilai']]);
+        $fo = $this->butir('fo');
+        $this->assertSame([0, true, 4], [$fo['keberangkatan']['angka'], $fo['keberangkatan']['beres'], $fo['lewat-check-out']['angka']]);
     }
 
-    public function test_D03_refund_menunggu_diberi_tanda_awas_dan_kedatangan_hari_ini_saja_tidak(): void
+    public function test_D03_refund_menunggu_dan_kedatangan_hari_ini_saja(): void
     {
         $this->reservasi('confirmed', [[null, '2026-10-12', '2026-10-13', 'booked']]);
         $n = $this->nota('fnb', '2026-10-05', 2, 35000);
         Payment::create(['payment_code' => 'PAY-D1', 'invoice_id' => $n->id, 'transaction_type' => 'refund', 'payment_purpose' => 'service',
             'amount' => 35000, 'method' => 'cash', 'channel' => 'manual', 'status' => 'pending']);
 
-        $fo = $this->kartu(Livewire::actingAs($this->akun('fo'))->test(Operasional::class), 'fo');
-        $this->assertSame(['1 pengembalian', true], [$fo['refund']['nilai'], $fo['refund']['awas']]);
-        $this->assertSame(route('staf.keuangan.pembayaran', ['tab' => 'refund']), $fo['refund']['url']);
-        $this->assertSame(['1 reservasi', 'belum check-in', false], [$fo['kedatangan']['nilai'], $fo['kedatangan']['ket'], $fo['kedatangan']['awas']]);
+        $fo = $this->butir('fo');
+        $this->assertSame([1, route('staf.keuangan.pembayaran', ['tab' => 'refund'])], [$fo['refund']['angka'], $fo['refund']['url']]);
+        $this->assertSame([1, 0, true], [$fo['kedatangan']['angka'], $fo['datang-terlambat']['angka'], $fo['datang-terlambat']['beres']]);
+    }
+
+    public function test_D07_transaksi_hari_ini_hanya_pembayaran_berhasil_hari_ini(): void
+    {
+        $n = $this->nota('fnb', '2026-10-12', 10, 35000);
+        $bayar = fn (string $kode, float $jumlah, string $metode, string $status, string $waktu = '2026-10-12 09:00:00') => Payment::create([
+            'payment_code' => $kode, 'invoice_id' => $n->id, 'transaction_type' => 'payment', 'payment_purpose' => 'service', 'amount' => $jumlah,
+            'method' => $metode, 'channel' => $metode === 'cash' ? 'manual' : 'online', 'status' => $status, 'paid_at' => $status === 'success' ? $waktu : null]);
+        $bayar('PAY-T1', 100000, 'cash', 'success');
+        $bayar('PAY-T2', 50000, 'qris', 'success');
+        $bayar('PAY-T3', 70000, 'virtual_account', 'pending');
+        $bayar('PAY-T4', 40000, 'cash', 'success', '2026-10-11 09:00:00');
+
+        $kartu = fn () => $this->kartu(Livewire::actingAs($this->akun('manager'))->test(Operasional::class), 'hariIni')['transaksi'];
+        $k = $kartu();
+        $this->assertSame(['Transaksi hari ini', 'Rp150.000', '2 pembayaran berhasil'], [$k['label'], $k['nilai'], $k['ket']]);
+        $this->assertSame(['Tunai Rp100.000', 'VA Rp0', 'QRIS Rp50.000'], $k['rincian']);
+        $this->assertSame(route('staf.keuangan.pembayaran', ['tanggal' => '2026-10-12']), $k['url']);
+        // Sama dengan Rekap Kas di Keuangan › Pembayaran
+        $this->assertSame(150000.0, RekapKas::untuk(today(), $this->akun('manager'))['masuk']);
+
+        // Pembayaran berhasil hari ini menambah kartu; yang pending tidak
+        $bayar('PAY-T5', 25000, 'virtual_account', 'success');
+        $k = $kartu();
+        $this->assertSame(['Rp175.000', '3 pembayaran berhasil', 'VA Rp25.000'], [$k['nilai'], $k['ket'], $k['rincian'][1]]);
+
+        $this->actingAs($this->akun('manager'))->get(route('staf.dashboard'))->assertOk()
+            ->assertSee('Transaksi hari ini')->assertSee('Tunai Rp100.000');
+    }
+
+    public function test_D08_admin_melihat_kartu_manager_baca_saja_dan_admin_manager_sekali(): void
+    {
+        $t = Livewire::actingAs($this->akun('admin'))->test(Operasional::class);
+        $this->assertTrue($t->viewData('bacaSaja'));
+        $this->assertNotNull($t->viewData('piutang'));
+        $this->assertArrayHasKey('transaksi', $this->kartu($t, 'hariIni')->all());
+        $t->assertSee('Tampilan baca saja')->assertSee('Bulan ini')->assertSee('Piutang instansi')
+            ->assertDontSee('href="'.route('staf.keuangan.piutang').'"', false)->assertDontSee('href="'.route('staf.keuangan.pembayaran', ['tanggal' => '2026-10-12']).'"', false);
+        $this->actingAs($this->akun('admin'))->get(route('staf.dashboard'))->assertOk()->assertSee('Staf aktif')->assertSee('Transaksi hari ini');
+
+        // Admin sekaligus Manager: kartu Manager tampil sekali, dengan tautan
+        $admin = $this->akun('admin');
+        $admin->roles()->attach(Role::where('code', 'manager')->value('id'));
+        $html = $this->actingAs($admin->fresh())->get(route('staf.dashboard'))->assertOk()->assertSee('Staf aktif')->getContent();
+        $this->assertSame(1, substr_count($html, 'id="judul-hari-ini"'));
+        $this->assertStringNotContainsString('Tampilan baca saja', $html);
+        $this->assertStringContainsString('href="'.route('staf.keuangan.piutang').'"', $html);
     }
 
     /* ---------------- 3. Hak akses ---------------- */
 
-    public function test_D04_housekeeping_dan_fnb_tidak_melihat_kartu_pendapatan_maupun_kartu_fo(): void
+    public function test_D04_housekeeping_dan_fnb_tidak_melihat_kartu_pendapatan_maupun_butir_fo(): void
     {
         foreach (['hk', 'fnb'] as $peran) {
             $this->actingAs($this->akun($peran))->get(route('staf.dashboard'))->assertOk()
-                ->assertDontSee('Bulan ini')->assertDontSee('Pendapatan kamar')->assertDontSee('Front Office hari ini')
-                ->assertDontSee('Kedatangan hari ini')->assertDontSee('Piutang instansi');
+                ->assertDontSee('Bulan ini')->assertDontSee('Pendapatan kamar')->assertDontSee('Kedatangan hari ini belum check-in')
+                ->assertDontSee('Piutang instansi');
             $t = Livewire::actingAs($this->akun($peran))->test(Operasional::class);
-            $this->assertSame([null, null, null], [$t->viewData('manager'), $t->viewData('frontOffice'), $t->viewData('piutang')]);
+            $this->assertSame([null, null], [$t->viewData('manager'), $t->viewData('piutang')]);
         }
-        // FO melihat kartu FO, tetapi tidak melihat pendapatan
-        $this->actingAs($this->akun('fo'))->get(route('staf.dashboard'))->assertSee('Front Office hari ini')->assertDontSee('Pendapatan kamar');
+        // FO melihat butir FO, tetapi tidak melihat pendapatan
+        $this->actingAs($this->akun('fo'))->get(route('staf.dashboard'))->assertSee('Kedatangan hari ini belum check-in')->assertDontSee('Pendapatan kamar');
     }
 
     /* ---------------- Tambahan: proyeksi dan cache ---------------- */
@@ -217,7 +272,7 @@ class DashboardTest extends TestCase
         $layanan = app(ReservasiService::class);
         $r = $layanan->ajukanInstansi($pic, $i, CarbonImmutable::parse('2026-10-08'), CarbonImmutable::parse('2026-10-10'), 1, 'Pemeliharaan jaringan', null);
         $layanan->setujui($r, $i, [['room_id' => $this->kamar('107')->id, 'price' => 300000]], null, 'satu_nota', null, $this->akun('manager'));
-        $layanan->checkIn($r->fresh(), [], false, null, $this->akun('fo'), $r->fresh()->access_token);
+        $layanan->checkIn($r->fresh(), [], false, null, $this->akun('fo'), $r->fresh()->kodeBuktiMentah());
 
         Carbon::setTestNow('2026-10-12 10:00:00');
         $this->assertSame(0.0, $nilai()['Pendapatan kamar']['nilai']);

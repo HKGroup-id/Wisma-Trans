@@ -85,6 +85,10 @@ $isian = [
     'pesanan.status' => fn () => ServiceOrder::whereNotNull('access_token')->latest('id')->get()->first(fn ($o) => $o->jenisLayanan() === 'makanan')?->urlStatus(),
     'laundry.status' => fn () => ServiceOrder::whereNotNull('access_token')->latest('id')->get()->first(fn ($o) => $o->jenisLayanan() === 'laundry')?->urlStatus(),
     'password.reset' => fn () => route('password.reset', ['token' => 'contoh', 'email' => 'citra@contoh.id']),
+    // Halaman check-out satu reservasi: reservasi pertama yang sedang menginap
+    'staf.check-out.proses' => fn () => ($kode = Reservation::where('status', 'checked_in')->orderBy('id')->value('reservation_code')) ? route('staf.check-out.proses', ['kode' => $kode]) : null,
+    // Halaman detail satu reservasi: reservasi instansi terbaru (kartu pola rombongan), bila tidak ada reservasi terbaru
+    'staf.reservasi.detail' => fn () => ($kode = Reservation::whereNotNull('institution_id')->latest('id')->value('reservation_code') ?? Reservation::latest('id')->value('reservation_code')) ? route('staf.reservasi.detail', ['kode' => $kode]) : null,
 ];
 
 $halaman = [];

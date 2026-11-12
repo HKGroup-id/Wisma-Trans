@@ -79,18 +79,19 @@ enum RoomStatus: string
         $hk = 'housekeeping';
 
         return match ($this) {
+            // [] = hanya proses sistem (check-in, check-out, pindah kamar; RoomStatusService::SUMBER_SISTEM), tidak dari Papan Status
             self::Available => [
-                'occupied_clean' => [$fo],              // tamu check-in (manual)
+                'occupied_clean' => [],                 // tamu check-in (hanya lewat Check-in)
                 'vacant_dirty' => [$fo, $hk],           // perlu dibersihkan ulang
                 'maintenance' => [$fo, $hk],            // ditemukan kerusakan
             ],
             self::OccupiedClean => [
-                'occupied_dirty' => [$fo, $hk],         // bersih harian tamu menginap
-                'vacant_dirty' => [$fo],                // tamu check-out
+                'occupied_dirty' => [$fo, $hk],         // tamu minta kamar dibersihkan
+                'vacant_dirty' => [],                   // tamu check-out (hanya lewat Check-out)
             ],
             self::OccupiedDirty => [
                 'cleaning' => [$hk],                    // mulai dibersihkan
-                'vacant_dirty' => [$fo],                // check-out sebelum dibersihkan
+                'vacant_dirty' => [],                   // check-out sebelum dibersihkan (hanya lewat Check-out)
             ],
             self::VacantDirty => [
                 'cleaning' => [$hk],

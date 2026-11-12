@@ -6,7 +6,7 @@ use App\Livewire\Staf\Pelanggan\DaftarPelanggan;
 use App\Livewire\Staf\Pelanggan\Instansi;
 use App\Livewire\Staf\Pelanggan\RiwayatTamu;
 use App\Livewire\Staf\Reservasi\CheckIn;
-use App\Livewire\Staf\Reservasi\DaftarReservasi;
+use App\Livewire\Staf\Reservasi\DetailReservasi;
 use App\Livewire\Staf\Reservasi\PengajuanInstansi;
 use App\Livewire\Staf\Reservasi\ReservasiLangsung;
 use App\Models\Customer;
@@ -187,8 +187,8 @@ class CrmPelangganTest extends TestCase
         $p = $this->profil($wati);
         $this->assertSame([], $p['rekomendasi']);
         $this->assertNull($p['kamar']['favorit']);
-        Livewire::actingAs($this->akun('fo'))->test(DaftarReservasi::class)->call('open', $rsv)
-            ->assertSee('Tamu baru')->assertDontSee('data-rekomendasi', false);
+        Livewire::actingAs($this->akun('fo'))->test(DetailReservasi::class, ['kode' => DB::table('reservations')->where('id', $rsv)->value('reservation_code')])
+            ->assertSee('Tamu baru')->assertDontSee('data-saran-kebiasaan', false)->assertSee('Tawaran baru');
     }
 
     /* ---------------- 3. Laundry dan menu ---------------- */
@@ -265,21 +265,22 @@ class CrmPelangganTest extends TestCase
 
         // Belum siap (kotor): tidak diusulkan
         DB::table('rooms')->where('room_number', '205')->update(['status' => 'vacant_dirty']);
-        $layar($dlx)->assertViewHas('usulan', [])->assertDontSee('Usulan: Kamar 205');
+        $bukanFavorit = fn ($u) => collect($u)->doesntContain('alasan', 'kamar favorit tamu');
+        $layar($dlx)->assertViewHas('usulan', $bukanFavorit)->assertDontSee('Usulan: Kamar 205');
 
-        // Siap, bebas, tipe sama: diusulkan, tetapi tidak dipilih otomatis
+        // Siap, bebas, tipe sama: diusulkan dan langsung terisi; FO tetap bisa mengganti
         DB::table('rooms')->where('room_number', '205')->update(['status' => 'available']);
         $baris = $this->barisKamar($dlx);
-        $l = $layar($dlx)->assertSee('Usulan: Kamar 205')->assertSet('penempatan', [$baris => '']);
+        $l = $layar($dlx)->assertSee('Usulan: Kamar 205 (kamar favorit tamu)')->assertSet('penempatan', [$baris => (string) $this->kamar('205')->id]);
         $l->set('penempatan.'.$baris, (string) $this->kamar('205')->id)->assertSet('penempatan', [$baris => (string) $this->kamar('205')->id]);
 
         // Tipe berbeda (Standard): tidak diusulkan
         $std = $this->kunjungan($rudi, [['105', '2026-10-12', '2026-10-13', 'booked']], 'confirmed');
-        $layar($std)->assertViewHas('usulan', []);
+        $layar($std)->assertViewHas('usulan', $bukanFavorit);
 
         // Kamar 205 terisi tamu lain: tidak ada usulan
         $this->kunjungan($this->pelanggan('Tamu Lain'), [['205', '2026-10-11', '2026-10-13']], 'checked_in');
-        $layar($dlx)->assertViewHas('usulan', [])->assertDontSee('Usulan: Kamar 205');
+        $layar($dlx)->assertViewHas('usulan', $bukanFavorit)->assertDontSee('Usulan: Kamar 205');
     }
 
     /* ---------------- 6. Instansi ---------------- */
@@ -349,7 +350,7 @@ class CrmPelangganTest extends TestCase
         $t->set('hp', $hapus->phone)->call('simpanUbah');
         $this->assertSame('Nomor ini dipakai pelanggan yang sudah dihapus (Cahyo Terhapus)', $t->errors()->first('hp'));
 
-        $t->set('hp', '0813 9988 7766')->set('email', 'budi@contoh.id')->set('alamat', 'Jl. Soekarno-Hatta, Malili')->call('simpanUbah')->assertHasNoErrors();
+        $t->set('hp', '0813 9988 7766')->set('email', 'budi@contoh.id')->call('simpanUbah')->assertHasNoErrors();
         $this->assertSame(['081399887766', 'budi@contoh.id'], [$budi->fresh()->phone, $budi->fresh()->email]);
     }
 
@@ -452,7 +453,7 @@ class CrmPelangganTest extends TestCase
         $this->assertSame('Tamu baru (pribadi)', ProfilPelanggan::labelBerikutnya($p));
 
         Livewire::actingAs($this->akun('fo'))->test(ReservasiLangsung::class)->set('hp', $fajar->phone)
-            ->assertSee('Pelanggan terdaftar')->assertSee('Tamu baru (pribadi)')->assertDontSee('data-rekomendasi', false);
+            ->assertSee('Tamu lama ditemukan: '.$fajar->full_name)->assertSee('Tamu baru (pribadi)')->assertDontSee('data-saran-kebiasaan', false);
     }
 
     public function test_CRM13_pola_rombongan_instansi_dari_semua_reservasinya(): void
@@ -503,6 +504,82 @@ class CrmPelangganTest extends TestCase
 
     /* ---------------- 10. Cache profil ---------------- */
 
+    public function test_CRM15_saran_belum_dicoba_laundry_dan_menu_dari_tamu_lain_setipe(): void
+    {
+        // Tamu lain di Standard Room sering memesan Mie Goreng
+        $lain = $this->pelanggan('Tamu Lain');
+        $kl = $this->kunjungan($lain, [['101', '2026-08-01', '2026-08-03']]);
+        $this->pesan($lain, $this->barisKamar($kl), $this->mie, 1);
+        $this->pesan($lain, $this->barisKamar($kl), $this->mie, 2);
+        $this->pesan($lain, $this->barisKamar($kl), $this->nasi, 1);
+
+        // Tanpa riwayat laundry dan makanan: laundry dan menu terlaris tamu lain setipe kamar
+        $dewi = $this->pelanggan('Dewi Lestari');
+        $this->kunjungan($dewi, [['102', '2026-09-01', '2026-09-02']]);
+        $p = $this->profil($dewi);
+        $this->assertSame(['Tawarkan laundry kiloan', 'Tawarkan menu Mie Goreng'], $p['coba']);
+        // Alasan singkat: belum ada tamu menginap yang memakai laundry (tanpa alasan), menu terlaris tamu setipe kamar
+        $this->assertSame([null, 'terlaris di tamu setipe kamar'], $p['coba_alasan']);
+        $this->assertSame([], $p['rekomendasi']);
+
+        // Sudah sering laundry: tidak disarankan laundry
+        $lukas = $this->pelanggan('Lukas Wibowo');
+        $k1 = $this->kunjungan($lukas, [['103', '2026-09-01', '2026-09-02']]);
+        $k2 = $this->kunjungan($lukas, [['104', '2026-09-08', '2026-09-09']]);
+        $this->pesan($lukas, $this->barisKamar($k1), $this->laundry, 3);
+        $this->pesan($lukas, $this->barisKamar($k2), $this->laundry, 2);
+        $p = $this->profil($lukas);
+        $this->assertContains('Tawarkan laundry saat check-in', $p['rekomendasi']);
+        $this->assertNotContains('Tawarkan laundry kiloan', $p['coba']);
+
+        // Sering pesan menu kelompok Nasi: menu terlaris kelompok Nasi yang belum pernah ia pesan
+        $this->nasi->update(['menu_group' => 'Nasi']);
+        $kuning = Service::create(['code' => 'NK01', 'name' => 'Nasi Kuning', 'category' => 'fnb', 'menu_group' => 'Nasi', 'department' => 'fnb', 'unit' => 'porsi', 'price' => 25000, 'is_active' => true]);
+        $this->pesan($lain, $this->barisKamar($kl), $kuning, 1);
+        $this->pesan($lukas, $this->barisKamar($k1), $this->nasi, 1);
+        $this->pesan($lukas, $this->barisKamar($k2), $this->nasi, 1);
+        $p = $this->profil($lukas);
+        $this->assertSame(['Coba juga Nasi Kuning'], $p['coba']);
+        $this->assertSame(['terlaris sekelompok dengan Nasi Goreng Spesial'], $p['coba_alasan']);
+
+        // Tampil berlabel di profil pelanggan; panel Check-in tidak lagi menampilkan saran untuk tamu
+        // Laundry sekarang dipakai tamu Lukas: alasan menyebut persentase kunjungan selesai yang memesan laundry
+        ProfilPelanggan::lupakan($dewi->id);
+        $persen = ProfilPelanggan::persenLaundry();
+        $this->assertGreaterThan(0, $persen);
+        Livewire::actingAs($this->akun('manager'))->test(DaftarPelanggan::class)->call('open', $dewi->id)
+            ->assertSee('data-blok-kontak', false)->assertDontSee('>Alamat<', false)
+            ->assertSee('Tawarkan laundry kiloan')->assertDontSee('(belum pernah dicoba)')->assertSee('Tawaran baru')->assertDontSee('Belum dicoba')
+            ->assertSee("dipakai {$persen}% tamu menginap")->assertSee('data-info-rekomendasi', false)
+            ->assertSee('Sering dipakai: layanan yang berulang di kunjungan sebelumnya.')
+            ->assertSee('Pola kebiasaan akan muncul setelah pelanggan ini menyelesaikan 2 kunjungan.')->assertDontSee('saran kebiasaan muncul');
+        $rsv = $this->kunjungan($dewi, [['105', '2026-10-12', '2026-10-13', 'booked']], 'confirmed');
+        Livewire::actingAs($this->akun('fo'))->test(CheckIn::class)->call('open', $rsv)->assertSet('selectedId', $rsv)
+            ->assertDontSee('Saran untuk tamu')->assertDontSee('data-saran-checkin', false)->assertDontSee('Tawarkan menu Mie Goreng')
+            ->assertViewMissing('saranTamu');
+    }
+
+    public function test_CRM16_tamu_dan_rombongan_instansi_belum_pernah_sewa_aula(): void
+    {
+        $pln = Institution::create(['name' => 'PT PLN UP3 Palopo', 'default_billing_scheme' => 'due_after_checkout', 'due_days' => 14]);
+        $pic = $this->pelanggan('Fajar Nugroho', $pln->id);
+        $this->assertSame(['Tawarkan sewa aula untuk kegiatan instansi'], $this->profil($pic)['coba']);
+        ProfilPelanggan::lupakan($pic->id, $pln->id);
+        $this->assertContains('Tawarkan sewa aula untuk kegiatan instansi', app(ProfilPelanggan::class)->untukInstansi($pln)['coba']);
+
+        // Halaman Instansi menampilkan saran berlabel
+        Livewire::actingAs($this->akun('manager'))->test(Instansi::class)->call('open', $pln->id)
+            ->assertSee('Tawarkan sewa aula untuk kegiatan instansi')->assertSee('sering dipakai instansi')->assertSee('Tawaran baru');
+
+        // Sudah pernah sewa aula: tidak disarankan lagi
+        $aula = DB::table('halls')->insertGetId(['name' => 'Aula Utama', 'capacity' => 100, 'is_active' => true]);
+        DB::table('hall_bookings')->insert(['booking_code' => 'HB-C1', 'hall_id' => $aula, 'customer_id' => $pic->id, 'start_at' => '2026-09-01 08:00:00',
+            'end_at' => '2026-09-01 16:00:00', 'rental_price' => 1500000, 'status' => 'completed']);
+        ProfilPelanggan::lupakan($pic->id, $pln->id);
+        $this->assertNotContains('Tawarkan sewa aula untuk kegiatan instansi', $this->profil($pic)['coba']);
+        $this->assertNotContains('Tawarkan sewa aula untuk kegiatan instansi', app(ProfilPelanggan::class)->untukInstansi($pln)['coba']);
+    }
+
     public function test_CRM10_cache_profil_dihapus_setelah_check_out(): void
     {
         $i = Institution::create(['name' => 'PT PLN UP3 Palopo', 'default_billing_scheme' => 'due_after_checkout', 'due_days' => 14]);
@@ -515,7 +592,7 @@ class CrmPelangganTest extends TestCase
         $r = $layanan->ajukanInstansi($pic, $i, CarbonImmutable::parse('2026-10-12'), CarbonImmutable::parse('2026-10-14'), 1, 'Pemeliharaan jaringan', null);
         $layanan->setujui($r, $i, [['room_id' => $this->kamar('107')->id, 'price' => 300000]], null, 'satu_nota', null, $this->akun('manager'));
         $r = $r->fresh();
-        $layanan->checkIn($r, [], false, null, $this->akun('fo'), $r->access_token);
+        $layanan->checkIn($r, [], false, null, $this->akun('fo'), $r->kodeBuktiMentah());
 
         // Tersimpan di cache: kunjungan baru yang ditulis langsung belum terlihat
         $this->kunjungan($pic, [['108', '2026-08-10', '2026-08-11']]);
@@ -525,5 +602,21 @@ class CrmPelangganTest extends TestCase
         app(CheckOutService::class)->proses($r->fresh(), $r->rooms()->pluck('id')->all(), [], $this->akun('fo'));
         $this->assertSame('checked_out', $r->fresh()->status);
         $this->assertSame(3, app(ProfilPelanggan::class)->untuk($pic)['kunjungan']['jumlah']);
+    }
+
+    public function test_CRM17_halaman_detail_pelanggan_bukan_modal_dan_saringan_tetap(): void
+    {
+        $andi = $this->pelanggan('Andi Pratama');
+        $this->pelanggan('Budi Hartawan');
+
+        $t = Livewire::actingAs($this->akun('fo'))->test(DaftarPelanggan::class)->set('cari', 'Andi')
+            ->call('open', $andi->id)->assertSet('lihat', $andi->id)
+            ->assertSee('data-halaman-pelanggan', false)->assertSee('Kembali ke daftar pelanggan')->assertSee('Riwayat kunjungan')
+            ->assertDontSee('aria-modal', false)->assertDontSee('role="dialog"', false)->assertDontSee('Tamu berulang');
+        $t->call('close')->assertSet('lihat', null)->assertSet('cari', 'Andi')->assertSee('Tamu berulang')->assertSee('Andi Pratama')->assertDontSee('Budi Hartawan');
+
+        // Dimuat ulang lewat ?lihat=
+        $this->actingAs($this->akun('fo'))->get(route('staf.pelanggan', ['lihat' => $andi->id]))->assertOk()
+            ->assertSee('data-halaman-pelanggan', false)->assertSee('Kembali ke daftar pelanggan');
     }
 }

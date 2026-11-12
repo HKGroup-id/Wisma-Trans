@@ -68,6 +68,25 @@ class RoomType extends Model
         'VIP' => ['Sarapan 2 orang', 'Ruang duduk', 'Ruangan paling luas'],
     ];
 
+    /**
+     * Paragraf deskripsi, dipisah baris kosong. Paragraf pertama = deskripsi singkat untuk kartu di luar halaman detail;
+     * semua paragraf tampil di "Tentang kamar".
+     *
+     * @return list<string>
+     */
+    public function paragrafDeskripsi(): array
+    {
+        $teks = trim(str_replace(["\r\n", "\r"], "\n", (string) $this->description));
+
+        return $teks === '' ? [] : array_values(array_filter(array_map('trim', preg_split('/\n[ \t]*\n/', $teks)), fn ($p) => $p !== ''));
+    }
+
+    /** Teks sebelum baris kosong pertama, untuk kartu tipe kamar (daftar kamar dan tempat lain di luar halaman detail). */
+    public function deskripsiSingkat(): string
+    {
+        return $this->paragrafDeskripsi()[0] ?? '';
+    }
+
     /** @return list<string> */
     public function keunggulan(): array
     {

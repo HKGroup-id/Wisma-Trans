@@ -110,4 +110,40 @@ class PesananSayaTest extends TestCase
             ->assertViewHas('pesanan', fn ($p) => $p->isEmpty())
             ->assertDontSee('RSV/2026/10/0199');
     }
+
+    public function test_PS04_urutan_terbaru_dibuat_di_atas_untuk_semua_jenis(): void
+    {
+        // Kamar dibuat 1 Okt (menginap 10 Okt), aula dibuat 28 Sep (acara 1 Nov)
+        $this->reservasi('RSV/2026/10/0201', 'confirmed');
+        DB::table('reservations')->where('reservation_code', 'RSV/2026/10/0201')->update(['created_at' => '2026-10-01 09:00:00']);
+        $aula = DB::table('halls')->insertGetId(['name' => 'Aula Utama', 'capacity' => 100, 'is_active' => 1]);
+        DB::table('hall_bookings')->insert([
+            'booking_code' => 'AUL/2026/09/0001', 'hall_id' => $aula, 'customer_id' => $this->pelanggan, 'start_at' => '2026-11-01 08:00:00',
+            'end_at' => '2026-11-01 12:00:00', 'rental_price' => 1500000, 'status' => 'pending', 'created_at' => '2026-09-28 10:00:00',
+        ]);
+        // Makanan: dibuat 5 Okt untuk disiapkan 20 Okt (jam siap tidak dipakai untuk urutan), dan dibuat 2 Okt disiapkan hari itu
+        $nasi = DB::table('services')->insertGetId(['code' => 'F-NG', 'name' => 'Nasi goreng', 'category' => 'fnb', 'menu_group' => 'Makanan', 'department' => 'fnb', 'unit' => 'porsi', 'price' => 30000, 'is_active' => 1]);
+        $cuci = DB::table('services')->insertGetId(['code' => 'L-CS', 'name' => 'Cuci setrika', 'category' => 'laundry', 'department' => 'housekeeping', 'unit' => 'kg', 'price' => 12000, 'is_active' => 1]);
+        $pesan = function (string $kode, int $layanan, string $siap, string $dibuat) {
+            $id = DB::table('service_orders')->insertGetId([
+                'order_code' => $kode, 'order_type' => 'outside_guest', 'customer_id' => $this->pelanggan, 'payment_mode' => 'pay_now',
+                'order_date' => $siap, 'status' => 'delivered', 'created_at' => $dibuat,
+            ]);
+            DB::table('service_order_items')->insert(['service_order_id' => $id, 'service_id' => $layanan, 'quantity' => 1, 'unit_price' => 30000, 'subtotal' => 30000]);
+        };
+        $pesan('ORD/2026/10/0301', $nasi, '2026-10-20 12:00:00', '2026-10-05 08:00:00');
+        $pesan('ORD/2026/10/0302', $nasi, '2026-10-02 12:00:00', '2026-10-02 11:00:00');
+        $pesan('ORD/2026/10/0303', $cuci, '2026-10-03 09:00:00', '2026-10-03 08:00:00');
+        // Waktu dibuat sama: id terbesar di atas
+        $pesan('ORD/2026/10/0304', $nasi, '2026-10-02 12:00:00', '2026-10-02 11:00:00');
+
+        $urutan = ['ORD/2026/10/0301', 'ORD/2026/10/0303', 'ORD/2026/10/0304', 'ORD/2026/10/0302', 'RSV/2026/10/0201', 'AUL/2026/09/0001'];
+        $this->actingAs($this->akun('customer'))->get(route('pesanan'))->assertOk()
+            ->assertViewHas('pesanan', fn ($p) => $p->pluck('kode')->all() === $urutan)
+            // Tab Makanan menyaring daftar yang sama, jadi urutannya tetap terbaru dibuat dulu
+            ->assertViewHas('pesanan', fn ($p) => $p->where('jenis', 'makanan')->pluck('kode')->values()->all() === ['ORD/2026/10/0301', 'ORD/2026/10/0304', 'ORD/2026/10/0302'])
+            // Kelompok bulan mengikuti bulan dibuat, terbaru di atas
+            ->assertViewHas('pesanan', fn ($p) => $p->pluck('bulan')->unique()->values()->all() === ['Oktober 2026', 'September 2026'])
+            ->assertSeeInOrder(['Oktober 2026', 'September 2026']);
+    }
 }

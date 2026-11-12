@@ -7,7 +7,9 @@ use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\User;
 use App\Services\Reservasi\FolioService;
+use App\Support\KunciAksi;
 use App\Support\Nomor;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -31,6 +33,9 @@ class PembayaranService
     ];
 
     public const TUJUAN = ['settlement', 'service', 'hall', 'other'];
+
+    /** Pembayaran manual yang sama persis dalam rentang ini dianggap kiriman ganda (catatManual). */
+    public const DETIK_KEMBAR = 15;
 
     public function __construct(private NotaService $nota, private FolioService $folio, private PembayaranMidtrans $midtrans) {}
 
@@ -70,6 +75,11 @@ class PembayaranService
 
     public function catatManual(Invoice $nota, float $jumlah, string $metode, string $tujuan, User $oleh, ?string $catatan = null): Payment
     {
+        return KunciAksi::jalankan('bayar-manual:nota:'.$nota->id, 60, fn () => $this->catatManualTanpaKunci($nota, $jumlah, $metode, $tujuan, $oleh, $catatan));
+    }
+
+    private function catatManualTanpaKunci(Invoice $nota, float $jumlah, string $metode, string $tujuan, User $oleh, ?string $catatan = null): Payment
+    {
         if (! array_key_exists($metode, self::METODE)) {
             throw ValidationException::withMessages(['metode' => 'Pilih metode pembayaran.']);
         }
@@ -86,6 +96,14 @@ class PembayaranService
 
         $bayar = DB::transaction(function () use ($nota, $jumlah, $metode, $tujuan, $oleh, $catatan) {
             $nota = Invoice::whereKey($nota->id)->lockForUpdate()->first();
+            // Kiriman ganda (klik dua kali, kirim ulang setelah koneksi lambat): pembayaran yang sama persis dari staf yang
+            // sama dalam beberapa detik terakhir dikembalikan, bukan dicatat lagi
+            $kembar = Payment::where('invoice_id', $nota->id)->where('channel', 'manual')->where('transaction_type', 'payment')
+                ->where('status', 'success')->where('amount', $jumlah)->where('method', $metode)->where('payment_purpose', $tujuan)
+                ->where('received_by', $oleh->id)->where('created_at', '>=', now()->subSeconds(self::DETIK_KEMBAR))->latest('id')->first();
+            if ($kembar) {
+                return $kembar;
+            }
             // Batas teratas memakai tanggal pesanan, jadi pilihan "tagih sesuai pesanan" tetap bisa dilunasi
             $batas = $this->sisaTagihan($nota);
             if ($jumlah > $batas) {
@@ -123,6 +141,11 @@ class PembayaranService
      * jadi status lunasnya dibaca dari paid_amount, bukan Invoice::terbayar().
      */
     public function catatTagihanBulanan(BillingStatement $s, float $jumlah, string $metode, User $oleh, ?string $catatan = null): Payment
+    {
+        return KunciAksi::jalankan('bayar-bulanan:'.$s->id, 60, fn () => $this->catatTagihanBulananTanpaKunci($s, $jumlah, $metode, $oleh, $catatan));
+    }
+
+    private function catatTagihanBulananTanpaKunci(BillingStatement $s, float $jumlah, string $metode, User $oleh, ?string $catatan = null): Payment
     {
         if (! array_key_exists($metode, self::METODE)) {
             throw ValidationException::withMessages(['metode' => 'Pilih metode pembayaran.']);
@@ -233,14 +256,22 @@ class PembayaranService
         return $baru > 0 ? $this->ajukanRefund($nota, $baru, $alasan, $asal) : null;
     }
 
-    /** Dana sudah dikembalikan ke tamu: refund menjadi success dan paid_amount nota berkurang. */
-    public function selesaikanRefund(Payment $pending, string $metode, User $oleh, ?string $catatan = null): Payment
+    /**
+     * Dana sudah dikembalikan ke tamu: refund menjadi success dan paid_amount nota berkurang. $tanggal: tanggal transfer
+     * (bawaan sekarang); $catatan, misalnya nomor bukti transfer, ditambahkan ke catatan refund.
+     */
+    public function selesaikanRefund(Payment $pending, string $metode, User $oleh, ?string $catatan = null, ?CarbonInterface $tanggal = null): Payment
+    {
+        return KunciAksi::jalankan('refund:'.$pending->id, 60, fn () => $this->selesaikanRefundTanpaKunci($pending, $metode, $oleh, $catatan, $tanggal));
+    }
+
+    private function selesaikanRefundTanpaKunci(Payment $pending, string $metode, User $oleh, ?string $catatan = null, ?CarbonInterface $tanggal = null): Payment
     {
         if (! array_key_exists($metode, self::METODE)) {
             throw ValidationException::withMessages(['metode' => 'Pilih metode pengembalian.']);
         }
 
-        return DB::transaction(function () use ($pending, $metode, $oleh, $catatan) {
+        return DB::transaction(function () use ($pending, $metode, $oleh, $catatan, $tanggal) {
             $refund = Payment::whereKey($pending->id)->lockForUpdate()->first();
             if ($refund?->transaction_type !== 'refund' || $refund->status !== 'pending') {
                 throw ValidationException::withMessages(['refund' => 'Pengembalian dana ini sudah diproses.']);
@@ -248,7 +279,7 @@ class PembayaranService
             $refund->update([
                 'status' => 'success',
                 'method' => $metode,
-                'paid_at' => now(),
+                'paid_at' => $tanggal && ! $tanggal->isToday() ? $tanggal->copy()->setTime(12, 0) : now(),
                 'received_by' => $oleh->id,
                 'note' => mb_substr(trim($refund->note.($catatan ? ' · '.trim($catatan) : '')), 0, 255),
             ]);
@@ -262,6 +293,11 @@ class PembayaranService
 
     /** Tamu tidak mengambil dananya: refund dihanguskan (expired), paid_amount tidak berubah. */
     public function hanguskanRefund(Payment $pending, string $alasan, User $oleh): Payment
+    {
+        return KunciAksi::jalankan('refund:'.$pending->id, 60, fn () => $this->hanguskanRefundTanpaKunci($pending, $alasan, $oleh));
+    }
+
+    private function hanguskanRefundTanpaKunci(Payment $pending, string $alasan, User $oleh): Payment
     {
         $alasan = trim($alasan);
         if ($alasan === '') {

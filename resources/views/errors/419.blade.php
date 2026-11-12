@@ -6,9 +6,9 @@
     'kode' => '419',
     'polos' => true,
     'judul' => 'Sesi berakhir',
-    'pesan' => 'Sesi Anda berakhir karena halaman terlalu lama dibiarkan terbuka. Buka kembali halaman sebelumnya, lalu kirim lagi.',
+    'pesan' => 'Halaman sudah terlalu lama dibuka. Muat ulang halaman lalu coba lagi.',
     'tombol' => [
-        ['label' => 'Buka halaman sebelumnya', 'url' => $kembali, 'utama' => true],
+        ['label' => 'Muat ulang', 'url' => $kembali, 'utama' => true],
         ['label' => 'Ke beranda', 'url' => route('home')],
     ],
 ])

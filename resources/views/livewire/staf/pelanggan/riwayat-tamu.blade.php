@@ -12,9 +12,9 @@
         <label class="block max-sm:w-full">
             <span class="wt-field-label mb-1.5 block">Tanggal masuk</span>
             <span class="flex items-center gap-1.5 max-sm:w-full">
-                <input type="date" wire:model.live="dari" class="wt-input w-full min-w-0 flex-1 sm:w-[150px] sm:flex-none" aria-label="Dari">
+                <x-input-tanggal wire:model.live="dari" :value="$dari" kosong label="Dari" class="w-full min-w-0 flex-1 sm:w-[170px] sm:flex-none" />
                 <span class="text-ink-500">–</span>
-                <input type="date" wire:model.live="sampai" class="wt-input w-full min-w-0 flex-1 sm:w-[150px] sm:flex-none" aria-label="Sampai">
+                <x-input-tanggal wire:model.live="sampai" :value="$sampai" kosong label="Sampai" class="w-full min-w-0 flex-1 sm:w-[170px] sm:flex-none" />
             </span>
         </label>
         <select wire:model.live="segmen" class="wt-input w-full sm:w-[150px]" aria-label="Segmen">

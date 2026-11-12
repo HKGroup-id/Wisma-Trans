@@ -74,7 +74,9 @@ trait DetailPesanan
 
         return [
             'o' => $o,
-            'waSiap' => $o && $o->order_type === 'outside_guest' && $o->status === 'ready'
+            // Sama dengan NotifikasiLayanan::makanan: tamu luar, dan tamu menginap yang tidak diantar ke kamar
+            'waSiap' => $o && $o->status === 'ready' && filled($o->customer?->phone)
+                && ($o->order_type === 'outside_guest' || in_array($o->serving_type, ['take_away', 'dine_in'], true))
                 ? WhatsAppService::tautan($o->customer?->phone, app(NotifikasiLayanan::class)->teksMakanan($o)) : null,
             'bolehBatal' => $o && $o->status === 'pending' && ! $bernota && Gate::allows('manage-fnb'),
             'bernota' => $bernota ? PesananMakananService::sudahBernota($o) : null,

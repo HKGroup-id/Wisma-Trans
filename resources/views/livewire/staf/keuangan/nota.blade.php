@@ -1,100 +1,423 @@
 @php
+    use App\Livewire\Staf\Keuangan\Nota as LayarNota;
     use App\Models\InvoiceItem;
     use App\Models\Payment;
+    use App\Services\Keuangan\TagihanBulananService;
     use App\Services\Reservasi\FolioService;
+    use Illuminate\Support\Carbon;
 
     $rp = fn ($n) => FolioService::rp($n);
+    // Jatuh tempo yang berlaku: milik nota, atau jatuh tempo tagihan bulanan yang memuatnya (tempo_efektif dari kueri daftar)
+    $tanggalTempo = function ($x) {
+        $t = $x->tempo_efektif ?? $x->due_date
+            ?? ($x->billing_statement_id && $x->billingStatement && $x->billingStatement->status !== 'cancelled' ? $x->billingStatement->due_date : null);
+
+        return $t ? Carbon::parse($t)->startOfDay() : null;
+    };
+    // [label, kelas] status nota; titik berwarna mengikuti warna teks (bg-current)
     $lencana = fn ($x) => match (true) {
         $x->status === 'cancelled' => ['Dibatalkan', 'bg-[rgba(155,139,120,.20)] text-[#6E604F]'],
         $x->status === 'paid' => ['Lunas', 'bg-[rgba(92,158,103,.16)] text-status-available'],
-        $x->due_date && $x->due_date->lt(today()) => ['Lewat jatuh tempo', 'bg-[rgba(212,81,74,.12)] text-status-dirty'],
+        ($t = $tanggalTempo($x)) && $t->lt(today()) => ['Lewat jatuh tempo', 'bg-[rgba(212,81,74,.12)] text-status-dirty'],
         $x->status === 'partially_paid' => ['Dibayar sebagian', 'bg-[rgba(232,172,69,.18)] text-[#8A5E10]'],
         default => ['Belum dibayar', 'bg-[rgba(108,149,196,.16)] text-[#3F6D9E]'],
     };
-    $aksen = ['belum' => '#5B86B8', 'lewat' => '#D4514A', 'lunas' => '#5C9E67'];
+    // Lencana jenis di samping nomor nota
+    $jenisNota = fn ($x) => match (true) {
+        $x->billing_statement_id !== null => ['Tagihan bulanan', 'bg-[rgba(92,158,103,.14)] text-[#3E7448]'],
+        $x->invoice_type === 'stay' => ['Menginap', 'bg-[rgba(166,124,82,.16)] text-[#7A5434]'],
+        $x->invoice_type === 'service' => ['Layanan', 'bg-[rgba(108,149,196,.16)] text-[#3F6D9E]'],
+        default => ['Aula', 'bg-[rgba(139,110,170,.15)] text-[#6A4E8C]'],
+    };
+    $skema = ['upfront' => 'di muka', 'monthly_fixed_date' => 'bulanan', 'due_after_checkout' => 'setelah check-out'];
+    $skemaNota = fn ($x) => $x->reservation?->billing_scheme ?? $x->institution?->default_billing_scheme;
+    // [nama, keterangan kecil: kode reservasi/pesanan dan segmen]
+    $pelanggan = function ($x) use ($skema, $skemaNota) {
+        $kode = $x->reservation?->reservation_code ?? $x->hallBooking?->booking_code ?? $x->serviceOrders->first()?->order_code;
+        $segmen = match (true) {
+            $x->institution_id !== null => 'Instansi'.(($s = $skema[$skemaNota($x)] ?? null) ? ' · '.$s : ''),
+            $x->invoice_type === 'service' && $x->serviceOrders->isNotEmpty() && $x->serviceOrders->every(fn ($o) => $o->order_type === 'outside_guest') => 'Tamu luar',
+            $x->invoice_type === 'service' && $x->serviceOrders->isNotEmpty() => 'Tamu menginap',
+            default => 'Perorangan',
+        };
+
+        return [$x->institution?->name ?? $x->customer?->full_name ?? '—', ($kode ? $kode.' · ' : '').$segmen];
+    };
+    // Tanggal ringkas di tabel: tanpa tahun bila tahun berjalan
+    $tglRingkas = fn ($t) => $t ? $t->translatedFormat($t->isSameYear(today()) ? 'j M' : 'j M Y') : '';
+    // [tanggal, sisa hari, kelas sisa hari]
+    $sisaHari = function (Carbon $t) use ($tglRingkas) {
+        $hari = (int) today()->diffInDays($t, false);
+
+        return match (true) {
+            $hari < 0 => [$tglRingkas($t), 'lewat '.abs($hari).' hari', 'font-semibold text-status-dirty'],
+            $hari === 0 => [$tglRingkas($t), 'hari ini', 'font-semibold text-[#8A5E10]'],
+            default => [$tglRingkas($t), $hari.' hari lagi', 'text-ink-500'],
+        };
+    };
+    // Jatuh tempo: [baris utama, baris kecil, kelas baris kecil, keterangan (title)]. Tanggal jatuh tempo nota atau tagihan
+    // bulanannya; nota instansi bulanan yang belum masuk tagihan bulanan memakai perkiraan dari tanggal tagih dan masa jatuh
+    // tempo instansi; "Saat check-out" untuk tamu yang masih menginap; "—" hanya untuk nota tanpa jatuh tempo.
+    $tempo = function ($x) use ($tanggalTempo, $sisaHari, $skemaNota) {
+        if (in_array($x->status, ['paid', 'cancelled'], true)) {
+            return ['—', null, '', null];
+        }
+        if ($t = $tanggalTempo($x)) {
+            return [...$sisaHari($t), $x->billing_statement_id ? 'Jatuh tempo tagihan bulanan '.$x->billingStatement?->statement_number : null];
+        }
+        $i = $x->institution;
+        if ($i && $x->payment_term === 'credit' && $x->billing_statement_id === null && $skemaNota($x) === 'monthly_fixed_date'
+            && ($p = $i->periodeTagihan(Carbon::parse($x->period_end ?? $x->issue_date ?? today())))) {
+            $terbit = $p['terbit']->lt(today()) ? today() : Carbon::parse($p['terbit']->toDateString());
+
+            [$tgl, $ket, $kelas] = $sisaHari($terbit->copy()->addDays(TagihanBulananService::hariJatuhTempo($i)));
+
+            return ['≈ '.$tgl, $ket, $kelas, 'Perkiraan: masuk tagihan bulanan '.$terbit->translatedFormat('j M Y').', jatuh tempo '.TagihanBulananService::hariJatuhTempo($i).' hari setelahnya'];
+        }
+        if (in_array($x->invoice_type, ['stay', 'service'], true) && in_array($x->reservation?->status, ['pending_payment', 'confirmed', 'checked_in'], true)) {
+            return ['Saat check-out', null, '', null];
+        }
+
+        return ['—', null, '', null];
+    };
+    // Nota dibatalkan yang pernah dibayar: "Dana Rp270.000 · dikembalikan" / "· menunggu pengembalian"
+    $dana = fn ($x) => $x->status === 'cancelled' && (float) $x->dana_masuk > 0
+        ? 'Dana '.$rp($x->dana_masuk).' · '.((float) $x->dana_kembali >= (float) $x->dana_masuk && ! $x->refund_menunggu ? 'dikembalikan' : 'menunggu pengembalian')
+        : null;
+    $persen = fn ($x) => (float) $x->total_amount > 0 ? (int) min(100, max(0, round((float) $x->paid_amount / (float) $x->total_amount * 100))) : 0;
+    // Terima bayar: ['nota'] isian pembayaran di detail nota ini, ['url', alamat] pencatatan pembayaran piutang instansi
+    // atau tagihan bulanan yang sudah ada, null bila tidak bisa dibayar oleh pengguna ini
+    $terima = function ($x) use ($bolehCatat, $bolehPiutang) {
+        if (in_array($x->status, ['paid', 'cancelled'], true) || $x->sisa() <= 0) {
+            return null;
+        }
+        if ($x->billing_statement_id !== null) {
+            return $bolehPiutang && $x->billingStatement && in_array($x->billingStatement->status, ['issued', 'partially_paid', 'overdue'], true)
+                ? ['url', route('staf.keuangan.tagihan-bulanan', ['lihat' => $x->billing_statement_id, 'bayar' => 1])] : null;
+        }
+        if ($x->institution_id !== null && $x->payment_term === 'credit' && $bolehPiutang) {
+            return ['url', route('staf.keuangan.piutang', ['lihat' => $x->institution_id, 'bayar' => 'nota-'.$x->id])];
+        }
+
+        return $bolehCatat ? ['nota'] : null;
+    };
+    $pengingat = fn ($x) => $bolehPengingat && $x->institution_id !== null && ! in_array($x->status, ['paid', 'cancelled'], true)
+        && ($t = $tanggalTempo($x)) && $t->lt(today());
+    // Tombol bergaris tipis; berlatar gelap hanya saat baris diarahkan kursor atau dipilih
+    $tombolBayar = 'inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[12.5px] font-semibold transition-colors hover:no-underline pointer-coarse:h-10';
+    $bayarBiasa = 'border-cream-300 bg-white text-brown-800 hover:border-brown-800 hover:bg-brown-800 hover:text-cream-50 group-hover:border-brown-800 group-hover:bg-brown-800 group-hover:text-cream-50';
+    $bayarDipilih = 'border-brown-800 bg-brown-800 text-cream-50 hover:text-cream-50';
+    $ikonDompet = '<svg class="hidden flex-none 2xl:block" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>';
+    $tautanLihat = 'whitespace-nowrap border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-600 hover:underline pointer-coarse:py-2.5';
+    // Kartu ringkasan: [ikon (path SVG), kelas kotak ikon]
+    $gayaKartu = [
+        'belum' => ['<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>', 'bg-[rgba(108,149,196,.16)] text-[#3F6D9E]'],
+        'lewat' => ['<circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5h.01"/>', 'bg-[rgba(212,81,74,.12)] text-status-dirty'],
+        'lunas' => ['<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.5 2.5L16 9.5"/>', 'bg-[rgba(92,158,103,.16)] text-status-available'],
+        'refund' => ['<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>', 'bg-[rgba(232,172,69,.18)] text-[#8A5E10]'],
+    ];
+    $kotakKartu = 'flex h-full min-w-0 items-center gap-3 rounded-xl border bg-white px-3.5 py-3 text-left text-ink-900 shadow-wt-xs transition-colors hover:border-cream-400 hover:text-ink-900 hover:no-underline';
+    $ikonKartu = fn (string $k) => '<span class="flex h-9 w-9 flex-none items-center justify-center rounded-lg '.$gayaKartu[$k][1].'"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'.$gayaKartu[$k][0].'</svg></span>';
+    // Angka kartu: 0 abu-abu dan tidak tebal
+    $angkaKartu = fn ($v, bool $merah = false) => 'text-2xl leading-none tabular-nums '.((int) $v === 0 ? 'font-medium text-ink-500' : 'font-bold '.($merah ? 'text-status-dirty' : 'text-ink-900'));
+    $periodeKustom = ($dari !== '' || $sampai !== '') && ! in_array([$dari, $sampai], array_map(fn ($k) => LayarNota::rentangPeriode($k), array_keys(LayarNota::PERIODE)), true);
+    // Filter aktif: garis gelap dan tombol × (menggantikan panah pilihan)
+    $aktif = '!border-brown-800';
+    $tombolX = 'absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded border-0 bg-transparent p-0 text-ink-500 hover:bg-cream-200 hover:text-ink-900';
+    $ikonX = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+    $satuan = ['belum' => 'nota belum lunas', 'lewat' => 'nota lewat jatuh tempo', 'lunas' => 'nota lunas', 'batal' => 'nota dibatalkan', 'semua' => 'nota'][$tab] ?? 'nota';
+    $kepalaUrut = function (string $kolom) use ($urut, $arah) {
+        $aktifUrut = $urut === $kolom;
+
+        return [$aktifUrut ? ($arah === 'asc' ? 'ascending' : 'descending') : 'none', $aktifUrut ? ($arah === 'asc' ? 'M12 19V5M6 11l6-6 6 6' : 'M12 5v14M6 13l6 6 6-6') : 'M8 9l4-4 4 4M8 15l4 4 4-4'];
+    };
 @endphp
 
 <div>
-    {{-- Ringkasan --}}
-    <div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        @foreach ($kartu as $k => [$label, $nilai, $ket, $saring])
-            <button type="button" wire:click="$set('status', '{{ $saring }}')" class="wt-card relative overflow-hidden px-5 py-4 text-left shadow-wt-xs hover:border-cream-400">
-                <span class="absolute inset-y-0 left-0 w-1" style="background-color: {{ $aksen[$k] }}"></span>
-                <div class="text-[11px] font-semibold uppercase tracking-widest text-ink-500">{{ $label }}</div>
-                <div class="mt-1.5 font-display text-[28px] font-extrabold leading-none tabular-nums">{{ $nilai }}</div>
-                <div class="mt-2 truncate text-[12px] text-ink-500">{{ $ket ? 'Sisa '.$ket : ' ' }}</div>
+    {{-- Kepala --}}
+    <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div class="min-w-0">
+            <h2 class="m-0 font-sans text-2xl font-semibold normal-case leading-tight tracking-normal text-ink-900">Nota</h2>
+            <p class="m-0 mt-0.5 text-[13px] text-ink-500">Tagihan menginap, layanan, dan instansi</p>
+        </div>
+    </div>
+
+    {{-- Ringkasan: tiga kartu pertama memilih tab, kartu keempat membuka antrean pengembalian dana --}}
+    <div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4" data-kartu-ringkasan>
+        @foreach ($kartu as $k => [$label, $nilai, $nominal])
+            <button type="button" wire:click="pilihTab('{{ $k }}')" aria-pressed="{{ $tab === $k ? 'true' : 'false' }}" data-kartu="{{ $k }}"
+                    @class([$kotakKartu, 'border-brown-800 ring-1 ring-brown-800' => $tab === $k, 'border-cream-300' => $tab !== $k])>
+                {!! $ikonKartu($k) !!}
+                <span class="min-w-0 flex-1">
+                    <span class="block truncate text-xs text-ink-500">{{ $label }}</span>
+                    <span class="mt-1 flex flex-wrap items-baseline gap-x-1.5">
+                        <span class="{{ $angkaKartu($nilai) }}" data-angka-kartu>{{ $nilai }}</span>
+                        <span class="min-w-0 truncate text-xs tabular-nums text-ink-500">{{ $nominal }}</span>
+                    </span>
+                </span>
             </button>
         @endforeach
-        <a href="{{ route('staf.keuangan.pembayaran', ['tab' => 'refund']) }}" class="wt-card relative overflow-hidden px-5 py-4 text-ink-900 shadow-wt-xs hover:border-cream-400 hover:text-ink-900 hover:no-underline">
-            <span class="absolute inset-y-0 left-0 w-1 bg-[#D69A2E]"></span>
-            <div class="text-[11px] font-semibold uppercase tracking-widest text-ink-500">Perlu pengembalian dana</div>
-            <div @class(['mt-1.5 font-display text-[28px] font-extrabold leading-none tabular-nums', 'text-status-dirty' => $perluRefund > 0])>{{ $perluRefund }}</div>
-            <div class="mt-2 text-[12px] text-ink-500">Buka antrean</div>
+        <a href="{{ route('staf.keuangan.pembayaran', ['tab' => 'refund']) }}" class="{{ $kotakKartu }} border-cream-300" data-kartu="refund">
+            {!! $ikonKartu('refund') !!}
+            <span class="min-w-0 flex-1">
+                <span class="block truncate text-xs text-ink-500">Perlu pengembalian dana</span>
+                <span class="mt-1 flex flex-wrap items-baseline gap-x-1.5">
+                    <span class="{{ $angkaKartu($perluRefund, true) }}" data-angka-kartu>{{ $perluRefund }}</span>
+                    <span class="text-xs text-ink-500">buka antrean</span>
+                </span>
+            </span>
         </a>
     </div>
 
-    {{-- Penyaring --}}
-    <div class="mb-4 flex flex-wrap items-end gap-3">
-        <label class="relative block min-w-0 flex-[1_1_240px] sm:max-w-[300px]">
-            <span class="sr-only">Cari nota</span>
-            <x-staf.ikon nama="cari" ukuran="16" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" />
-            <input type="search" wire:model.live.debounce.400ms="cari" placeholder="Nomor nota, kode, nama, atau HP" class="wt-input pl-9">
-        </label>
-        <select wire:model.live="jenis" class="wt-input w-full sm:w-[140px]" aria-label="Jenis nota">
-            <option value="">Semua jenis</option><option value="stay">Menginap</option><option value="service">Layanan</option><option value="hall">Aula</option>
-        </select>
-        <select wire:model.live="status" class="wt-input w-full sm:w-[160px]" aria-label="Status nota">
-            <option value="">Semua status</option><option value="belum">Belum lunas</option><option value="lewat">Lewat jatuh tempo</option>
-            <option value="lunas">Lunas</option><option value="batal">Dibatalkan</option>
-        </select>
-        <select wire:model.live="termin" class="wt-input w-full sm:w-[140px]" aria-label="Termin">
-            <option value="">Semua termin</option><option value="immediate">Langsung</option><option value="credit">Kredit</option>
-        </select>
-        @if ($daftarInstansi->isNotEmpty())
-            <select wire:model.live="instansi" class="wt-input w-full sm:w-[180px]" aria-label="Instansi">
-                <option value="">Semua instansi</option>
-                @foreach ($daftarInstansi as $id => $nama)<option value="{{ $id }}">{{ $nama }}</option>@endforeach
-            </select>
-        @endif
-        <div class="flex items-center gap-1.5 max-sm:w-full">
-            <input type="date" wire:model.live="dari" class="wt-input w-full min-w-0 flex-1 sm:w-[150px] sm:flex-none" aria-label="Terbit dari">
-            <span class="text-ink-500">–</span>
-            <input type="date" wire:model.live="sampai" class="wt-input w-full min-w-0 flex-1 sm:w-[150px] sm:flex-none" aria-label="Terbit sampai">
+    {{-- Tab status (disimpan di ?status=, bawaan Belum lunas); bisa digeser mendatar di layar sempit --}}
+    <div class="mb-3 overflow-x-auto border-b border-cream-300 [scrollbar-width:none]" data-tab-nota>
+        <div role="tablist" aria-label="Status nota" class="flex min-w-max gap-1">
+            @foreach (LayarNota::TAB as $k => $label)
+                <button type="button" role="tab" wire:click="pilihTab('{{ $k }}')" aria-selected="{{ $tab === $k ? 'true' : 'false' }}" data-tab="{{ $k }}"
+                        @class(['-mb-px flex items-center gap-1.5 whitespace-nowrap border-0 border-b-2 bg-transparent px-3 py-2.5 text-sm pointer-coarse:py-3',
+                            'border-brown-800 font-semibold text-ink-900' => $tab === $k, 'border-transparent text-ink-500 hover:text-ink-900' => $tab !== $k])>
+                    {{ $label }}
+                    <span @class(['rounded-full px-1.5 text-[11px] font-semibold tabular-nums', 'bg-brown-800 text-cream-50' => $tab === $k, 'bg-cream-200 text-ink-500' => $tab !== $k])>{{ $jumlahTab[$k] }}</span>
+                </button>
+            @endforeach
         </div>
-        @if ($jenis.$status.$termin.$instansi.$dari.$sampai.$cari !== '')
-            <button type="button" wire:click="resetSaringan" class="wt-btn-sm h-10">Hapus saringan</button>
+    </div>
+
+    {{-- Filter: satu baris di layar lebar, bertumpuk di layar sempit. Filter aktif bergaris gelap dengan tombol × --}}
+    <div class="mb-4 flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center" data-filter-nota>
+        <div class="relative min-w-0 lg:w-[340px]">
+            <label class="block">
+                <span class="sr-only">Cari nota</span>
+                <x-staf.ikon nama="cari" ukuran="16" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" />
+                <input type="search" wire:model.live.debounce.400ms="cari" placeholder="Cari nota, kode, nama, atau HP"
+                       @class(['wt-input pl-9 pr-9 [&::-webkit-search-cancel-button]:appearance-none', $aktif => trim($cari) !== ''])>
+            </label>
+            @if (trim($cari) !== '')
+                <button type="button" wire:click="hapusSaringan('cari')" class="{{ $tombolX }}" aria-label="Hapus pencarian" data-hapus-filter="cari">{!! $ikonX !!}</button>
+            @endif
+        </div>
+        <div class="grid grid-cols-2 gap-2 lg:flex lg:flex-none">
+            @foreach (array_filter([
+                'jenis' => ['Jenis nota', 'lg:w-[140px]', ['' => 'Semua jenis', 'stay' => 'Menginap', 'service' => 'Layanan', 'hall' => 'Aula']],
+                'termin' => ['Termin', 'lg:w-[140px]', ['' => 'Semua termin', 'immediate' => 'Langsung', 'credit' => 'Kredit']],
+                'instansi' => $daftarInstansi->isNotEmpty() ? ['Instansi', 'col-span-2 lg:w-[160px]', ['' => 'Semua instansi'] + $daftarInstansi->all()] : null,
+            ]) as $f => [$labelF, $lebar, $pilihan])
+                <div class="relative min-w-0 {{ $lebar }}">
+                    <select wire:model.live="{{ $f }}" aria-label="{{ $labelF }}" @class(['wt-input min-w-0', $aktif.' !bg-none pr-9' => $this->{$f} !== ''])>
+                        @foreach ($pilihan as $v => $l)<option value="{{ $v }}">{{ $l }}</option>@endforeach
+                    </select>
+                    @if ($this->{$f} !== '')
+                        <button type="button" wire:click="hapusSaringan('{{ $f }}')" class="{{ $tombolX }}" aria-label="Hapus filter {{ strtolower($labelF) }}" data-hapus-filter="{{ $f }}">{!! $ikonX !!}</button>
+                    @endif
+                </div>
+            @endforeach
+        </div>
+
+        {{-- Periode terbit: pilihan cepat, atau rentang tanggal (x-input-tanggal, dd/mm/yyyy) di popover --}}
+        <div class="relative min-w-0" x-data="{ buka: false, pilih: @js($periodeKustom) }" @keydown.escape="buka = false"
+             @click.outside="if (!$event.target.closest('.flatpickr-calendar')) buka = false" data-periode>
+            <button type="button" @click="buka = !buka" :aria-expanded="buka.toString()" aria-haspopup="true"
+                    @class(['wt-input flex w-full items-center gap-2 text-left lg:w-[232px]', $aktif.' pr-9' => $dari.$sampai !== '']) data-tombol-periode>
+                <x-staf.ikon nama="kalender" ukuran="16" class="text-ink-500" />
+                <span class="flex-none text-ink-500">Terbit:</span>
+                <span class="min-w-0 flex-1 truncate font-medium text-ink-900">{{ $labelPeriode }}</span>
+                @if ($dari.$sampai === '')
+                    <svg class="flex-none text-ink-500" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                @endif
+            </button>
+            @if ($dari.$sampai !== '')
+                <button type="button" wire:click="hapusSaringan('periode')" class="{{ $tombolX }} top-5" aria-label="Hapus filter periode" data-hapus-filter="periode">{!! $ikonX !!}</button>
+            @endif
+            <div x-show="buka" x-cloak x-transition.opacity.duration.100ms
+                 class="absolute left-0 z-30 mt-1 w-full rounded-lg border border-cream-300 bg-white p-1.5 shadow-wt-lg lg:w-[300px]" data-popover-periode>
+                @foreach (['' => 'Semua tanggal'] + LayarNota::PERIODE as $k => $label)
+                    <button type="button" wire:click="pilihPeriode('{{ $k }}')" @click="buka = false; pilih = false"
+                            @class(['flex w-full items-center rounded-md border-0 bg-transparent px-3 py-2 text-left text-sm hover:bg-cream-100 pointer-coarse:py-2.5',
+                                'font-semibold text-ink-900' => $labelPeriode === $label, 'text-ink-900' => $labelPeriode !== $label])>{{ $label }}</button>
+                @endforeach
+                <button type="button" @click="pilih = !pilih" :aria-expanded="pilih.toString()"
+                        class="flex w-full items-center justify-between rounded-md border-0 bg-transparent px-3 py-2 text-left text-sm text-ink-900 hover:bg-cream-100 pointer-coarse:py-2.5" data-pilih-tanggal>
+                    Pilih tanggal…
+                    <svg class="transition-transform" :class="pilih && 'rotate-180'" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div x-show="pilih" x-cloak class="mt-1 grid gap-2 border-t border-cream-300 px-1.5 pb-1.5 pt-2.5">
+                    <label class="block min-w-0"><span class="mb-1 block text-xs text-ink-500">Dari</span>
+                        <x-input-tanggal wire:model.live="dari" :value="$dari" kosong label="Terbit dari" class="w-full min-w-0" /></label>
+                    <label class="block min-w-0"><span class="mb-1 block text-xs text-ink-500">Sampai</span>
+                        <x-input-tanggal wire:model.live="sampai" :value="$sampai" kosong label="Terbit sampai" class="w-full min-w-0" /></label>
+                </div>
+            </div>
+        </div>
+
+        @if ($adaFilter)
+            <button type="button" wire:click="resetSaringan" class="self-start border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-600 hover:underline lg:ml-auto lg:self-center" data-reset-filter>Reset filter</button>
         @endif
     </div>
 
-    <div class="wt-card overflow-x-auto shadow-wt-xs">
-        <table class="w-full min-w-[1040px] border-collapse">
-            <thead><tr>
-                <th class="wt-th">Nomor</th><th class="wt-th">Jenis</th><th class="wt-th">Pelanggan</th><th class="wt-th">Terbit</th>
-                <th class="wt-th text-right">Total</th><th class="wt-th text-right">Terbayar</th><th class="wt-th text-right">Sisa</th>
-                <th class="wt-th">Status</th><th class="wt-th">Jatuh tempo</th>
+    {{-- Tabel (layar lebar). Seluruh baris membuka detail; tombol di kolom Aksi tidak memicu klik baris --}}
+    <div class="wt-card hidden overflow-x-auto shadow-wt-xs lg:block" data-tabel-nota>
+        <table class="w-full border-collapse text-sm">
+            <thead class="bg-cream-100"><tr class="text-left text-xs font-medium text-ink-500">
+                @foreach (['Nota' => ['', null], 'Pelanggan' => ['', null], 'Terbit' => ['', 'terbit'], 'Total' => ['text-right', 'total'], 'Sisa' => ['text-right', 'sisa'],
+                    'Status' => ['', null], 'Jatuh tempo' => ['', 'tempo'], 'Aksi' => ['text-right', null]] as $kepala => [$rata, $kolom])
+                    @if ($kolom)
+                        @php [$ariaUrut, $panah] = $kepalaUrut($kolom); @endphp
+                        <th class="whitespace-nowrap border-b border-cream-300 px-2.5 py-2.5 font-medium {{ $rata }}" aria-sort="{{ $ariaUrut }}">
+                            <button type="button" wire:click="urutkan('{{ $kolom }}')" data-urut="{{ $kolom }}"
+                                    @class(['inline-flex items-center gap-1 border-0 bg-transparent p-0 text-xs font-medium hover:text-ink-900', 'text-ink-900' => $ariaUrut !== 'none', 'text-ink-500' => $ariaUrut === 'none'])>
+                                {{ $kepala }}
+                                <svg @class(['flex-none', 'opacity-40' => $ariaUrut === 'none']) width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ $panah }}"/></svg>
+                            </button>
+                        </th>
+                    @else
+                        <th class="whitespace-nowrap border-b border-cream-300 px-2.5 py-2.5 font-medium {{ $rata }}">{{ $kepala }}</th>
+                    @endif
+                @endforeach
             </tr></thead>
             <tbody>
                 @forelse ($daftar as $x)
-                    @php [$l, $w] = $lencana($x); @endphp
-                    <tr wire:key="nota-{{ $x->id }}" wire:click="open({{ $x->id }})" class="cursor-pointer hover:bg-row-hover">
-                        <td class="wt-td whitespace-nowrap font-semibold tabular-nums">{{ $x->invoice_number }}</td>
-                        <td class="wt-td text-[13px]">{{ $x->jenis() }}{{ $x->payment_term === 'credit' ? ' · kredit' : '' }}</td>
-                        <td class="wt-td"><div class="font-semibold">{{ $x->institution?->name ?? $x->customer?->full_name }}</div>
-                            @if ($x->institution)<div class="text-[11px] text-ink-500">{{ $x->customer?->full_name }}</div>@endif</td>
-                        <td class="wt-td whitespace-nowrap text-[13px]">{{ $x->issue_date?->translatedFormat('j M Y') }}</td>
-                        <td class="wt-td text-right tabular-nums">{{ $rp($x->total_amount) }}</td>
-                        <td class="wt-td text-right tabular-nums">{{ $rp($x->paid_amount) }}</td>
-                        <td class="wt-td text-right tabular-nums">{{ $x->status === 'cancelled' ? '—' : $rp($x->sisa()) }}</td>
-                        <td class="wt-td"><span class="wt-lencana {{ $w }}">{{ $l }}</span></td>
-                        <td class="wt-td whitespace-nowrap text-[13px]">{{ $x->due_date?->translatedFormat('j M Y') ?? '—' }}</td>
+                    @php
+                        [$l, $w] = $lencana($x);
+                        [$jl, $jw] = $jenisNota($x);
+                        [$nama, $sub] = $pelanggan($x);
+                        [$tt, $tSisa, $tk, $tKet] = $tempo($x);
+                        $teksDana = $dana($x);
+                        $bayar = $terima($x);
+                        $dipilih = $selectedId === $x->id;
+                    @endphp
+                    <tr wire:key="nota-{{ $x->id }}" wire:click="open({{ $x->id }})" data-baris-nota="{{ $x->id }}"
+                        @class(['group cursor-pointer border-b border-cream-200 last:border-b-0 hover:bg-row-hover', 'bg-row-hover' => $dipilih, 'opacity-55' => $x->status === 'cancelled'])>
+                        <td class="py-3 pl-3.5 pr-2.5 align-middle">
+                            <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                <span class="whitespace-nowrap font-semibold tabular-nums">{{ $x->invoice_number }}</span>
+                                <span class="inline-flex whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium leading-none {{ $jw }}" data-jenis-nota>{{ $jl }}</span>
+                            </div>
+                        </td>
+                        <td class="px-2.5 py-3 align-middle">
+                            <div class="max-w-[170px] truncate font-semibold 2xl:max-w-[280px]" title="{{ $nama }}">{{ $nama }}</div>
+                            <div class="max-w-[170px] truncate text-xs text-ink-500 2xl:max-w-[280px]" data-segmen title="{{ $sub }}">{{ $sub }}</div>
+                        </td>
+                        <td class="whitespace-nowrap px-2.5 py-3 align-middle" title="{{ $x->issue_date?->translatedFormat('j F Y') }}">{{ $tglRingkas($x->issue_date) }}</td>
+                        <td class="whitespace-nowrap px-2.5 py-3 text-right align-middle tabular-nums">{{ $rp($x->total_amount) }}</td>
+                        <td class="whitespace-nowrap px-2.5 py-3 text-right align-middle">
+                            @if ($teksDana)
+                                <span class="text-xs text-ink-500" data-dana-batal>{{ $teksDana }}</span>
+                            @elseif ($x->status === 'cancelled')
+                                <span class="text-ink-500">—</span>
+                            @else
+                                {{-- Bilah kemajuan setipis 3px, selebar angka sisanya --}}
+                                <span class="inline-flex flex-col items-stretch">
+                                    <span class="font-semibold tabular-nums">{{ $rp($x->sisa()) }}</span>
+                                    <span class="mt-1 block h-[3px] overflow-hidden rounded-full bg-cream-200" title="{{ $persen($x) }}% terbayar" data-bilah-sisa>
+                                        <span class="block h-full rounded-full bg-status-available" style="width: {{ $persen($x) }}%"></span>
+                                    </span>
+                                </span>
+                            @endif
+                        </td>
+                        <td class="px-2.5 py-3 align-middle">
+                            <span class="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-0.5 text-xs font-medium {{ $w }}" data-status-nota><span class="h-1.5 w-1.5 rounded-full bg-current"></span>{{ $l }}</span>
+                        </td>
+                        <td class="whitespace-nowrap px-2.5 py-3 align-middle" data-jatuh-tempo @if ($tKet) title="{{ $tKet }}" @endif>
+                            <div @if ($tt === '—') class="text-ink-500" @endif>{{ $tt }}</div>
+                            @if ($tSisa)<div class="text-xs {{ $tk }}">{{ $tSisa }}</div>@endif
+                        </td>
+                        <td class="whitespace-nowrap px-2.5 py-3 text-right align-middle">
+                            <div class="flex items-center justify-end gap-2">
+                                @if ($bayar && $bayar[0] === 'nota')
+                                    <button type="button" wire:click.stop="terimaBayar({{ $x->id }})" class="{{ $tombolBayar }} {{ $dipilih ? $bayarDipilih : $bayarBiasa }}" data-terima-bayar>{!! $ikonDompet !!}Terima bayar</button>
+                                @elseif ($bayar)
+                                    <a href="{{ $bayar[1] }}" onclick="event.stopPropagation()" class="{{ $tombolBayar }} {{ $dipilih ? $bayarDipilih : $bayarBiasa }}" data-terima-bayar>{!! $ikonDompet !!}Terima bayar</a>
+                                @endif
+                                <button type="button" wire:click.stop="open({{ $x->id }})" class="{{ $tautanLihat }}">Lihat</button>
+                            </div>
+                            @if ($pengingat($x))
+                                <a href="{{ route('staf.keuangan.pengingat') }}" onclick="event.stopPropagation()" class="mt-1 inline-block text-xs font-semibold text-status-dirty hover:underline" data-kirim-pengingat>Kirim pengingat</a>
+                            @endif
+                        </td>
                     </tr>
                 @empty
-                    <tr><td colspan="9" class="wt-td py-16 text-center text-sm text-ink-500">Tidak ada nota yang cocok.</td></tr>
+                    <tr><td colspan="8" class="px-4 py-16 text-center text-sm text-ink-500">Tidak ada nota yang cocok.</td></tr>
                 @endforelse
             </tbody>
         </table>
     </div>
-    {{ $daftar->links('partials.halaman') }}
+
+    {{-- Daftar kartu (di bawah 1024px) --}}
+    <ul class="m-0 flex list-none flex-col gap-2.5 p-0 lg:hidden" data-kartu-nota>
+        @forelse ($daftar as $x)
+            @php
+                [$l, $w] = $lencana($x);
+                [$jl, $jw] = $jenisNota($x);
+                [$nama, $sub] = $pelanggan($x);
+                [$tt, $tSisa, $tk, $tKet] = $tempo($x);
+                $teksDana = $dana($x);
+                $bayar = $terima($x);
+            @endphp
+            <li wire:key="kartu-nota-{{ $x->id }}" wire:click="open({{ $x->id }})" @class(['min-w-0 cursor-pointer rounded-xl border border-cream-300 bg-white p-3.5 text-sm shadow-wt-xs', 'opacity-60' => $x->status === 'cancelled'])>
+                <div class="flex items-start justify-between gap-2">
+                    <div class="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <span class="truncate font-semibold tabular-nums">{{ $x->invoice_number }}</span>
+                        <span class="inline-flex rounded px-1.5 py-0.5 text-[11px] font-medium leading-none {{ $jw }}">{{ $jl }}</span>
+                    </div>
+                    <span class="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium {{ $w }}"><span class="h-1.5 w-1.5 rounded-full bg-current"></span>{{ $l }}</span>
+                </div>
+                <div class="mt-2 min-w-0">
+                    <div class="truncate font-semibold">{{ $nama }}</div>
+                    <div class="truncate text-xs text-ink-500">{{ $sub }}</div>
+                </div>
+                <div class="mt-3 grid grid-cols-2 gap-3 border-t border-cream-200 pt-3">
+                    <div class="min-w-0">
+                        <div class="text-xs text-ink-500">Sisa</div>
+                        @if ($teksDana)
+                            <div class="text-xs text-ink-500">{{ $teksDana }}</div>
+                        @elseif ($x->status === 'cancelled')
+                            <div class="text-ink-500">—</div>
+                        @else
+                            <span class="inline-flex flex-col items-stretch">
+                                <span class="font-semibold tabular-nums">{{ $rp($x->sisa()) }}</span>
+                                <span class="mt-1 block h-[3px] overflow-hidden rounded-full bg-cream-200"><span class="block h-full rounded-full bg-status-available" style="width: {{ $persen($x) }}%"></span></span>
+                            </span>
+                        @endif
+                    </div>
+                    <div class="min-w-0">
+                        <div class="text-xs text-ink-500">Jatuh tempo</div>
+                        <div @if ($tt === '—') class="text-ink-500" @endif>{{ $tt }}</div>
+                        @if ($tSisa)<div class="text-xs {{ $tk }}">{{ $tSisa }}</div>@endif
+                    </div>
+                </div>
+                @if ($bayar || $pengingat($x))
+                    <div class="mt-3 flex flex-wrap items-center gap-3">
+                        @if ($bayar && $bayar[0] === 'nota')
+                            <button type="button" wire:click.stop="terimaBayar({{ $x->id }})" class="{{ $tombolBayar }} {{ $bayarBiasa }} flex-1 justify-center">{!! $ikonDompet !!}Terima bayar</button>
+                        @elseif ($bayar)
+                            <a href="{{ $bayar[1] }}" onclick="event.stopPropagation()" class="{{ $tombolBayar }} {{ $bayarBiasa }} flex-1 justify-center">{!! $ikonDompet !!}Terima bayar</a>
+                        @endif
+                        @if ($pengingat($x))
+                            <a href="{{ route('staf.keuangan.pengingat') }}" onclick="event.stopPropagation()" class="text-xs font-semibold text-status-dirty hover:underline pointer-coarse:py-2.5">Kirim pengingat</a>
+                        @endif
+                    </div>
+                @endif
+            </li>
+        @empty
+            <li class="rounded-xl border border-cream-300 bg-white px-4 py-12 text-center text-sm text-ink-500">Tidak ada nota yang cocok.</li>
+        @endforelse
+    </ul>
+
+    {{-- Paginasi: ringkasan, jumlah per halaman, dan tombol halaman --}}
+    @if ($daftar->total() > 0)
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3" data-paginasi-nota>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-ink-500">
+                <span>Menampilkan {{ $daftar->firstItem() }}–{{ $daftar->lastItem() }} dari {{ $daftar->total() }} {{ $satuan }}</span>
+                <label class="flex items-center gap-2">
+                    Per halaman
+                    <select wire:model.live="perHalaman" class="wt-input h-8 w-[72px] py-0 text-[13px]" aria-label="Jumlah nota per halaman">
+                        @foreach (LayarNota::PER_HALAMAN as $j)<option value="{{ $j }}">{{ $j }}</option>@endforeach
+                    </select>
+                </label>
+            </div>
+            {{ $daftar->links('partials.halaman', ['tanpaRingkas' => true]) }}
+        </div>
+    @endif
 
     {{-- Detail nota --}}
     @if ($n)
@@ -209,7 +532,7 @@
                                         <span class="min-w-0">
                                             <span class="font-semibold tabular-nums">{{ $p->payment_code }}</span>
                                             · {{ $p->transaction_type === 'refund' ? 'Pengembalian' : (Payment::TUJUAN[$p->payment_purpose] ?? $p->payment_purpose) }}
-                                            · {{ Payment::METHODS[$p->method] ?? $p->method }}
+                                            · {{ $p->labelMetode() }}
                                             @if ($p->midtrans_order_id)<span class="text-[11px] text-ink-500">· {{ $p->midtrans_order_id }}</span>@endif
                                             @if ($p->transaction_type === 'refund' && $p->status === 'pending')
                                                 <span class="wt-lencana ml-1 bg-[rgba(232,172,69,.18)] text-[#8A5E10]">Menunggu dikembalikan</span>
@@ -235,18 +558,11 @@
                     @elseif ($aksi !== '')
                         <div class="rounded border border-cream-300 bg-cream-100 p-4">
                             @if ($aksi === 'bayar')
-                                <form wire:submit="bayar" class="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end" novalidate>
-                                    <x-staf.isian nama="jumlah" label="Jumlah" :bantuan="'Kosongkan untuk melunasi '.$rp($sisa)">
-                                        <input type="text" wire:model="jumlah" inputmode="numeric" placeholder="{{ number_format($sisa, 0, ',', '.') }}" @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('jumlah')])>
-                                    </x-staf.isian>
-                                    <x-staf.isian nama="metode" label="Metode">
-                                        <select wire:model="metode" class="wt-input">@foreach ($metodeBayar as $v => $m)<option value="{{ $v }}">{{ $m }}</option>@endforeach</select>
-                                    </x-staf.isian>
-                                    <div class="flex gap-2 sm:pb-[22px]">
-                                        <button class="h-10 rounded border-0 bg-brown-800 px-4 text-xs font-bold text-cream-50 hover:bg-brown-900">Catat</button>
-                                        <button type="button" wire:click="tutupAksi" class="wt-btn-sm h-10">Batal</button>
-                                    </div>
-                                </form>
+                                {{-- Form bersama pencatatan pembayaran di meja (IsianBayar) --}}
+                                @include('livewire.staf.partials.isian-bayar', [
+                                    'sisa' => $sisa, 'total' => (float) $n->total_amount, 'dibayar' => (float) $n->paid_amount,
+                                    'metodeBoleh' => $metodeBayar, 'tombol' => 'Catat pembayaran', 'batal' => 'tutupAksi',
+                                ])
                             @elseif ($aksi === 'diskon')
                                 <form wire:submit="simpanDiskon" class="grid gap-3 sm:grid-cols-[140px_1fr] sm:items-end" novalidate>
                                     <x-staf.isian nama="diskonJenis" label="Bentuk">
@@ -290,10 +606,10 @@
                         </div>
                     @endif
                     @foreach (['nota', 'diskon', 'baris', 'batal'] as $kunci)
-                        @error($kunci)<p class="m-0 rounded bg-[rgba(212,81,74,.08)] px-3 py-2 text-[13px] text-status-dirty" role="alert">{{ $message }}</p>@enderror
+                        @error($kunci)<p class="m-0 rounded bg-[rgba(212,81,74,.08)] px-3 py-2 text-[13px] text-status-dirty" role="alert" data-error>{{ $message }}</p>@enderror
                     @endforeach
                     @if ($aksi !== 'bayar')
-                        @error('jumlah')<p class="m-0 rounded bg-[rgba(212,81,74,.08)] px-3 py-2 text-[13px] text-status-dirty" role="alert">{{ $message }}</p>@enderror
+                        @error('jumlah')<p class="m-0 rounded bg-[rgba(212,81,74,.08)] px-3 py-2 text-[13px] text-status-dirty" role="alert" data-error>{{ $message }}</p>@enderror
                     @endif
                 </div>
 

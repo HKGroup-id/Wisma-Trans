@@ -41,14 +41,41 @@ class TipeKamarController extends MasterController
         ]);
     }
 
+    /** Halaman formulir tambah/ubah (pengganti panel): isian lebih dari tiga. */
+    public function create(): View
+    {
+        return $this->formulir(null);
+    }
+
+    public function edit(RoomType $tipeKamar): View
+    {
+        return $this->formulir($tipeKamar->load('facilities'));
+    }
+
+    private function formulir(?RoomType $t): View
+    {
+        return view('staf.admin.form.tipe-kamar', [
+            'tipe' => $t,
+            'isi' => $t ? [
+                'code' => $t->code, 'name' => $t->name, 'description' => $t->description ?? '',
+                'base_price' => (int) $t->base_price, 'max_capacity' => $t->max_capacity,
+                'fasilitas' => $t->facilities->pluck('id')->map(fn ($id) => (string) $id)->values()->all(),
+                'foto' => array_map(fn ($f) => $f + ['jenis' => 'lama'], self::daftarFoto($t->photos)),
+            ] : ['code' => '', 'name' => '', 'description' => '', 'base_price' => '', 'max_capacity' => 2, 'fasilitas' => [], 'foto' => []],
+            'fasilitas' => Facility::where('category', 'room')->orderBy('name')->get(),
+        ]);
+    }
+
     public function store(RoomTypeRequest $request): JsonResponse|RedirectResponse
     {
-        DB::transaction(function () use ($request) {
+        $tipe = DB::transaction(function () use ($request) {
             $tipe = RoomType::create($request->dataTipe() + ['photos' => $this->susunFoto($request, [], self::FOLDER_FOTO)]);
             $tipe->facilities()->sync($request->validated('fasilitas', []));
+
+            return $tipe;
         });
 
-        return $this->selesai($request, 'Tipe kamar berhasil ditambahkan.');
+        return $this->selesai($request, 'Tipe kamar berhasil ditambahkan.', route('staf.tipe-kamar.index'), $tipe->id);
     }
 
     public function update(RoomTypeRequest $request, RoomType $tipeKamar): JsonResponse|RedirectResponse
@@ -60,7 +87,7 @@ class TipeKamarController extends MasterController
             $tipeKamar->facilities()->sync([...$request->validated('fasilitas', []), ...$umum]);
         });
 
-        return $this->selesai($request, 'Tipe kamar berhasil diubah.');
+        return $this->selesai($request, 'Tipe kamar berhasil diubah.', route('staf.tipe-kamar.index'), $tipeKamar->id);
     }
 
     public function destroy(RoomType $tipeKamar): RedirectResponse

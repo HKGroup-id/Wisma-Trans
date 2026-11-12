@@ -15,10 +15,12 @@ use App\Http\Controllers\Staf\Admin\PeranController;
 use App\Http\Controllers\Staf\Admin\TipeKamarController;
 use App\Http\Controllers\Staf\Admin\UnitFasilitasController;
 use App\Http\Controllers\Staf\DashboardController;
+use App\Http\Controllers\Staf\DenyutController;
 use App\Http\Controllers\Staf\Housekeeping\BobotKriteriaController;
 use App\Http\Controllers\Staf\Keuangan\DokumenTagihanController;
 use App\Http\Controllers\Staf\Keuangan\RekapKasController;
 use App\Http\Controllers\Staf\LaporanController;
+use App\Http\Controllers\Staf\Layanan\CetakPesananController;
 use App\Http\Controllers\Staf\Maintenance\JadwalController;
 use App\Http\Controllers\Staf\Maintenance\LaporController;
 use App\Http\Controllers\Staf\Maintenance\PenangananController;
@@ -60,7 +62,9 @@ use App\Livewire\Staf\Pelanggan\RiwayatTamu;
 use App\Livewire\Staf\Reservasi\CheckIn;
 use App\Livewire\Staf\Reservasi\CheckOut;
 use App\Livewire\Staf\Reservasi\DaftarReservasi;
+use App\Livewire\Staf\Reservasi\DetailReservasi;
 use App\Livewire\Staf\Reservasi\PengajuanInstansi;
+use App\Livewire\Staf\Reservasi\ProsesCheckOut;
 use App\Livewire\Staf\Reservasi\ReservasiLangsung;
 use App\Livewire\Tamu\DaftarKamar;
 use App\Livewire\Tamu\DetailKamar;
@@ -68,7 +72,10 @@ use App\Livewire\Tamu\PesanKamar;
 use App\Livewire\Tamu\PesanLaundry;
 use App\Livewire\Tamu\Profil;
 use App\Livewire\Tamu\SewaAula;
+use App\Mail\RingkasanReservasi;
+use App\Models\Reservation;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\URL;
 
 Route::get('/', HomeController::class)->name('home');
 
@@ -102,30 +109,61 @@ Route::post('/keluar', [LoginController::class, 'destroy'])->middleware('auth')-
 Route::livewire('/kamar', DaftarKamar::class)->name('kamar');
 Route::livewire('/kamar/{kode}', DetailKamar::class)->name('kamar.tipe');
 // Data pemesan, lalu uang muka dibayar di halaman reservasi (tautan berisi token akses)
-Route::livewire('/kamar/{kode}/pesan', PesanKamar::class)->name('kamar.pesan');
-Route::get('/reservasi/{kode}', [ReservasiTamuController::class, 'show'])->name('reservasi.status');
+Route::livewire('/kamar/{kode}/pesan', PesanKamar::class)->middleware('tanpa-simpan')->name('kamar.pesan');
+Route::get('/reservasi/{kode}', [ReservasiTamuController::class, 'show'])->middleware('tanpa-simpan')->name('reservasi.status');
 Route::post('/reservasi/{kode}/bayar', [ReservasiTamuController::class, 'bayar'])->middleware('throttle:10,1,bayar-reservasi')->name('reservasi.bayar');
+// Tidak ada pelunasan online oleh tamu: sisa nota menginap dibayar saat check-out di resepsionis (ProsesCheckOut)
 // Tautan bagikan: URL bertanda tangan tanpa token akses, halaman baca saja
-Route::get('/reservasi/{kode}/lihat', [ReservasiTamuController::class, 'bagikan'])->middleware(['signed', 'throttle:30,1,lihat-reservasi'])->name('reservasi.lihat');
+Route::get('/reservasi/{kode}/lihat', [ReservasiTamuController::class, 'bagikan'])->middleware(['signed', 'throttle:30,1,lihat-reservasi', 'tanpa-simpan'])->name('reservasi.lihat');
 Route::get('/reservasi/{kode}/cek', [ReservasiTamuController::class, 'cek'])->middleware('throttle:30,1,cek-reservasi')->name('reservasi.cek');
+// Versi ringan untuk pemantau status halaman tamu (resources/js/pantau-status.js, tiap 10 detik)
+Route::get('/reservasi/{kode}/versi', [ReservasiTamuController::class, 'versi'])->middleware('throttle:30,1,versi-reservasi')->name('reservasi.versi');
+Route::post('/reservasi/{kode}/email', [ReservasiTamuController::class, 'kirimEmail'])->middleware('throttle:10,1,email-reservasi')->name('reservasi.email');
 Route::post('/reservasi/{kode}/batal', [ReservasiTamuController::class, 'batal'])->middleware('throttle:5,1,batal-reservasi')->name('reservasi.batal');
+// Pratinjau email ringkasan reservasi di browser (hanya lingkungan local): ?jenis=uang_muka|disetujui|bagikan|pengajuan_ditolak
+if (app()->environment('local')) {
+    Route::get('/dev/email/ringkasan/{kode}', function (string $kode) {
+        $r = Reservation::where('reservation_code', strtoupper($kode))->firstOrFail();
+        $jenis = request('jenis', match ($r->status) {
+            'pending_payment' => 'menunggu_bayar',
+            'waiting_approval' => 'pengajuan_diterima',
+            'rejected' => 'pengajuan_ditolak',
+            default => $r->request !== null ? 'disetujui' : 'uang_muka',
+        });
+
+        $surat = match ($jenis) {
+            'bagikan' => RingkasanReservasi::bagikan($r, URL::signedRoute('reservasi.lihat', ['kode' => $r->reservation_code])),
+            'menunggu_bayar' => RingkasanReservasi::menungguBayar($r),
+            'pengajuan_diterima' => RingkasanReservasi::pengajuanDiterima($r),
+            'disetujui' => RingkasanReservasi::disetujui($r),
+            'pengajuan_ditolak' => RingkasanReservasi::ditolak($r, (string) ($r->logs()->where('status', 'rejected')->latest('id')->value('note') ?? 'Kamar penuh pada tanggal tersebut')),
+            default => RingkasanReservasi::uangMuka($r),
+        };
+
+        return $surat->render();
+    })->name('dev.email.ringkasan');
+}
+// Rekening tujuan pengembalian uang muka (metode yang tidak bisa di-refund lewat Midtrans)
+Route::post('/reservasi/{kode}/rekening', [ReservasiTamuController::class, 'rekening'])->middleware('throttle:10,1,rekening-reservasi')->name('reservasi.rekening');
 Route::post('/reservasi/{kode}/ubah-tanggal', [ReservasiTamuController::class, 'ubahTanggal'])->middleware('throttle:5,1,ubah-reservasi')->name('reservasi.ubah');
 Route::get('/resto', RestoController::class)->name('menu');
 
 // Pesan makanan online (ambil / makan di tempat), dibayar lewat Midtrans. Tidak wajib masuk akun.
 Route::post('/resto/pesan', [PesananMakananController::class, 'store'])->middleware('throttle:10,1,pesan-makanan')->name('resto.pesan');
-// Tamu menginap: cocokkan kode kamar (dibatasi 10 kali per menit per IP di KodeKamar)
-Route::post('/resto/kode-kamar', [PesananMakananController::class, 'cocokkanKamar'])->name('resto.kode-kamar');
-Route::post('/resto/kode-kamar/lupakan', [PesananMakananController::class, 'lupakanKamar'])->name('resto.kode-kamar.lupakan');
-Route::get('/pesanan-makanan/{kode}', [PesananMakananController::class, 'show'])->name('pesanan.status');
+// Tamu menginap: isian token reservasi (batas 10 percobaan per menit per IP di AksesReservasi)
+Route::post('/resto/token', [RestoController::class, 'cocokkanToken'])->name('resto.token');
+Route::post('/resto/token/lupakan', [RestoController::class, 'lupakanToken'])->name('resto.token.lupakan');
+Route::get('/pesanan-makanan/{kode}', [PesananMakananController::class, 'show'])->middleware('tanpa-simpan')->name('pesanan.status');
 Route::post('/pesanan-makanan/{kode}/bayar', [PesananMakananController::class, 'bayar'])->middleware('throttle:10,1,bayar-makanan')->name('pesanan.bayar');
 Route::get('/pesanan-makanan/{kode}/cek', [PesananMakananController::class, 'cek'])->middleware('throttle:30,1,cek-bayar')->name('pesanan.cek');
+Route::get('/pesanan-makanan/{kode}/versi', [PesananMakananController::class, 'versi'])->middleware('throttle:30,1,versi-pesanan')->name('pesanan.versi');
+Route::post('/pesanan-makanan/{kode}/batal', [PesananMakananController::class, 'batal'])->middleware('throttle:5,1,batal-pesanan')->name('pesanan.batal');
 Route::post('/midtrans/notification', [PesananMakananController::class, 'notifikasi'])->name('midtrans.notifikasi');
 // Laundry kiloan (tamu menginap dan tamu luar); pembayaran setelah ditimbang memakai route pesanan.bayar/cek.
 // Halaman /laundry dan /aula hanya informasi; formulirnya dibuka lewat tombol di halaman sendiri.
 Route::get('/laundry', [InfoLayananController::class, 'laundry'])->name('laundry');
 Route::livewire('/laundry/pesan', PesanLaundry::class)->name('laundry.pesan');
-Route::get('/laundry/{kode}', [LaundryController::class, 'show'])->name('laundry.status');
+Route::get('/laundry/{kode}', [LaundryController::class, 'show'])->middleware('tanpa-simpan')->name('laundry.status');
 Route::get('/aula', [InfoLayananController::class, 'aula'])->name('aula');
 Route::livewire('/aula/ajukan', SewaAula::class)->name('aula.ajukan');
 Route::view('/kontak', 'tamu.kontak')->name('kontak');
@@ -140,30 +178,38 @@ Route::post('/cek-pesanan', [CekPesananController::class, 'cari'])->middleware('
 Route::post('/cek-pesanan/lupakan', [CekPesananController::class, 'lupakan'])->name('cek.lupakan');
 // Hasil Cek Pesanan: lihat saja dengan izin di session (tanpa token); batal dan ubah tanggal tetap lewat tautan bertoken
 Route::get('/cek-pesanan/perangkat/{jenis}/{kode}', [CekPesananLihatController::class, 'bukaPerangkat'])->where('jenis', 'reservasi|makanan|laundry')->name('cek.perangkat.buka');
-Route::get('/cek-pesanan/{jenis}/{kode}', [CekPesananLihatController::class, 'show'])->where('jenis', 'reservasi|makanan|laundry')->name('cek.lihat');
+Route::get('/cek-pesanan/{jenis}/{kode}', [CekPesananLihatController::class, 'show'])->where('jenis', 'reservasi|makanan|laundry')->middleware('tanpa-simpan')->name('cek.lihat');
 Route::post('/cek-pesanan/{jenis}/{kode}/kirim-ulang', [CekPesananLihatController::class, 'kirimUlang'])->where('jenis', 'reservasi|makanan|laundry')
     ->middleware('throttle:5,1,kirim-ulang-tautan')->name('cek.lihat.kirim');
 Route::get('/instansi', [PengajuanInstansiController::class, 'create'])->name('instansi');
-Route::post('/instansi', [PengajuanInstansiController::class, 'store'])->middleware('throttle:5,1,pengajuan-instansi')->name('instansi.store');
+Route::post('/instansi', [PengajuanInstansiController::class, 'store'])->middleware('throttle:20,1,pengajuan-instansi')->name('instansi.store');
 
 Route::middleware('auth')->group(function () {
     Route::get('/pesanan-saya', PesananSayaController::class)->name('pesanan');
+    Route::get('/pesanan-saya/versi', [PesananSayaController::class, 'versi'])->middleware('throttle:30,1,versi-akun')->name('pesanan.versi-akun');
     Route::livewire('/profil', Profil::class)->name('profil');
 });
 
 // Panel staf. Menu yang tampil di sidebar diatur App\Support\MenuStaf
 Route::prefix('staf')->name('staf.')->middleware('staf')->group(function () {
     Route::get('/', DashboardController::class)->name('dashboard');
+    // Denyut realtime ringan (resources/js/denyut.js tiap 8 detik); area dan lencana sesuai peran
+    Route::get('denyut', DenyutController::class)->middleware('throttle:60,1,denyut')->name('denyut');
 
     // Modul Master Kamar; hak akses lewat Gate di AppServiceProvider
     Route::middleware('can:manage-rooms')->group(function () {
         Route::get('tipe-kamar', [TipeKamarController::class, 'index'])->name('tipe-kamar.index');
+        // Formulir lebih dari tiga isian memakai halaman sendiri (bukan panel)
+        Route::get('tipe-kamar/tambah', [TipeKamarController::class, 'create'])->name('tipe-kamar.create');
+        Route::get('tipe-kamar/{tipeKamar}/ubah', [TipeKamarController::class, 'edit'])->name('tipe-kamar.edit');
         Route::post('tipe-kamar', [TipeKamarController::class, 'store'])->name('tipe-kamar.store');
         Route::put('tipe-kamar/{tipeKamar}', [TipeKamarController::class, 'update'])->name('tipe-kamar.update');
         Route::delete('tipe-kamar/{tipeKamar}', [TipeKamarController::class, 'destroy'])->name('tipe-kamar.destroy');
 
         // Tidak ada route hapus kamar, supaya riwayat reservasi tetap utuh
         Route::get('kamar', [KamarController::class, 'index'])->name('kamar.index');
+        Route::get('kamar/tambah', [KamarController::class, 'create'])->name('kamar.create');
+        Route::get('kamar/{kamar}/ubah', [KamarController::class, 'edit'])->name('kamar.edit');
         Route::post('kamar', [KamarController::class, 'store'])->name('kamar.store');
         Route::put('kamar/{kamar}', [KamarController::class, 'update'])->name('kamar.update');
         Route::patch('kamar/{kamar}/aktif', [KamarController::class, 'toggle'])->name('kamar.toggle');
@@ -175,9 +221,13 @@ Route::prefix('staf')->name('staf.')->middleware('staf')->group(function () {
     // Modul Reservasi; tombol aksi di tiap halaman diperiksa lagi dengan Gate
     Route::middleware('can:view-reservations')->group(function () {
         Route::livewire('reservasi', DaftarReservasi::class)->name('reservasi');
+        // Detail satu reservasi di halaman sendiri (menggantikan jendela detail di daftar)
+        Route::livewire('reservasi/{kode}', DetailReservasi::class)->name('reservasi.detail');
         Route::livewire('pengajuan-instansi', PengajuanInstansi::class)->name('pengajuan-instansi');
         Route::livewire('check-in', CheckIn::class)->name('check-in');
         Route::livewire('check-out', CheckOut::class)->name('check-out');
+        // Proses check-out satu reservasi di halaman sendiri (menggantikan modal di daftar)
+        Route::livewire('check-out/{kode}', ProsesCheckOut::class)->name('check-out.proses');
     });
     Route::livewire('reservasi-langsung', ReservasiLangsung::class)->middleware('can:manage-reservations')->name('reservasi-langsung');
 
@@ -190,6 +240,8 @@ Route::prefix('staf')->name('staf.')->middleware('staf')->group(function () {
             Route::livewire('papan-pesanan', PapanPesanan::class)->name('papan');
             Route::livewire('riwayat-pesanan', RiwayatPesanan::class)->name('riwayat');
             Route::livewire('ketersediaan-menu', KetersediaanMenu::class)->name('ketersediaan');
+            // Cetak struk 58 mm atau tiket dapur satu pesanan makanan (Kasir, detail pesanan di Papan dan Riwayat)
+            Route::get('pesanan/{pesanan}/cetak/{jenis}', CetakPesananController::class)->whereNumber('pesanan')->whereIn('jenis', ['struk', 'dapur'])->name('cetak');
         });
     });
     // Keuangan: nota dan pembayaran (Manager, FO, F&B; F&B sebatas nota makanan)
@@ -225,10 +277,9 @@ Route::prefix('staf')->name('staf.')->middleware('staf')->group(function () {
 
     // Smart Cleaning (M6): prioritas AHP-SAW, ketersediaan staf, dan pembagian tugas Greedy oleh Manager; Tugas Saya untuk Housekeeping
     Route::prefix('housekeeping')->name('housekeeping.')->group(function () {
-        Route::middleware('can:view-cleaning-priority')->group(function () {
-            Route::livewire('prioritas', PrioritasPembersihan::class)->name('prioritas');
-            Route::get('bobot-kriteria', BobotKriteriaController::class)->name('bobot');
-        });
+        // Housekeeping ikut melihat prioritas (baca saja); hitung ulang dan bobot kriteria hanya Manager
+        Route::livewire('prioritas', PrioritasPembersihan::class)->middleware('can:view-cleaning-priority')->name('prioritas');
+        Route::get('bobot-kriteria', BobotKriteriaController::class)->middleware('can:manage-cleaning-priority')->name('bobot');
         Route::middleware('can:manage-housekeeping')->group(function () {
             Route::livewire('ketersediaan', KetersediaanStaf::class)->name('ketersediaan');
             Route::livewire('pembagian', PembagianTugas::class)->name('pembagian');
@@ -263,21 +314,28 @@ Route::prefix('staf')->name('staf.')->middleware('staf')->group(function () {
 
     // Admin: data master lain, pengguna dan akses, pengaturan (BAB 3)
     Route::middleware('staf:admin')->group(function () {
+        // [controller, parameter, bisa dinonaktifkan, formulir di halaman sendiri (lebih dari tiga isian)]
         $master = [
-            'pengguna' => [PenggunaController::class, 'pengguna', true],
-            'fasilitas' => [FasilitasController::class, 'fasilitas', false],
-            'unit-fasilitas' => [UnitFasilitasController::class, 'unit', true],
-            'layanan' => [LayananController::class, 'layanan', true],
-            'aula' => [AulaController::class, 'aula', true],
+            'pengguna' => [PenggunaController::class, 'pengguna', true, true],
+            'fasilitas' => [FasilitasController::class, 'fasilitas', false, false],
+            'unit-fasilitas' => [UnitFasilitasController::class, 'unit', true, true],
+            'layanan' => [LayananController::class, 'layanan', true, true],
+            'aula' => [AulaController::class, 'aula', true, true],
         ];
-        foreach ($master as $uri => [$controller, $param, $bisaNonaktif]) {
+        foreach ($master as $uri => [$controller, $param, $bisaNonaktif, $halaman]) {
             Route::get($uri, [$controller, 'index'])->name("$uri.index");
+            if ($halaman) {
+                Route::get("$uri/tambah", [$controller, 'create'])->name("$uri.create");
+                Route::get("$uri/{{$param}}/ubah", [$controller, 'edit'])->name("$uri.edit");
+            }
             Route::post($uri, [$controller, 'store'])->name("$uri.store");
             Route::put("$uri/{{$param}}", [$controller, 'update'])->name("$uri.update");
             if ($bisaNonaktif) {
                 Route::patch("$uri/{{$param}}/aktif", [$controller, 'toggle'])->name("$uri.toggle");
             }
         }
+        // Sakelar tab Menu Rekomendasi (rekomendasi chef di halaman Resto)
+        Route::patch('layanan/{layanan}/rekomendasi', [LayananController::class, 'rekomendasi'])->name('layanan.rekomendasi');
 
         // Kriteria pembersihan dan bobot AHP sudah tetap: hanya dibaca
         Route::get('kriteria', [KriteriaController::class, 'index'])->name('kriteria.index');

@@ -17,10 +17,11 @@ class HomeController extends Controller
             ->orderBy('base_price')
             ->get();
 
-        // Menu pilihan: kelompok Rekomendasi lebih dulu, lalu menu yang baru ditambahkan
+        // Menu pilihan: rekomendasi chef (diatur Admin) lebih dulu, lalu menu yang ditambahkan dalam 30 hari terakhir
+        $rekomendasi = Service::adaPenandaRekomendasi();
         $menus = Service::menuKafe()
-            ->where(fn ($q) => $q->where('menu_group', 'Rekomendasi')->orWhere('created_at', '>=', now()->subDays(30)))
-            ->orderByRaw("menu_group = 'Rekomendasi' desc")
+            ->where(fn ($q) => $q->where('created_at', '>=', now()->subDays(30))->when($rekomendasi, fn ($q) => $q->orWhere('is_recommended', true)))
+            ->when($rekomendasi, fn ($q) => $q->orderByDesc('is_recommended'))
             ->orderBy('id')
             ->limit(5)
             ->get();

@@ -90,7 +90,7 @@
                                     <span class="wt-field-label">Email atau nomor telepon</span>
                                     <span class="wt-line-field h-[42px]" :class="salah.login && 'is-invalid'">
                                         <img src="{{ asset('ds/icons/mail-muted.svg') }}" alt="" width="16" height="16" class="flex-none">
-                                        <input id="masuk-login" x-ref="login" type="text" name="login" x-model="isi.login" @input="bersihkan()" placeholder="Contoh: nama@email.com" autocomplete="username" required>
+                                        <input id="masuk-login" x-ref="login" type="text" name="login" x-model="isi.login" @input="bersihkan()" placeholder="Email atau nomor telepon Anda" autocomplete="username" required>
                                     </span>
                                 </label>
                                 <label class="block flex-none">
@@ -191,7 +191,7 @@
                                     @foreach ([
                                         ['name', 'Nama lengkap', 'text', 'user-muted', 'Nama lengkap Anda', 'name', null],
                                         ['phone', 'Nomor telepon', 'tel', 'phone-muted', '08xxxxxxxxxx', 'tel', null],
-                                        ['email', 'Email', 'email', 'mail-muted', 'Contoh: nama@email.com', 'email', null],
+                                        ['email', 'Email', 'email', 'mail-muted', 'Alamat email Anda', 'email', null],
                                         ['password', 'Kata sandi', 'password', 'lock-muted', 'Minimal 8 karakter', 'new-password', 'lihat1'],
                                         ['password_confirmation', 'Konfirmasi kata sandi', 'password', 'lock-muted', 'Ulangi kata sandi', 'new-password', 'lihat2'],
                                     ] as [$field, $label, $type, $icon, $placeholder, $autocomplete, $lihat])

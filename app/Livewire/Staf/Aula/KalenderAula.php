@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Staf\Aula;
 
+use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Models\HallBooking;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Gate;
@@ -16,6 +17,8 @@ use Throwable;
  */
 class KalenderAula extends Component
 {
+    use DengarDenyut;
+
     /** Bulan yang ditampilkan, format Y-m; kosong = bulan ini. */
     #[Url(except: '')]
     public string $bulan = '';
@@ -38,6 +41,11 @@ class KalenderAula extends Component
     {
         $baru = $n === 0 ? today()->toImmutable()->startOfMonth() : $this->awal()->addMonths(max(-24, min(24, $n)));
         $this->bulan = $baru->isSameMonth(today()) ? '' : $baru->format('Y-m');
+    }
+
+    protected function areaDenyut(): array
+    {
+        return ['aula'];
     }
 
     public function render(): View

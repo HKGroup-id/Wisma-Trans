@@ -54,8 +54,9 @@
 
             @auth
                 <div class="relative hidden lg:block" @click.outside="akun = false">
-                    <button type="button" @click="akun = !akun" :aria-expanded="akun"
-                            class="flex h-10 max-w-[200px] items-center gap-2 rounded border border-[rgba(242,235,220,.22)] bg-[rgba(242,235,220,.12)] px-4 font-display text-[13px] font-semibold text-cream-150">
+                    <button type="button" x-ref="tombolAkunTamu" @click="akun = !akun" :aria-expanded="akun"
+                            class="flex h-10 max-w-[220px] items-center gap-2 rounded border border-[rgba(242,235,220,.22)] bg-[rgba(242,235,220,.12)] pl-1.5 pr-4 font-display text-[13px] font-semibold text-cream-150">
+                        <x-avatar :user="auth()->user()" :ukuran="28" warna="bg-sand-300 text-brown-800" />
                         <span class="truncate">{{ auth()->user()->name }}</span>
                         <img src="{{ asset('ds/icons/chevron-up.svg') }}" alt="" width="12" height="12" class="flex-none brightness-0 invert transition-transform" :class="akun ? '' : 'rotate-180'">
                     </button>
@@ -66,10 +67,10 @@
                         @endif
                         <a href="{{ route('pesanan') }}" class="block px-4 py-2.5 text-sm text-ink-900 hover:bg-row-hover hover:text-ink-900 hover:no-underline">Pesanan saya</a>
                         <a href="{{ route('profil') }}" class="block px-4 py-2.5 text-sm text-ink-900 hover:bg-row-hover hover:text-ink-900 hover:no-underline">Profil</a>
-                        <form method="POST" action="{{ route('logout') }}" class="border-t border-cream-300">
-                            @csrf
-                            <button type="submit" class="block w-full px-4 py-2.5 text-left text-sm text-status-dirty hover:bg-row-hover">Keluar</button>
-                        </form>
+                        <div class="border-t border-cream-300">
+                            <button type="button" @click="akun = false; $dispatch('konfirmasi-keluar', { kembali: $refs.tombolAkunTamu })" data-menu-keluar
+                                    class="block w-full px-4 py-2.5 text-left text-sm text-status-dirty hover:bg-row-hover">Keluar</button>
+                        </div>
                     </div>
                 </div>
             @else
@@ -77,7 +78,7 @@
                    class="wt-btn-primary h-10 px-5 text-[13px] !font-semibold !normal-case">Masuk</a>
             @endauth
 
-            <button type="button" @click="laci = true" :aria-expanded="laci" class="flex h-11 w-11 flex-col items-center justify-center gap-[5px] rounded border border-[rgba(242,235,220,.22)] lg:hidden" aria-label="Buka menu">
+            <button type="button" x-ref="tombolLaci" @click="laci = true" :aria-expanded="laci" class="flex h-11 w-11 flex-col items-center justify-center gap-[5px] rounded border border-[rgba(242,235,220,.22)] lg:hidden" aria-label="Buka menu">
                 <span class="block h-0.5 w-[18px] rounded bg-cream-150"></span>
                 <span class="block h-0.5 w-[18px] rounded bg-cream-150"></span>
                 <span class="block h-0.5 w-[18px] rounded bg-cream-150"></span>
@@ -98,14 +99,11 @@
                 </button>
             </div>
             @auth
-                @php
-                    $pengguna = auth()->user();
-                    $inisial = collect(explode(' ', trim($pengguna->name)))->filter()->take(2)->map(fn ($k) => mb_strtoupper(mb_substr($k, 0, 1)))->join('');
-                @endphp
+                @php $pengguna = auth()->user(); @endphp
                 {{-- Akun (di layar lebar ada di tombol profil header) --}}
                 <div class="mb-5 rounded-md border border-[rgba(242,235,220,.16)] bg-[rgba(242,235,220,.06)] p-3">
                     <div class="flex items-center gap-3">
-                        <span class="flex h-10 w-10 flex-none items-center justify-center rounded-full bg-sand-300 font-display text-sm font-bold text-brown-800">{{ $inisial }}</span>
+                        <x-avatar :user="$pengguna" :ukuran="40" warna="bg-sand-300 text-brown-800" />
                         <div class="min-w-0">
                             <div class="truncate font-display text-sm font-semibold text-cream-50">{{ $pengguna->name }}</div>
                             <div class="truncate text-xs text-[rgba(242,235,220,.66)]">{{ $pengguna->email }}</div>
@@ -137,10 +135,10 @@
                 @endguest
             </nav>
             @auth
-                <form method="POST" action="{{ route('logout') }}" class="mt-auto border-t border-[rgba(242,235,220,.16)] pt-3">
-                    @csrf
-                    <button type="submit" class="w-full rounded border-0 bg-transparent px-3 py-3 text-left text-sm font-semibold text-[#F0A29C] hover:bg-[rgba(242,235,220,.08)]">Keluar</button>
-                </form>
+                <div class="mt-auto border-t border-[rgba(242,235,220,.16)] pt-3">
+                    <button type="button" @click="laci = false; $dispatch('konfirmasi-keluar', { kembali: $refs.tombolLaci })" data-laci-keluar
+                            class="w-full rounded border-0 bg-transparent px-3 py-3 text-left text-sm font-semibold text-[#F0A29C] hover:bg-[rgba(242,235,220,.08)]">Keluar</button>
+                </div>
             @endauth
         </div>
     </div>
@@ -151,7 +149,20 @@
 </main>
 
 <footer class="bg-brown-800 text-[rgba(242,235,220,.72)]">
-    <div class="wt-container grid grid-cols-1 items-start gap-x-8 gap-y-10 py-14 sm:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1fr]">
+    @php
+        $labelFooter = 'font-display text-[11px] font-bold uppercase tracking-[.16em] text-[rgba(242,235,220,.45)]';
+        // Cek Pesanan hanya untuk tamu tanpa akun (sama dengan navbar); yang sudah masuk ke Pesanan saya
+        $jelajahi = [['Kamar', route('kamar')], ['Resto', route('menu')], ['Laundry', route('laundry')], ['Aula', route('aula')], (auth()->check() ? ['Pesanan saya', route('pesanan')] : ['Cek Pesanan', route('cek')]), ['Kontak', route('kontak')]];
+        // Jam dari pengaturan: check-in/out (AppServiceProvider, settings) dan Resto (JadwalResto, bawaan JAM_BUKA–JAM_TUTUP)
+        $jamLayanan = [
+            ['Check-in', $wisma['checkIn'].' WITA'],
+            ['Check-out', $wisma['checkOut'].' WITA'],
+            ['Resto', \App\Services\Layanan\JadwalResto::jamBuka().'–'.\App\Services\Layanan\JadwalResto::jamTutup().' WITA'],
+            ['Resepsionis', '24 jam'],
+        ];
+    @endphp
+    {{-- 4 kolom di desktop; 768–1023px dua kolom (Merek + Jelajahi, Jam Layanan + Hubungi Kami); ponsel satu kolom --}}
+    <div class="wt-container grid grid-cols-1 items-start gap-x-8 gap-y-10 py-14 md:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1.15fr]">
         <div class="flex min-w-0 flex-col gap-5">
             <img src="{{ asset('ds/logo/wismatrans-landscape-dark.png') }}" alt="Wisma Trans" class="-mb-3 h-[52px] w-auto self-start">
             <p class="m-0 max-w-[280px] text-sm leading-[1.7]">Menginap nyaman, bersantap hangat, dan ruang pertemuan untuk setiap acara di pusat kota Malili.</p>
@@ -162,31 +173,42 @@
             </div>
             <div class="font-display text-[11px] font-bold uppercase tracking-[.2em] text-sand-300">Simple · Clean · Favour</div>
         </div>
-        <div class="flex min-w-0 flex-col gap-3">
-            <div class="font-display text-[11px] font-bold uppercase tracking-[.16em] text-[rgba(242,235,220,.45)]">Alamat</div>
-            <div class="text-sm leading-[1.7] text-[rgba(242,235,220,.82)]">{!! implode('<br>', array_map('e', $wisma['alamat'])) !!}</div>
-            <a href="{{ $wisma['maps'] }}" target="_blank" rel="noopener" class="self-start text-sm text-sand-300 underline underline-offset-4 hover:text-cream-150 pointer-coarse:-my-3 pointer-coarse:py-3">Lihat di Google Maps</a>
-        </div>
-        <div class="flex min-w-0 flex-col gap-3">
-            <div class="font-display text-[11px] font-bold uppercase tracking-[.16em] text-[rgba(242,235,220,.45)]">Jam layanan</div>
-            @foreach ([['Check-in', $wisma['checkIn'].' WITA'], ['Check-out', $wisma['checkOut'].' WITA'], ['Resepsionis', '24 jam']] as [$label, $nilai])
+        <nav class="flex min-w-0 flex-col gap-3" aria-labelledby="footer-jelajahi" data-footer-jelajahi>
+            <div id="footer-jelajahi" class="{{ $labelFooter }}">Jelajahi</div>
+            {{-- Ponsel: dua kolom kecil agar tidak terlalu panjang. Tautan rapat (32px) untuk mouse; layar sentuh tetap 44px --}}
+            <ul class="m-0 grid list-none grid-cols-2 gap-x-6 p-0 md:grid-cols-1" role="list">
+                @foreach ($jelajahi as [$label, $url])
+                    <li><a href="{{ $url }}" class="flex min-h-8 items-center pointer-coarse:min-h-11 text-sm text-[rgba(242,235,220,.82)] transition-colors hover:text-sand-300 hover:no-underline">{{ $label }}</a></li>
+                @endforeach
+            </ul>
+        </nav>
+        <div class="flex min-w-0 flex-col gap-3" data-footer-jam>
+            <div class="{{ $labelFooter }}">Jam layanan</div>
+            @foreach ($jamLayanan as [$label, $nilai])
                 <div class="flex flex-col gap-0.5">
                     <span class="text-[13px] text-[rgba(242,235,220,.55)]">{{ $label }}</span>
                     <span class="text-[15px] tabular-nums text-[rgba(242,235,220,.82)]">{{ $nilai }}</span>
                 </div>
             @endforeach
         </div>
-        <div class="flex min-w-0 flex-col gap-3">
-            <div class="font-display text-[11px] font-bold uppercase tracking-[.16em] text-[rgba(242,235,220,.45)]">Reservasi</div>
-            <div class="whitespace-nowrap font-display text-[19px] font-bold tabular-nums tracking-[.02em] text-cream-150">{{ $wisma['telepon'] }}</div>
-            <div class="text-sm text-[rgba(242,235,220,.62)]">Telepon atau WhatsApp</div>
-            <a href="{{ route('instansi') }}" class="self-start text-sm text-sand-300 underline underline-offset-4 hover:text-cream-150 pointer-coarse:-my-3 pointer-coarse:py-3">Pengajuan untuk instansi</a>
+        <div class="flex min-w-0 flex-col gap-3" data-footer-hubungi>
+            <div class="{{ $labelFooter }}">Hubungi kami</div>
+            <div class="text-sm leading-[1.7] text-[rgba(242,235,220,.82)]">{!! implode('<br>', array_map('e', $wisma['alamat'])) !!}</div>
+            <a href="{{ $wisma['maps'] }}" target="_blank" rel="noopener" class="-my-3 self-start py-3 text-sm text-sand-300 underline underline-offset-4 hover:text-cream-150">Lihat di Google Maps</a>
+            <div class="mt-2">
+                <div class="whitespace-nowrap font-display text-[19px] font-bold tabular-nums tracking-[.02em] text-cream-150">{{ $wisma['telepon'] }}</div>
+                <div class="text-sm text-[rgba(242,235,220,.62)]">Telepon atau WhatsApp</div>
+            </div>
+            <a href="mailto:{{ $wisma['email'] }}" class="-my-1.5 flex min-h-11 min-w-0 items-center gap-2 self-start text-sm text-[rgba(242,235,220,.82)] transition-colors hover:text-sand-300 hover:no-underline" data-footer-email>
+                <svg class="flex-none" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6 8.5-6"/></svg>
+                <span class="min-w-0 break-words [overflow-wrap:anywhere]">{{ $wisma['email'] }}</span>
+            </a>
+            <a href="{{ route('instansi') }}" class="-my-3 self-start py-3 text-sm text-sand-300 underline underline-offset-4 hover:text-cream-150">Pengajuan untuk instansi</a>
         </div>
     </div>
-    <div class="border-t border-[rgba(242,235,220,.16)]">
-        <div class="wt-container flex flex-wrap items-center justify-between gap-x-6 gap-y-1 py-6 text-[15px] text-[rgba(242,235,220,.62)]">
-            <div>© {{ now()->year }} Wisma Trans. Semua hak dilindungi.</div>
-            <div class="italic">{{ implode(', ', array_slice($wisma['alamat'], 1)) }}</div>
+    <div class="border-t border-[rgba(255,255,255,.12)]">
+        <div class="wt-container py-6 text-center text-[13px] text-[rgba(242,235,220,.55)] md:text-left" data-hak-cipta>
+            © {{ now()->year }} Wisma Trans. Hak cipta dilindungi.
         </div>
     </div>
 </footer>
@@ -196,6 +218,9 @@
     @include('partials.google-one-tap')
 @endguest
 
+@auth
+    <x-konfirmasi-keluar versi="tamu" />
+@endauth
 @include('partials.toasts')
 @stack('scripts')
 @livewireScripts

@@ -14,8 +14,10 @@ use App\Services\Keuangan\NotaService;
 use App\Services\Keuangan\PembayaranMidtrans;
 use App\Services\Keuangan\PembayaranService;
 use App\Support\Nomor;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -28,8 +30,12 @@ use Illuminate\Validation\ValidationException;
  */
 class PesananMakananService
 {
-    /** Metode pembayaran yang bisa dicatat kasir. */
-    public const METODE_KASIR = ['cash' => 'Tunai', 'qris' => 'QRIS', 'debit_card' => 'Kartu debit', 'bank_transfer' => 'Transfer bank'];
+    /**
+     * Metode pembayaran yang bisa dicatat kasir, sama dengan meja check-out (PembayaranService::METODE): Tunai, Transfer bank,
+     * QRIS, Kartu debit, Kartu kredit. Nilainya sesuai enum payments.method. Detail metode (uang diterima dan kembalian,
+     * bank pengirim, RRN, mesin EDC dan 4 digit kartu) disimpan di payments.note lewat DetailBayar::catatan.
+     */
+    public const METODE_KASIR = PembayaranService::METODE;
 
     /** Label tahap pesanan makanan di sisi staf. */
     public const STATUS = ['pending' => 'Antre', 'in_progress' => 'Dimasak', 'ready' => 'Siap', 'delivered' => 'Diserahkan', 'cancelled' => 'Dibatalkan'];
@@ -42,11 +48,44 @@ class PesananMakananService
         return ServiceOrder::query()->whereDoesntHave('items.service', fn ($q) => $q->where('category', 'laundry'));
     }
 
-    /** Pesanan yang sudah boleh dikerjakan dapur. */
+    /** Pesanan yang sudah boleh dikerjakan dapur; pesanan terjadwal masuk 30 menit sebelum waktunya (JadwalResto). */
     public static function diDapur(): Builder
     {
-        return self::query()->whereIn('status', ['pending', 'in_progress', 'ready'])
-            ->where(fn ($q) => $q->where('payment_mode', 'charge_to_room')->orWhereHas('invoice', fn ($i) => $i->where('status', 'paid')));
+        return self::bolehDapur()->whereIn('status', ['pending', 'in_progress', 'ready'])
+            ->where(fn ($q) => $q->where('status', '!=', 'pending')->orWhere('order_date', '<=', now()->addMinutes(JadwalResto::MENIT_SIAPKAN)));
+    }
+
+    /** Pesanan terjadwal yang belum waktunya disiapkan, dari yang paling dekat (kolom Terjadwal di papan). */
+    public static function terjadwal(): Builder
+    {
+        return self::bolehDapur()->where('status', 'pending')->where('order_date', '>', now()->addMinutes(JadwalResto::MENIT_SIAPKAN))->orderBy('order_date');
+    }
+
+    /**
+     * Penjadwal (pesanan:batalkan-kedaluwarsa, tiap menit): pesanan makanan online bayar sekarang yang belum dibayar
+     * sampai batas bayar (JadwalResto::batasBayar) dibatalkan, walau tidak ada yang membuka halamannya. Hasilnya jumlah
+     * pesanan yang dibatalkan. Pesanan dari 2 hari terakhir saja (batas bayar paling lama 4 jam).
+     */
+    public function batalkanKedaluwarsa(): int
+    {
+        return self::query()->with('invoice', 'items.service')->whereNull('created_by')->where('payment_mode', 'pay_now')
+            ->where('status', 'pending')->where('created_at', '>=', now()->subDays(2))
+            ->whereHas('invoice', fn ($i) => $i->whereNotIn('status', ['paid', 'cancelled']))
+            ->get()
+            ->filter(function (ServiceOrder $o) {
+                if ($o->batalkanBilaKedaluwarsa()->status !== 'cancelled') {
+                    return false;
+                }
+                Cache::forget(PembayaranMidtrans::kunci($o, 'tagihan'));
+
+                return true;
+            })->count();
+    }
+
+    /** Tagihan kamar, atau bayar sekarang yang sudah lunas. */
+    private static function bolehDapur(): Builder
+    {
+        return self::query()->where(fn ($q) => $q->where('payment_mode', 'charge_to_room')->orWhereHas('invoice', fn ($i) => $i->where('status', 'paid')));
     }
 
     public static function batasTunggu(): int
@@ -59,18 +98,60 @@ class PesananMakananService
     {
         if ($o->payment_mode === 'pay_now') {
             $lunas = $o->invoice?->payments?->where('status', 'success')->where('transaction_type', 'payment')->sortBy('paid_at')->first();
+            // Pesan nanti yang dibayar di muka: antre mulai waktu terjadwal, bukan saat lunas
             if ($lunas?->paid_at) {
-                return $lunas->paid_at->copy();
+                return $lunas->paid_at->copy()->max($o->order_date);
             }
         }
 
         return $o->order_date->copy();
     }
 
-    /** Menit sejak masuk dapur. */
+    /**
+     * Perkiraan pesanan siap: pesan nanti = waktu terjadwal (order_date); pesan sekarang = masuk dapur + JadwalResto::MENIT_SEKARANG.
+     * Null bila belum boleh masuk dapur (bayar sekarang yang belum lunas).
+     */
+    public static function perkiraanSiap(ServiceOrder $o): ?Carbon
+    {
+        if ($o->payment_mode === 'pay_now' && ! $o->sudahDibayar()) {
+            return null;
+        }
+
+        return JadwalResto::terjadwal($o) ? $o->order_date->copy() : self::mulaiAntre($o)->addMinutes(JadwalResto::MENIT_SEKARANG);
+    }
+
+    /**
+     * Keterangan waktu untuk halaman status tamu selama pesanan belum siap:
+     *   belum dibayar                  "Diproses setelah pembayaran berhasil"
+     *   pesan nanti                    "Disiapkan pukul 08.00 WITA" (hari lain: "Disiapkan Sab, 14 Nov pukul 08.00 WITA")
+     *   pesan sekarang di dapur        "Perkiraan siap sekitar 12.40 WITA"
+     *   lewat perkiraan, belum siap    "Sedang disiapkan, mohon tunggu sebentar"
+     * Null untuk pesanan yang sudah siap, diserahkan, atau dibatalkan.
+     */
+    public static function teksWaktuTamu(ServiceOrder $o, ?CarbonInterface $kini = null): ?string
+    {
+        if (! in_array($o->status, ['pending', 'in_progress'], true)) {
+            return null;
+        }
+        $siap = self::perkiraanSiap($o);
+        if (! $siap) {
+            return 'Diproses setelah pembayaran berhasil';
+        }
+        $kini = Carbon::instance($kini ?? now());
+        if ($kini->gt($siap)) {
+            return 'Sedang disiapkan, mohon tunggu sebentar';
+        }
+        $hari = $siap->isSameDay($kini) ? '' : $siap->translatedFormat('D, j M').' ';
+
+        return JadwalResto::terjadwal($o)
+            ? 'Disiapkan '.$hari.'pukul '.$siap->format('H.i').' WITA'
+            : 'Perkiraan siap sekitar '.$hari.$siap->format('H.i').' WITA';
+    }
+
+    /** Menit sejak masuk dapur (0 untuk pesanan terjadwal yang belum waktunya). */
     public static function menitTunggu(ServiceOrder $o): int
     {
-        return (int) floor(self::mulaiAntre($o)->diffInMinutes(now(), true));
+        return max(0, (int) floor(self::mulaiAntre($o)->diffInMinutes(now(), false)));
     }
 
     /** Belum siap padahal sudah menunggu lebih dari batas. */
@@ -133,10 +214,10 @@ class PesananMakananService
     /**
      * Pesanan dari kasir. $baris: [['id' => service_id, 'qty' => int, 'harga' => ?float (menu harga pasar), 'catatan' => ?string]].
      * Tamu menginap memakai $kamar (baris reservasi yang sedang check-in); tamu luar memakai $pemesan dan selalu bayar sekarang.
-     * Bayar sekarang langsung dicatat lunas dengan $metode.
+     * Bayar sekarang langsung dicatat lunas dengan $metode; $catatanBayar = detail metode (DetailBayar::catatan) untuk payments.note.
      */
     public function buatDariKasir(array $baris, ?ReservationRoom $kamar, ?Customer $pemesan, string $penyajian, bool $tagihKeKamar,
-        ?string $metode, ?string $catatan, User $oleh): ServiceOrder
+        ?string $metode, ?string $catatan, User $oleh, ?string $catatanBayar = null): ServiceOrder
     {
         if ($baris === []) {
             throw ValidationException::withMessages(['keranjang' => 'Pilih minimal satu menu.']);
@@ -168,7 +249,7 @@ class PesananMakananService
             $rinci[] = ['menu' => $m, 'qty' => max(1, (int) $b['qty']), 'harga' => $harga, 'catatan' => trim((string) ($b['catatan'] ?? '')) ?: null];
         }
 
-        return DB::transaction(function () use ($rinci, $kamar, $pemesan, $penyajian, $bayarSekarang, $metode, $catatan, $oleh) {
+        return DB::transaction(function () use ($rinci, $kamar, $pemesan, $penyajian, $bayarSekarang, $metode, $catatan, $oleh, $catatanBayar) {
             // Periksa ulang dengan kunci: check-out yang berjalan bersamaan tidak boleh melewatkan pesanan ini
             $kamar = $kamar ? ReservationRoom::kunciMenginap($kamar->id) : null;
             $customer = $kamar ? $kamar->reservation->customer : $pemesan;
@@ -215,7 +296,7 @@ class PesananMakananService
             }
 
             if ($invoice) {
-                $this->catatBayar($order->setRelation('invoice', $invoice), $metode, $oleh);
+                $this->catatBayar($order->setRelation('invoice', $invoice), $metode, $oleh, $catatanBayar);
             }
 
             return $order;
@@ -223,7 +304,7 @@ class PesananMakananService
     }
 
     /** Pembayaran manual (tunai, QRIS, kartu, transfer) untuk pesanan bayar-sekarang. */
-    public function bayar(ServiceOrder $order, string $metode, User $oleh): void
+    public function bayar(ServiceOrder $order, string $metode, User $oleh, ?string $catatanBayar = null): void
     {
         if (! array_key_exists($metode, self::METODE_KASIR)) {
             throw ValidationException::withMessages(['metode' => 'Pilih metode pembayaran.']);
@@ -231,12 +312,12 @@ class PesananMakananService
         if (! $order->invoice || $order->sudahDibayar() || $order->status === 'cancelled') {
             throw ValidationException::withMessages(['status' => 'Tidak ada tagihan yang perlu dibayar.']);
         }
-        DB::transaction(fn () => $this->catatBayar($order, $metode, $oleh));
+        DB::transaction(fn () => $this->catatBayar($order, $metode, $oleh, $catatanBayar));
         // VA/QRIS yang sempat dibuat tidak boleh dibayar lagi
         $this->midtrans->akhiriTagihan($order);
     }
 
-    private function catatBayar(ServiceOrder $order, string $metode, User $oleh): void
+    private function catatBayar(ServiceOrder $order, string $metode, User $oleh, ?string $catatanBayar = null): void
     {
         $nota = $order->invoice;
         Payment::create([
@@ -250,7 +331,8 @@ class PesananMakananService
             'status' => 'success',
             'paid_at' => now(),
             'received_by' => $oleh->id,
-            'note' => 'Pesanan '.$order->order_code,
+            // "EDC BCA · Kredit · **** 1234 · Appr 567890 · Pesanan ORD/..." (hanya 4 digit terakhir kartu)
+            'note' => mb_substr(($catatanBayar ? $catatanBayar.' · ' : '').'Pesanan '.$order->order_code, 0, 255),
         ]);
         $nota->paid_amount = $nota->total_amount;
         $this->nota->hitungUlang($nota);

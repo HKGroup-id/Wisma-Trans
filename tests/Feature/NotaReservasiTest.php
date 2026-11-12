@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Livewire\Staf\Keuangan\Nota;
+use App\Mail\RingkasanReservasi;
 use App\Models\Customer;
 use App\Models\Institution;
 use App\Models\Reservation;
@@ -14,6 +15,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 use Tests\Concerns\DataContohWisma;
@@ -29,6 +31,7 @@ class NotaReservasiTest extends TestCase
         parent::setUp();
         $this->siapkanDataContoh();
         Notification::fake();
+        Mail::fake();
         config(['services.fonnte.token' => 'uji-fonnte']);
         Http::fake(['api.fonnte.com/*' => Http::response(['status' => true])]);
     }
@@ -48,24 +51,46 @@ class NotaReservasiTest extends TestCase
         return $r->fresh();
     }
 
-    public function test_N01_uang_muka_dibayar_mengirim_tautan_nota_ke_whatsapp_dan_pdf_ke_email(): void
+    public function test_N01_uang_muka_dibayar_mengirim_ringkasan_lengkap_ke_whatsapp_dan_email_dengan_nota_pdf(): void
     {
         $r = $this->bayar($this->reservasi());
         $nota = $r->stayInvoice;
         $this->assertSame('INV/2026/10/0001', $nota->invoice_number);
+        $emoji = '/[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE0F}]/u';
+        $batas = 'Ubah tanggal paling lambat Jumat, 9 Okt 2026 pukul 14.00 WITA. Batal paling lambat Jumat, 9 Okt 2026 pukul 14.00 WITA: uang muka dikembalikan penuh.';
 
+        // WhatsApp: tanpa tautan nota PDF (bertanda tangan); nota diunduh dari Kelola reservasi dan terlampir di email
         Http::assertSent(fn (Request $req) => $req['target'] === '081299110022'
-            && str_contains($req['message'], 'uang muka reservasi RSV-0001 sebesar Rp460.000 sudah kami terima')
-            && str_contains($req['message'], 'Nota INV/2026/10/0001 (PDF): '.url('/nota/'.$nota->id))
-            && str_contains($req['message'], 'signature='));
+            && str_starts_with($req['message'], 'Halo Rizky, uang muka *Rp460.000* sudah kami terima. Reservasi *RSV-0001* *terkonfirmasi*.')
+            // Tanpa kode kamar; tautan Pesan makanan dan keterangan laundry setelah check-in
+            && ! str_contains($req['message'], 'KODE KAMAR') && str_contains($req['message'], $r->urlPesanMakanan())
+            && str_contains($req['message'], 'Laundry dapat dipesan setelah check-in.')
+            && str_contains($req['message'], "*KAMAR (1)*\n- Kamar ")
+            && str_contains($req['message'], 'Uang muka (')
+            && str_contains($req['message'], ', 6 Okt 10.05 WITA): -Rp460.000')
+            && str_contains($req['message'], '*Sisa di resepsionis: Rp'.number_format($nota->sisa(), 0, ',', '.').'*')
+            && str_contains($req['message'], "*UBAH ATAU BATAL*\nUbah tanggal atau batalkan gratis sampai Jumat, 9 Okt 2026 pukul 14.00 WITA (uang muka dikembalikan 100%).")
+            && str_contains($req['message'], "Kelola reservasi dan unduh nota:\n".$r->urlStatus()."\nNota tersedia di halaman Kelola reservasi dan terlampir di email.")
+            && ! str_contains($req['message'], '(PDF)') && ! str_contains($req['message'], 'signature=')
+            && ! preg_match($emoji, $req['message']));
 
-        Notification::assertSentOnDemand(PesanReservasi::class, function (PesanReservasi $n, array $saluran, $tujuan) {
-            $surat = $n->toMail($tujuan);
+        Mail::assertSent(RingkasanReservasi::class, function (RingkasanReservasi $m) use ($r, $batas, $emoji) {
+            $html = $m->render();
 
-            return $tujuan->routes['mail'] === 'rizky@contoh.id'
-                && $surat->rawAttachments[0]['name'] === 'Nota-INV-2026-10-0001.pdf'
-                && str_starts_with($surat->rawAttachments[0]['data'], '%PDF');
+            return $m->hasTo('rizky@contoh.id')
+                && $m->subjek === 'Reservasi RSV-0001 terkonfirmasi · 10 Okt 2026 – 12 Okt 2026'
+                && str_contains($html, 'Halo Rizky, uang muka Rp460.000 sudah kami terima.')
+                && ! str_contains($html, 'Kode kamar') && str_contains($html, 'Deluxe')
+                && str_contains($html, 'Kamar Anda sudah kami siapkan') && str_contains($html, 'Reservasi terkonfirmasi')
+                && str_contains($html, 'Simpan email ini sebagai bukti pemesanan.')
+                && str_contains($html, 'Sisa dibayar di resepsionis') && str_contains($html, '−Rp460.000')
+                && str_contains($html, 'Nota INV/2026/10/0001 terlampir dalam bentuk PDF.')
+                && str_contains($html, e($batas)) && str_contains($html, 'Kelola reservasi')
+                && str_contains($html, 'Petunjuk arah') && str_contains($html, 'https://maps.app.goo.gl/')
+                && $m->lampiran[1] === 'Nota-INV-2026-10-0001.pdf' && str_starts_with($m->lampiran[0], '%PDF')
+                && ! preg_match($emoji, $html);
         });
+        Mail::assertSentCount(1);
     }
 
     public function test_N02_tautan_nota_harus_bertanda_tangan(): void
@@ -124,7 +149,12 @@ class NotaReservasiTest extends TestCase
         Http::assertSent(fn (Request $q) => $q['target'] === '081377700001' && str_contains($q['message'], 'Halo Siti, berikut nota INV/2026/10/0001 Wisma Trans atas nama PT Vale Indonesia Tbk'));
         Http::assertNotSent(fn (Request $q) => $q['target'] === '081299110022');
 
+        // Klik ganda: nota yang sama tidak dikirim lagi dalam 10 detik
+        Livewire::actingAs($this->akun('fo'))->test(Nota::class)->call('open', $nota->id)->call('kirimUlang')
+            ->assertDispatched('toast', teks: 'Nota ini baru saja dikirim.');
+
         // Email kantor kosong: langsung ke narahubung utama, pemohon tetap ditembuskan
+        $this->travel(11)->seconds();
         $vale->update(['email' => null]);
         Notification::fake();
         Livewire::actingAs($this->akun('fo'))->test(Nota::class)->call('open', $nota->id)->call('kirimUlang')
@@ -132,6 +162,7 @@ class NotaReservasiTest extends TestCase
         Notification::assertSentOnDemand(PesanReservasi::class, fn (PesanReservasi $n, $k, $tujuan) => $tujuan->routes['mail'] === 'siti@vale.test' && $n->cc === ['rizky@contoh.id']);
 
         // Pemohon = narahubung utama: tidak ditembuskan dua kali
+        $this->travel(11)->seconds();
         $vale->update(['email' => 'kantor@vale.test']);
         $nota->update(['customer_id' => $siti->id]);
         Notification::fake();

@@ -7,6 +7,9 @@
 
 {{-- cari: saring kartu kamar menurut nomor di browser, tanpa memuat ulang halaman --}}
 <div x-data="{ cari: '', cocok(n) { const k = this.cari.trim().toLowerCase(); return !k || String(n).toLowerCase().includes(k); } }">
+    @if ($view !== 'kalender')
+        <p class="mb-4 mt-0 text-[13px] text-ink-500" data-keterangan-papan>Status kamar berubah otomatis dari check-in, check-out, tugas housekeeping, dan laporan kerusakan.</p>
+    @endif
     {{-- Ringkasan per status (kamar aktif), warna dari RoomStatus::warna(). Klik kartu untuk menyaring papan, klik lagi untuk semua. --}}
     <div class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         @foreach (RoomStatus::cases() as $s)
@@ -294,7 +297,7 @@
     @endforelse
     @endif
 
-    {{-- Detail kamar: ganti status (FO, HK, Admin) dan riwayat 10 perubahan terakhir --}}
+    {{-- Detail kamar (pemantauan): keadaan sekarang, tamu, reservasi berikutnya, tugas, laporan, aksi yang membuka prosesnya, dan 5 riwayat terakhir --}}
     @if ($selected)
         <div class="wt-modal fixed inset-0 z-[340] flex items-center justify-center p-4" x-on:keydown.escape.window="$wire.jalurCepat ? $wire.tutupJalurCepat() : $wire.close()">
             <div wire:click="close" class="absolute inset-0 bg-[rgba(62,42,28,.44)]"></div>
@@ -305,7 +308,8 @@
                         <div id="detail-kamar-judul" class="font-display text-[17px] font-extrabold uppercase leading-tight tracking-[.04em]">Kamar {{ $selected->room_number }}</div>
                         <div class="mt-1.5 inline-flex flex-wrap items-center gap-2 text-[13px]" style="{{ $selected->status->gaya() }}">
                             <span class="wt-st-badge text-[12px] leading-tight">{{ $selected->status->label() }}</span>
-                            @if ($lama = $selected->dirtyDuration())<span class="wt-st-teks font-medium">{{ $lama }}</span>@endif
+                            @if ($sejak)<span class="wt-st-teks font-medium" data-status-sejak>sejak {{ $sejak->translatedFormat('j M, H.i') }}</span>@endif
+                            @if ($lama = $selected->dirtyDuration())<span class="wt-st-teks font-medium">· {{ $lama }}</span>@endif
                         </div>
                     </div>
                     <button type="button" wire:click="close" class="flex h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 flex-none items-center justify-center rounded border border-cream-300 bg-transparent text-brown-800 hover:bg-cream-200" aria-label="Tutup">
@@ -328,38 +332,84 @@
                         </p>
                     @endif
 
-                    @if ($canChange && $options)
-                        <form wire:submit="save" novalidate class="mt-5 flex flex-col gap-4 border-t border-cream-300 pt-5">
-                            <x-staf.isian nama="status" label="Ubah status menjadi" tag="div">
-                                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                                    @foreach ($options as $s)
-                                        <label wire:key="pilihan-{{ $s->value }}" class="flex cursor-pointer items-center gap-2.5 rounded border border-cream-300 px-3 py-2 text-[13px] has-[:checked]:border-brown-800 has-[:checked]:bg-cream-200 has-[:checked]:font-semibold">
-                                            <input type="radio" wire:model.live="status" value="{{ $s->value }}" class="accent-brown-800">
-                                            <span class="h-2.5 w-2.5 flex-none rounded-full" style="background-color: {{ $s->color() }}"></span>
-                                            <span>{{ $s->label() }}</span>
-                                            @if ($s === $suggested)<span class="ml-auto text-[11px] font-normal text-status-available">disarankan</span>@endif
-                                        </label>
-                                    @endforeach
-                                </div>
-                            </x-staf.isian>
-                            <x-staf.isian nama="note" :label="$status === 'maintenance' ? 'Catatan (wajib untuk Perbaikan)' : 'Catatan (opsional)'">
-                                <input type="text" wire:model="note" maxlength="255" placeholder="{{ $status === 'maintenance' ? 'Contoh: AC tidak dingin' : 'Contoh: tamu minta kamar dirapikan' }}"
-                                       @class(['wt-input', 'is-invalid' => $errors->has('note')])>
-                            </x-staf.isian>
-                            <div class="flex gap-2">
-                                <button type="submit" wire:loading.attr="disabled" wire:target="save"
-                                        class="h-11 flex-1 rounded border-0 bg-clay-500 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600 disabled:cursor-wait disabled:opacity-70">
-                                    <span wire:loading.remove wire:target="save">Simpan</span>
-                                    <span wire:loading wire:target="save">Menyimpan…</span>
-                                </button>
-                                <button type="button" wire:click="close" class="h-11 rounded border border-cream-300 bg-transparent px-5 text-[13px] text-brown-800 hover:bg-cream-200">Batal</button>
+                    @php
+                        $tombol = 'inline-flex min-h-10 items-center rounded-lg border border-brown-800 bg-white px-3.5 text-[13px] font-semibold text-brown-800 hover:bg-cream-100 hover:text-brown-800 hover:no-underline';
+                        $terbuka = $perawatan->whereIn('status', ['reported', 'in_progress']);
+                        $kotor = in_array($selected->status, [RoomStatus::VacantDirty, RoomStatus::OccupiedDirty, RoomStatus::Cleaning], true);
+                    @endphp
+                    <dl class="m-0 mt-4 grid grid-cols-1 gap-3 rounded-lg bg-cream-100 p-3.5 text-[13px] sm:grid-cols-2" data-detail-kamar>
+                        @if ($penghuni)
+                            <div class="min-w-0" data-penghuni>
+                                <dt class="wt-field-label">Tamu menginap</dt>
+                                <dd class="m-0 mt-1 font-semibold">{{ $lihatTamu ? ($penghuni->reservation?->customer?->full_name ?? '—') : 'Terisi' }}</dd>
+                                <dd class="m-0 text-[12px] text-ink-500">Keluar {{ $penghuni->check_out_date->translatedFormat('l, j M') }}@if ($lihatTamu) · {{ $penghuni->reservation?->reservation_code }}@endif</dd>
+                            </div>
+                        @endif
+                        <div class="min-w-0" data-reservasi-berikutnya>
+                            <dt class="wt-field-label">Reservasi berikutnya</dt>
+                            @if ($berikutnya)
+                                <dd class="m-0 mt-1 font-semibold">{{ $berikutnya->check_in_date->translatedFormat('l, j M') }}</dd>
+                                <dd class="m-0 text-[12px] text-ink-500">{{ $lihatTamu ? $berikutnya->reservation?->reservation_code.' · '.$berikutnya->reservation?->customer?->full_name : $berikutnya->check_in_date->diffForHumans(today(), ['parts' => 1, 'syntax' => \Carbon\CarbonInterface::DIFF_RELATIVE_TO_NOW]) }}</dd>
+                            @else
+                                <dd class="m-0 mt-1 text-ink-500">Belum ada</dd>
+                            @endif
+                        </div>
+                        <div class="min-w-0" data-tugas-hari-ini>
+                            <dt class="wt-field-label">Tugas housekeeping hari ini</dt>
+                            @if ($tugasHariIni)
+                                <dd class="m-0 mt-1 font-semibold">{{ \App\Models\HousekeepingTask::STATUS[$tugasHariIni->status] ?? $tugasHariIni->status }}</dd>
+                                <dd class="m-0 text-[12px] text-ink-500">{{ $tugasHariIni->assignees->pluck('user.name')->filter()->join(', ') ?: 'Belum ada petugas' }}</dd>
+                            @else
+                                <dd class="m-0 mt-1 text-ink-500">Tidak ada</dd>
+                            @endif
+                        </div>
+                        <div class="min-w-0" data-laporan-terbuka>
+                            <dt class="wt-field-label">Laporan kerusakan terbuka</dt>
+                            @forelse ($terbuka as $m)
+                                <dd class="m-0 mt-1"><span class="font-semibold tabular-nums">{{ $m->request_code }}</span> <span class="text-[12px] text-ink-500">· {{ \Illuminate\Support\Str::limit($m->damage_description, 40) }}</span></dd>
+                            @empty
+                                <dd class="m-0 mt-1 text-ink-500">Tidak ada</dd>
+                            @endforelse
+                        </div>
+                    </dl>
+
+                    {{-- Aksi sesuai status dan peran; membuka halaman prosesnya. Manager hanya melihat (tautan laporan). --}}
+                    <div class="mt-4 flex flex-wrap gap-2" data-aksi-kamar>
+                        @if (in_array($selected->status, [RoomStatus::OccupiedClean, RoomStatus::OccupiedDirty], true) && $bolehFo && $penghuni)
+                            <a href="{{ route('staf.check-out.proses', ['kode' => $penghuni->reservation?->reservation_code]) }}" class="{{ $tombol }}" data-aksi="check-out">Buka check-out</a>
+                        @endif
+                        @if ($selected->status === RoomStatus::OccupiedClean && $canChange)
+                            <button type="button" wire:click="mintaDibersihkan" wire:loading.attr="disabled" class="{{ $tombol }}" data-aksi="minta-dibersihkan">Minta dibersihkan</button>
+                        @endif
+                        @if ($kotor && $bolehPrioritas)
+                            <a href="{{ route('staf.housekeeping.prioritas') }}" class="{{ $tombol }}" data-aksi="prioritas">Lihat di Prioritas Pembersihan</a>
+                        @endif
+                        @if ($selected->status === RoomStatus::Available && $bolehHk)
+                            <button type="button" wire:click="$set('bukaUlang', true)" class="{{ $tombol }}" data-aksi="bersihkan-ulang">Tandai perlu dibersihkan ulang</button>
+                        @endif
+                        @if ($selected->status === RoomStatus::Available && $bolehLapor)
+                            <a href="{{ route('staf.maintenance.lapor', ['kamar' => $selected->id]) }}" class="{{ $tombol }}" data-aksi="lapor">Lapor kerusakan</a>
+                        @endif
+                        @if ($selected->status === RoomStatus::Maintenance && $bolehMaintenance)
+                            <a href="{{ route('staf.maintenance.index') }}" class="{{ $tombol }}" data-aksi="lihat-laporan">Lihat laporan</a>
+                        @elseif ($selected->status === RoomStatus::Maintenance && $terbuka->isNotEmpty())
+                            <a href="{{ route('staf.maintenance.saya') }}" class="{{ $tombol }}" data-aksi="lihat-laporan">Lihat laporan</a>
+                        @endif
+                    </div>
+
+                    @if ($bukaUlang && $bolehHk && $selected->status === RoomStatus::Available)
+                        <form wire:submit="bersihkanUlang" novalidate class="mt-3 rounded-lg border border-cream-300 bg-white p-3.5" data-isian-ulang>
+                            <label for="alasan-ulang" class="wt-field-label mb-1.5 block">Alasan (wajib)</label>
+                            <input id="alasan-ulang" type="text" wire:model="alasanUlang" maxlength="200" placeholder="Contoh: kamar lama tidak dipakai, berdebu" autofocus
+                                   @class(['wt-input', 'is-invalid' => $errors->has('alasanUlang')])>
+                            @error('alasanUlang')<p class="m-0 mt-1.5 text-xs font-medium text-status-dirty" role="alert">{{ $message }}</p>@enderror
+                            <div class="mt-3 flex gap-2">
+                                <button type="submit" wire:loading.attr="disabled" class="h-10 rounded-lg border-0 bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900">Tandai dan buat tugas</button>
+                                <button type="button" wire:click="$set('bukaUlang', false)" class="h-10 rounded-lg border border-cream-300 bg-transparent px-4 text-[13px] text-brown-800 hover:bg-cream-200">Batal</button>
                             </div>
                         </form>
-                    @elseif ($canChange)
-                        <p class="mb-0 mt-5 rounded bg-cream-200 px-4 py-3 text-[13px] text-ink-900">Tidak ada perubahan status dari <strong>{{ $selected->status->label() }}</strong> yang bisa dilakukan peran Anda.</p>
-                    @else
-                        <p class="mb-0 mt-5 rounded bg-cream-200 px-4 py-3 text-[13px] text-ink-900">Anda dapat melihat status kamar. Perubahan status dilakukan oleh Front Office atau Housekeeping.</p>
                     @endif
+                    @error('aksi')<p class="m-0 mt-2 text-xs font-medium text-status-dirty" role="alert">{{ $message }}</p>@enderror
 
                     {{-- Kamar Perbaikan yang tertahan laporan kerusakan: dibuka lewat jalur cepat dengan persetujuan Manager --}}
                     @if ($penahan->isNotEmpty())
@@ -369,7 +419,7 @@
                         </div>
                     @endif
 
-                    <h3 class="mb-2 mt-6 font-display text-[13px] font-bold uppercase tracking-[.06em] text-ink-500">Riwayat perubahan</h3>
+                    <h3 class="mb-2 mt-6 font-display text-[13px] font-bold uppercase tracking-[.06em] text-ink-500">5 riwayat status terakhir</h3>
                     @if ($history->isEmpty())
                         <p class="m-0 text-[13px] text-ink-500">Belum ada riwayat perubahan status.</p>
                     @else

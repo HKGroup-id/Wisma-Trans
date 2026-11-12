@@ -65,10 +65,12 @@ class LoginController extends Controller
 
     public function destroy(Request $request): RedirectResponse
     {
+        // Staf kembali ke halaman masuk; tamu ke beranda
+        $staf = (bool) $request->user()?->isStaff();
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return redirect()->route('home')->with('status', 'Anda sudah keluar.');
+        return redirect()->route($staf ? 'login' : 'home')->with('status', 'Anda sudah keluar.');
     }
 }

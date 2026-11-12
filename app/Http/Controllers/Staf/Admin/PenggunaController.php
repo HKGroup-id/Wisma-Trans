@@ -33,11 +33,28 @@ class PenggunaController extends MasterController
         ]);
     }
 
+    public function create(): View
+    {
+        return view('staf.admin.form.pengguna', ['pengguna' => null, 'peran' => $this->peranStaf(),
+            'isi' => ['name' => '', 'email' => '', 'phone' => '', 'peran' => [], 'password' => '']]);
+    }
+
+    public function edit(User $pengguna): View
+    {
+        abort_unless($pengguna->roles()->whereIn('code', Role::STAFF)->exists(), 404);
+
+        return view('staf.admin.form.pengguna', ['pengguna' => $pengguna, 'peran' => $this->peranStaf(), 'isi' => [
+            'name' => $pengguna->name, 'email' => $pengguna->email, 'phone' => $pengguna->phone ?? '',
+            'peran' => $pengguna->roles()->whereIn('code', Role::STAFF)->pluck('roles.id')->map(fn ($id) => (string) $id)->values()->all(),
+            'password' => '',
+        ]]);
+    }
+
     public function store(Request $request): JsonResponse|RedirectResponse
     {
         $data = $this->validasi($request);
 
-        DB::transaction(function () use ($data) {
+        $user = DB::transaction(function () use ($data) {
             $user = User::create([
                 'name' => $data['name'],
                 'email' => $data['email'],
@@ -46,9 +63,11 @@ class PenggunaController extends MasterController
                 'is_active' => true,
             ]);
             $user->roles()->attach($data['peran'], ['assigned_at' => now()]);
+
+            return $user;
         });
 
-        return $this->selesai($request, "Akun {$data['name']} dibuat.");
+        return $this->selesai($request, "Akun {$data['name']} dibuat.", route('staf.pengguna.index'), $user->id);
     }
 
     public function update(Request $request, User $pengguna): JsonResponse|RedirectResponse
@@ -83,13 +102,13 @@ class PenggunaController extends MasterController
             ? "Data {$data['name']} disimpan dan kata sandinya diganti."
             : "Data {$data['name']} disimpan.";
 
-        return $this->selesai($request, $pesan);
+        return $this->selesai($request, $pesan, route('staf.pengguna.index'), $pengguna->id);
     }
 
-    public function toggle(Request $request, User $pengguna): RedirectResponse
+    public function toggle(Request $request, User $pengguna): JsonResponse|RedirectResponse
     {
         if ($pengguna->is($request->user())) {
-            return back()->with('error', 'Anda tidak dapat menonaktifkan akun sendiri.');
+            return $this->tolakAktif('Anda tidak dapat menonaktifkan akun sendiri.');
         }
 
         return $this->balikAktif($pengguna, 'Akun '.$pengguna->name);

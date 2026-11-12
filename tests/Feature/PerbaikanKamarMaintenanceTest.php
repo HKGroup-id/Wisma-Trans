@@ -193,29 +193,21 @@ class PerbaikanKamarMaintenanceTest extends TestCase
             ->assertSee('Setelah tamu keluar dan kamar dibersihkan, kamar langsung ditandai Perbaikan, bukan Siap.');
 
         // Check-out, lalu HK membersihkan
-        $status->change($this->kamar('204'), RoomStatus::VacantDirty, 'Check-out', $this->akun('fo'));
+        $status->change($this->kamar('204'), RoomStatus::VacantDirty, 'Check-out', $this->akun('fo'), 'check-out');
         $status->change($this->kamar('204'), RoomStatus::Cleaning, null, $this->akun('hk'));
 
-        // Selesai bersih: kamar menjadi Perbaikan, bukan Siap
-        Livewire::actingAs($this->akun('hk'))->test(RoomStatusBoard::class)
-            ->call('open', $this->kamar('204')->id)
-            ->set('status', 'available')
-            ->call('save')
-            ->assertHasNoErrors()
-            ->assertDispatched('toast', teks: 'Kamar 204 langsung ditandai Perbaikan karena masih ada laporan MNT-0001 (AC tidak dingin) yang belum selesai.', peringatan: true);
+        // Selesai bersih (Tugas Saya memakai RoomStatusService yang sama): kamar menjadi Perbaikan, bukan Siap
+        $this->assertSame('Kamar 204 langsung ditandai Perbaikan karena masih ada laporan MNT-0001 (AC tidak dingin) yang belum selesai.',
+            $status->change($this->kamar('204'), RoomStatus::Available, null, $this->akun('hk')));
         $kamar = $this->kamar('204');
         $this->assertSame(RoomStatus::Maintenance, $kamar->status);
         $this->assertNull($kamar->dirty_since);
         $log = $kamar->statusLogs()->latest('id')->first();
         $this->assertSame(['MNT-0001: ditahan karena kerusakan belum selesai', $this->akun('hk')->id], [$log->note, $log->changed_by]);
 
-        // FO tidak bisa membuka kamar selama laporan belum selesai; pesan panjang tampil utuh di bawah pilihan, tidak terpotong
+        // FO tidak bisa membuka kamar selama laporan belum selesai; di papan tampil tombol Lihat laporan, bukan pilihan status
         Livewire::actingAs($this->akun('fo'))->test(RoomStatusBoard::class)
-            ->call('open', $kamar->id)
-            ->set('status', 'available')
-            ->call('save')
-            ->assertHasErrors('status')
-            ->assertSeeHtml('<span class="mt-1.5 block text-xs font-medium leading-normal text-status-dirty" data-galat>Kamar 204 belum bisa dibuka karena masih ada laporan MNT-0001 (AC tidak dingin) yang belum selesai. Tutup laporannya dari Penanganan Maintenance.</span>');
+            ->call('open', $kamar->id)->assertSee('data-aksi="lihat-laporan"', false)->assertDontSeeHtml('wire:submit="save"');
         try {
             $status->change($kamar, RoomStatus::Available, null, $this->akun('fo'));
             $this->fail('Kamar seharusnya tidak bisa dibuka.');
@@ -235,7 +227,7 @@ class PerbaikanKamarMaintenanceTest extends TestCase
         $this->lapor('204', 'lainnya', tutup: true)->assertOk();     // MNT-0001: penahan
         $this->lapor('205', 'lainnya')->assertOk();                  // MNT-0002: remote hilang, tidak menahan
         foreach (['204', '205'] as $nomor) {
-            $status->change($this->kamar($nomor), RoomStatus::VacantDirty, 'Check-out', $this->akun('fo'));
+            $status->change($this->kamar($nomor), RoomStatus::VacantDirty, 'Check-out', $this->akun('fo'), 'check-out');
             $status->change($this->kamar($nomor), RoomStatus::Cleaning, null, $this->akun('hk'));
         }
 

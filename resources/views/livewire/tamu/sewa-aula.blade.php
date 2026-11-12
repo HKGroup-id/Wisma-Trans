@@ -40,7 +40,7 @@
                         <div class="font-display text-lg font-extrabold">Pengajuan {{ $terkirim }} terkirim</div>
                         <p class="m-0 text-sm text-ink-500">Konfirmasi dikirim ke WhatsApp {{ $hp }}. Staf kami menghubungi Anda pada jam kerja untuk membicarakan harga sewa.@auth Statusnya juga tampil di <a href="{{ route('pesanan') }}" class="font-semibold">Pesanan saya</a>.@endauth</p>
                         <x-ajakan-akun :hp="$hp" class="w-full" />
-                        <button type="button" wire:click="$set('terkirim', null)" class="wt-btn-outline mt-1 h-10 px-5 text-xs !normal-case">Ajukan jadwal lain</button>
+                        <button type="button" wire:click="ajukanLagi" class="wt-btn-outline mt-1 h-10 px-5 text-xs !normal-case">Ajukan jadwal lain</button>
                     </div>
                 @else
                     {{-- Tamu belum masuk ditawari masuk/daftar (pop-up x-tawaran-akun) saat mulai mengisi: isian belum tersimpan bila halaman dimuat ulang --}}
@@ -52,8 +52,8 @@
                                 </select></label>
                         @endif
                         <label class="block"><span class="wt-field-label mb-1.5 block">Tanggal mulai</span>
-                            <input type="date" wire:model.live="tanggal" min="{{ today()->toDateString() }}" class="wt-input h-11 {{ $galat('tanggal') }}">
-                            @error('tanggal')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert">{{ $message }}</span>@enderror</label>
+                            <x-input-tanggal wire:model.live="tanggal" :value="$tanggal" :min="today()->toDateString()" :kelas-isian="'h-11 '.$galat('tanggal')" label="Tanggal mulai" />
+                            @error('tanggal')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</span>@enderror</label>
                         <div class="grid grid-cols-2 gap-3">
                             <label class="block"><span class="wt-field-label mb-1.5 block">Jam mulai</span>
                                 <input type="time" wire:model.live="jamMulai" step="900" class="wt-input h-11 {{ $galat('jamMulai') }}"></label>
@@ -63,34 +63,38 @@
                         <div class="sm:col-span-2" x-data="{ lintas: @js($tanggalSelesai !== '') }">
                             <label class="flex items-center gap-2 text-[13px]"><input type="checkbox" x-model="lintas" @change="if (!lintas) $wire.set('tanggalSelesai', '')" class="h-4 w-4 accent-brown-800"> Acara lebih dari satu hari</label>
                             <label x-show="lintas" x-cloak class="mt-2 block max-w-[260px]"><span class="wt-field-label mb-1.5 block">Tanggal berakhir</span>
-                                <input type="date" wire:model.live="tanggalSelesai" min="{{ $tanggal ?: today()->toDateString() }}" class="wt-input h-11 {{ $galat('tanggalSelesai') }}"></label>
+                                <x-input-tanggal wire:model.live="tanggalSelesai" :value="$tanggalSelesai" :min="$tanggal ?: today()->toDateString()" kosong :kelas-isian="'h-11 '.$galat('tanggalSelesai')" label="Tanggal berakhir" /></label>
                             @foreach (['jamMulai', 'jamSelesai', 'tanggalSelesai', 'mulai', 'selesai'] as $f)
-                                @error($f)<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert">{{ $message }}</span>@enderror
+                                @error($f)<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</span>@enderror
                             @endforeach
                             @if ($bentrok)
                                 <p class="mb-0 mt-2 rounded-md bg-[rgba(212,81,74,.08)] px-3 py-2 text-xs text-status-dirty" role="alert">Waktu ini bentrok dengan jadwal lain ({{ $bentrok->jadwal() }} WITA). Pilih jam atau tanggal lain.</p>
                             @endif
                         </div>
                         <label class="block"><span class="wt-field-label mb-1.5 block">Perkiraan jumlah peserta</span>
-                            <input type="number" wire:model="peserta" min="1" max="{{ $dipilih?->capacity }}" inputmode="numeric" placeholder="Contoh: 50" class="wt-input h-11 {{ $galat('peserta') }}">
-                            @error('peserta')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert">{{ $message }}</span>@enderror</label>
+                            <input type="number" wire:model="peserta" min="1" max="{{ $dipilih?->capacity }}" inputmode="numeric" placeholder="Jumlah orang" class="wt-input h-11 {{ $galat('peserta') }}">
+                            @error('peserta')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</span>@enderror</label>
                         <label class="block"><span class="wt-field-label mb-1.5 block">Nama atau jenis acara</span>
-                            <input type="text" wire:model="keperluan" maxlength="150" placeholder="Contoh: Rapat kerja, syukuran, pelatihan" class="wt-input h-11 {{ $galat('keperluan') }}">
-                            @error('keperluan')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert">{{ $message }}</span>@enderror</label>
+                            <input type="text" wire:model="keperluan" maxlength="150" placeholder="Nama kegiatan di aula" class="wt-input h-11 {{ $galat('keperluan') }}">
+                            @error('keperluan')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</span>@enderror</label>
                         <label class="block"><span class="wt-field-label mb-1.5 block">Nama kontak</span>
                             <input type="text" wire:model="nama" autocomplete="name" placeholder="Nama yang akan kami hubungi" class="wt-input h-11 {{ $galat('nama') }}">
-                            @error('nama')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert">{{ $message }}</span>@enderror</label>
+                            @error('nama')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</span>@enderror</label>
                         <label class="block"><span class="wt-field-label mb-1.5 block">Nomor WhatsApp</span>
                             <input type="tel" wire:model="hp" autocomplete="tel" placeholder="08xxxxxxxxxx" class="wt-input h-11 {{ $galat('hp') }}">
-                            @error('hp')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert">{{ $message }}</span>@enderror</label>
+                            @error('hp')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</span>@enderror</label>
                         <label class="block"><span class="wt-field-label mb-1.5 block">Email (opsional)</span>
                             <input type="email" wire:model="email" autocomplete="email" placeholder="Untuk salinan konfirmasi" class="wt-input h-11 {{ $galat('email') }}">
-                            @error('email')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert">{{ $message }}</span>@enderror</label>
+                            @error('email')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</span>@enderror
+                            <span class="mt-1.5 block text-xs leading-snug text-ink-500" data-bantuan-email>Bukti pemesanan dan nota dikirim ke email ini.</span></label>
                         <label class="block"><span class="wt-field-label mb-1.5 block">Instansi/perusahaan (opsional)</span>
                             <input type="text" wire:model="instansi" maxlength="150" placeholder="Isi bila acara atas nama instansi" class="wt-input h-11"></label>
                         <label class="block sm:col-span-2"><span class="wt-field-label mb-1.5 block">Catatan tambahan (opsional)</span>
-                            <textarea wire:model="catatan" rows="2" maxlength="200" placeholder="Contoh: Susunan kursi, konsumsi, jam coffee break, perlengkapan lain" class="wt-input {{ $galat('catatan') }}"></textarea>
-                            @error('catatan')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert">{{ $message }}</span>@enderror</label>
+                            <textarea id="aula-catatan" wire:model="catatan" rows="2" maxlength="200" placeholder="Kebutuhan tambahan untuk acara Anda" class="wt-input {{ $galat('catatan') }}"></textarea>
+                            @error('catatan')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</span>@enderror
+                            <x-hitung-karakter untuk="aula-catatan" maks="200" class="mt-1" /></label>
+                        <x-jebakan wire />
+                        <x-galat-isian nama="aksi" class="!mt-0 sm:col-span-2" />
                         <button type="submit" wire:loading.attr="disabled" class="h-12 rounded border-0 bg-clay-500 font-display text-[13px] font-bold uppercase tracking-[.08em] text-cream-50 hover:bg-clay-600 disabled:opacity-60 sm:col-span-2">
                             <span wire:loading.remove wire:target="kirim">Kirim pengajuan</span><span wire:loading wire:target="kirim">Mengirim…</span>
                         </button>

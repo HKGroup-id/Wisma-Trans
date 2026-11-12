@@ -15,52 +15,99 @@ use Illuminate\View\View;
 /** Parameter operasional wisma. Perubahan langsung dipakai seluruh halaman. */
 class PengaturanController extends MasterController
 {
-    /** Label, satuan, dan batas tiap kunci, dikelompokkan untuk tampilan. */
+    /**
+     * Label, satuan (tampil di dalam isian; Rp sebagai awalan), batas, dan penjelasan singkat tiap kunci, dikelompokkan untuk tampilan.
+     * Satuan "teks" berarti isian teks bebas.
+     */
     private const KELOMPOK = [
         'Reservasi dan uang muka' => [
-            'dp_min_percent' => ['Uang muka minimum tamu perorangan', '%', 0, 100],
-            'dp_due_hours' => ['Batas bayar uang muka', 'jam sejak memesan', 1, 168],
-            'extra_bed_max_qty' => ['Maksimal extra bed per kamar', 'unit', 0, 5],
+            'dp_min_percent' => ['Uang muka minimum', '%', 0, 100, 'Persentase dari total biaya kamar yang wajib dibayar saat memesan.'],
+            'dp_due_hours' => ['Batas bayar uang muka', 'jam', 1, 168, 'Dihitung sejak memesan. Bila jam check-in lebih dulu, batasnya jam check-in.'],
+            'extra_bed_max_qty' => ['Extra bed per kamar', 'unit', 0, 5, 'Jumlah maksimum extra bed di satu kamar.'],
         ],
         'Check-in dan check-out' => [
-            'check_in_time' => ['Jam check-in', 'WITA', null, null],
-            'early_check_in_from' => ['Early check-in mulai pukul', 'WITA, bila kamar sudah Siap', null, null],
-            'check_out_time' => ['Jam check-out', 'WITA', null, null],
-            'late_checkout_fee' => ['Biaya terlambat check-out', 'Rp', 0, 10000000],
+            'check_in_time' => ['Jam check-in', 'WITA', null, null, 'Kamar mulai bisa ditempati. Juga acuan batas ubah tanggal dan pembatalan.'],
+            'early_check_in_from' => ['Early check-in mulai', 'WITA', null, null, 'Tamu boleh check-in lebih awal bila kamar sudah Siap. Kedatangan sebelum jam ini dihitung menginap malam sebelumnya.'],
+            'check_out_time' => ['Jam check-out', 'WITA', null, null, 'Juga menjadi batas tamu dianggap tidak datang, sehari setelah tanggal masuk.'],
+            'late_checkout_fee' => ['Biaya terlambat check-out', 'Rp', 0, 10000000, 'Ditambahkan otomatis bila check-out melewati jam check-out. Front office dapat membebaskannya dengan alasan.'],
         ],
-        'Pembatalan' => [
-            'cancellation_min_days' => ['Pembatalan paling lambat', 'hari sebelum kedatangan', 0, 30],
-            'cancellation_refund_percent' => ['Dana dikembalikan saat batal', '% dari uang muka', 0, 100],
+        // Batas dihitung sampai jam check-in pada hari batas (ReservasiService::batasUbahDari dan batasBatalDari)
+        'Ubah tanggal dan pembatalan' => [
+            'reschedule_min_days' => ['Batas ubah tanggal', 'hari', 0, 30, 'Berapa hari sebelum tanggal kedatangan, sampai jam check-in.'],
+            'reschedule_max_days' => ['Rentang tanggal baru', 'hari', 1, 365, 'Tanggal baru paling jauh berapa hari setelah tanggal masuk awal.'],
+            'cancellation_min_days' => ['Batas batal dengan pengembalian', 'hari', 0, 30, '0 berarti H-1 pukul check-in, 1 berarti H-2, dan seterusnya.'],
+            'cancellation_refund_percent' => ['Uang muka dikembalikan', '% uang muka', 0, 100, 'Bila dibatalkan sebelum batas. Setelah batas atau tidak datang, uang muka tidak dikembalikan.'],
         ],
         'Tagihan instansi' => [
-            'reminder_days_before' => ['Pengingat tagihan mulai', 'hari sebelum jatuh tempo', 0, 60],
-            'institution_letter_threshold' => ['Surat tagihan resmi untuk tagihan di atas', 'Rp', 0, 10000000000],
+            'reminder_days_before' => ['Pengingat tagihan', 'hari', 0, 60, 'Manager mulai diingatkan sekian hari sebelum tagihan jatuh tempo.'],
+            'institution_letter_threshold' => ['Batas surat tagihan resmi', 'Rp', 0, 10000000000, 'Tagihan di atas nilai ini juga dibuatkan surat tagihan resmi.'],
             // Rekening tujuan yang tercetak di PDF tagihan bulanan dan surat tagihan (baris dari database/sql/2026-10-12-rekening-tagihan.sql)
-            'bank_name' => ['Bank rekening tujuan', 'teks', 0, 60],
-            'bank_account_number' => ['Nomor rekening', 'teks', 0, 40],
-            'bank_account_name' => ['Atas nama rekening', 'teks', 0, 100],
+            'bank_name' => ['Nama bank', 'teks', 0, 60, 'Bank rekening tujuan yang tercetak di tagihan bulanan dan surat tagihan.'],
+            'bank_account_number' => ['Nomor rekening', 'teks', 0, 40, 'Rekening tujuan pembayaran tagihan instansi.'],
+            'bank_account_name' => ['Atas nama rekening', 'teks', 0, 100, 'Nama pemilik rekening sesuai buku tabungan.'],
         ],
         // Batas beban otomatis Smart Cleaning (baris dari database/sql/2026-10-13-batas-beban-hk.sql)
         'Housekeeping' => [
-            'hk_max_workload' => ['Batas beban staf HK murni', 'poin', 0.5, 20],
-            'hk_max_workload_multirole' => ['Batas beban staf multi-role', 'poin', 0.5, 20],
+            'hk_max_workload' => ['Batas beban staf HK murni', 'poin', 0.5, 20, 'Total poin tugas pembersihan paling banyak untuk staf yang hanya bertugas housekeeping.'],
+            'hk_max_workload_multirole' => ['Batas beban staf multi-role', 'poin', 0.5, 20, 'Untuk staf yang juga bertugas di bagian lain. Biasanya lebih kecil dari batas HK murni.'],
         ],
+        // Alamat, telepon, dan tautan peta di email ringkasan reservasi (App\Support\KontakWisma)
+        'Kontak wisma' => [
+            'hotel_address' => ['Alamat lengkap', 'teks', 0, 255, 'Alamat wisma yang tercetak di email dan nota.'],
+            'hotel_phone' => ['Telepon/WhatsApp resepsionis', 'teks', 0, 30, 'Nomor yang dihubungi tamu dari email ringkasan reservasi.'],
+            'maps_url' => ['Tautan Google Maps', 'teks', 0, 255, 'Dipakai tombol Petunjuk arah. Kosongkan untuk menyembunyikan tombol.'],
+        ],
+        // Jam operasional dipakai pilihan "Kapan disiapkan?" di halaman Resto (App\Services\Layanan\JadwalResto)
         'Restoran' => [
-            'fnb_max_wait_minutes' => ['Batas tunggu pesanan makanan', 'menit', 1, 240],
+            'resto_open_time' => ['Jam buka Resto', 'WITA', null, null, 'Pesanan makanan paling awal disiapkan pada jam ini.'],
+            'resto_close_time' => ['Jam tutup Resto', 'WITA', null, null, 'Pesanan harus siap sebelum jam ini. Slot terakhir 30 menit sebelumnya.'],
+            'fnb_max_wait_minutes' => ['Batas tunggu pesanan makanan', 'menit', 1, 240, 'Pesanan yang menunggu lebih lama sejak masuk dapur ditandai terlambat.'],
+            // Batas bayar online pesanan makanan (JadwalResto::batasBayar), juga masa berlaku transaksi di Midtrans.
+            // Maksimal 30 menit: pesan nanti paling cepat 60 menit dari sekarang, dan batasnya 30 menit sebelum jam siap.
+            'fnb_pay_now_minutes' => ['Batas bayar pesan sekarang', 'menit', 5, 30, 'Pesanan makanan yang dibayar online dibatalkan otomatis bila belum dibayar sekian menit setelah dibuat.'],
+            'fnb_pay_later_minutes' => ['Batas bayar pesan nanti', 'menit', 15, 240, 'Untuk pesan nanti dan pra-pesan. Paling lambat 30 menit sebelum jam siap, dan tidak kurang dari batas pesan sekarang.'],
         ],
         // Kisaran harga yang tampil di beranda dan halaman /aula (baris dari database/sql/2026-10-22-harga-aula.sql)
         'Sewa aula' => [
-            'hall_price_min' => ['Harga sewa per hari (full day), mulai dari', 'Rp', 0, 100000000],
-            'hall_price_max' => ['Harga sewa per hari (full day), paling tinggi', 'Rp', 0, 100000000],
+            'hall_price_min' => ['Harga sewa mulai dari', 'Rp', 0, 100000000, 'Harga sewa per hari (full day) paling rendah.'],
+            'hall_price_max' => ['Harga sewa paling tinggi', 'Rp', 0, 100000000, 'Harga sewa per hari (full day) paling tinggi.'],
         ],
+    ];
+
+    /** Satu kalimat penjelasan di kepala kartu tiap kelompok. */
+    private const KETERANGAN_KELOMPOK = [
+        'Reservasi dan uang muka' => 'Aturan pembayaran saat tamu memesan kamar.',
+        'Check-in dan check-out' => 'Jam kedatangan, kepulangan, dan biaya keterlambatan. Semua jam memakai WITA.',
+        'Ubah tanggal dan pembatalan' => 'Batas yang berlaku saat tamu mengubah tanggal atau membatalkan reservasi.',
+        'Tagihan instansi' => 'Pengingat, surat tagihan, dan rekening yang tercetak di tagihan instansi.',
+        'Housekeeping' => 'Batas beban kerja saat tugas pembersihan dibagi otomatis.',
+        'Kontak wisma' => 'Tampil di email ringkasan reservasi dan nota tamu.',
+        'Restoran' => 'Jam layanan Resto dan batas waktu pesanan makanan.',
+        'Sewa aula' => 'Kisaran harga sewa yang tampil di beranda dan halaman Aula.',
     ];
 
     /**
      * Pengaturan yang tetap tampil walau barisnya belum ada di tabel settings: nilai bawaan, tipe, dan keterangan.
-     * Barisnya dibuat lewat Setting::set saat pertama disimpan (atau dari database/sql/2026-10-30-early-check-in.sql).
+     * Barisnya dibuat lewat Setting::set saat pertama disimpan (atau dari file di database/sql).
      */
     private const BARIS_BAWAAN = [
         'early_check_in_from' => ['06:00', 'time', 'Jam mulai early check-in, hanya untuk kamar berstatus Siap'],
+        // database/sql/2026-10-31-ubah-tanggal.sql
+        'reschedule_min_days' => ['1', 'integer', 'Ubah tanggal oleh tamu paling lambat N hari sebelum kedatangan, pukul jam check-in'],
+        'reschedule_max_days' => ['30', 'integer', 'Tanggal masuk baru saat ubah tanggal paling lambat N hari setelah tanggal masuk awal'],
+        // database/sql/2026-11-01-kontak-wisma.sql
+        'hotel_address' => ['Jln. Soekarno Hatta No. 17, Malili, Luwu Timur, Sulawesi Selatan', 'string', 'Alamat lengkap wisma di email dan nota'],
+        'hotel_phone' => ['0822-9222-4111', 'string', 'Telepon/WhatsApp resepsionis di email'],
+        'maps_url' => ['https://maps.app.goo.gl/1zgjjPLge9yRiE4Y6', 'string', 'Tautan Google Maps; kosong = tombol Petunjuk arah disembunyikan'],
+        // database/sql/2026-11-01-pengembalian-penuh.sql
+        'cancellation_refund_percent' => ['100', 'integer', 'Persentase uang muka yang dikembalikan bila batal sebelum batas pembatalan'],
+        'cancellation_min_days' => ['0', 'integer', 'Batal dengan pengembalian uang muka paling lambat (tanggal masuk - N - 1 hari) pukul jam check-in'],
+        // Bawaan sama dengan JadwalResto::JAM_BUKA dan JAM_TUTUP
+        'resto_open_time' => ['07:00', 'time', 'Jam buka Resto untuk pesanan makanan'],
+        'resto_close_time' => ['22:00', 'time', 'Jam tutup Resto; pesanan harus siap sebelum jam ini'],
+        // Bawaan sama dengan JadwalResto::MENIT_BAYAR_SEKARANG dan MENIT_BAYAR_NANTI
+        'fnb_pay_now_minutes' => ['15', 'integer', 'Batas bayar online pesanan makanan pesan sekarang (menit sejak dibuat)'],
+        'fnb_pay_later_minutes' => ['60', 'integer', 'Batas bayar online pesan nanti/pra-pesan (menit sejak dibuat, paling lambat 30 menit sebelum jam siap)'],
     ];
 
     public const PERINGATAN_MULTIROLE = 'Perhatian: batas multi-role lebih besar dari batas HK murni, padahal staf multi-role juga bertugas di bagian lain.';
@@ -77,6 +124,7 @@ class PengaturanController extends MasterController
 
         return view('staf.admin.pengaturan', [
             'kelompok' => self::KELOMPOK,
+            'keteranganKelompok' => self::KETERANGAN_KELOMPOK,
             'settings' => $settings,
             'terakhir' => $terakhir,
             'pengubah' => $terakhir?->updated_by ? User::find($terakhir->updated_by)?->name : null,
@@ -124,6 +172,16 @@ class PengaturanController extends MasterController
         if (isset($data['early_check_in_from'], $data['check_in_time']) && $data['early_check_in_from'] >= $data['check_in_time']) {
             throw ValidationException::withMessages(['early_check_in_from' => 'Harus lebih awal dari jam check-in.']);
         }
+        $bayarSekarang = (int) ($data['fnb_pay_now_minutes'] ?? $settings['fnb_pay_now_minutes']->value);
+        $bayarNanti = (int) ($data['fnb_pay_later_minutes'] ?? $settings['fnb_pay_later_minutes']->value);
+        if ((isset($data['fnb_pay_now_minutes']) || isset($data['fnb_pay_later_minutes'])) && $bayarNanti < $bayarSekarang) {
+            throw ValidationException::withMessages(['fnb_pay_later_minutes' => 'Tidak boleh lebih singkat dari batas bayar pesan sekarang.']);
+        }
+        $buka = $data['resto_open_time'] ?? $settings['resto_open_time']->value;
+        $tutup = $data['resto_close_time'] ?? $settings['resto_close_time']->value;
+        if ((isset($data['resto_open_time']) || isset($data['resto_close_time'])) && substr($buka, 0, 5) >= substr($tutup, 0, 5)) {
+            throw ValidationException::withMessages(['resto_close_time' => 'Harus lebih akhir dari jam buka Resto.']);
+        }
 
         $diubah = 0;
         DB::transaction(function () use ($data, $settings, $request, &$diubah) {
@@ -137,7 +195,7 @@ class PengaturanController extends MasterController
         });
         Cache::forget('settings.all');
 
-        $pesan = $diubah ? "Pengaturan disimpan ({$diubah} diubah)." : 'Tidak ada pengaturan yang berubah.';
+        $pesan = $diubah ? 'Pengaturan disimpan dan langsung berlaku.' : 'Tidak ada pengaturan yang berubah.';
         // Hanya peringatan, tidak memblokir: owner boleh sengaja memberi staf multi-role batas lebih besar
         if (self::multiRoleMelebihiMurni(Setting::get('hk_max_workload_multirole'), Setting::get('hk_max_workload'))) {
             $pesan .= ' '.self::PERINGATAN_MULTIROLE;

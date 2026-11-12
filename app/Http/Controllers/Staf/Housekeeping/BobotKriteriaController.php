@@ -13,7 +13,7 @@ class BobotKriteriaController extends Controller
 {
     public function __invoke(AhpService $ahp): View
     {
-        Gate::authorize('view-cleaning-priority');
+        Gate::authorize('manage-cleaning-priority');
         $sesi = $ahp->sesiAktif();
 
         return view('staf.housekeeping.bobot', [

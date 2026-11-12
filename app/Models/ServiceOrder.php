@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Contracts\BayarOnline;
+use App\Services\Layanan\JadwalResto;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -84,7 +85,14 @@ class ServiceOrder extends Model implements BayarOnline
     }
 
     /**
-     * Batas waktu bayar online. Makanan: dihitung dari waktu pesan. Laundry: tagihan baru ada setelah ditimbang,
+     * Tenggang sebelum pesanan yang lewat batas bayar dibatalkan: notifikasi Midtrans untuk pembayaran tepat sebelum
+     * batas bisa datang sedikit terlambat. Midtrans sendiri menolak pembayaran setelah batas (custom_expiry).
+     */
+    public const MENIT_TENGGANG_BATAL = 2;
+
+    /**
+     * Batas waktu bayar online. Makanan: JadwalResto::batasBayar (15 menit untuk pesan sekarang; pesan nanti paling
+     * lama 60 menit dan paling lambat 30 menit sebelum jam siap). Laundry: tagihan baru ada setelah ditimbang,
      * jadi dihitung 24 jam dari nota dibuat (lewat dari itu tetap bisa dibayar tunai saat mengambil).
      */
     public function batasBayar(): Carbon
@@ -93,7 +101,7 @@ class ServiceOrder extends Model implements BayarOnline
             return ($this->invoice?->created_at ?? $this->order_date)->copy()->addDay();
         }
 
-        return $this->order_date->copy()->addMinutes((int) config('services.midtrans.batas_bayar_menit', 60));
+        return Carbon::instance(JadwalResto::batasBayar($this->created_at ?? $this->order_date, $this->order_date));
     }
 
     /**
@@ -104,12 +112,31 @@ class ServiceOrder extends Model implements BayarOnline
     public function batalkanBilaKedaluwarsa(): self
     {
         if ($this->created_by === null && $this->payment_mode === 'pay_now' && $this->jenisLayanan() !== 'laundry'
-            && $this->status === 'pending' && ! $this->sudahDibayar() && $this->batasBayar()->addMinutes(5)->isPast()) {
+            && $this->status === 'pending' && ! $this->sudahDibayar() && $this->batasBayar()->addMinutes(self::MENIT_TENGGANG_BATAL)->isPast()) {
             $this->update(['status' => 'cancelled']);
             $this->invoice?->update(['status' => 'cancelled']);
         }
 
         return $this;
+    }
+
+    /**
+     * Dibatalkan sistem karena lewat batas bayar (bukan oleh staf atau tamu): pesanan online bayar sekarang yang batal
+     * sekitar atau setelah batas bayar (notifikasi expire Midtrans bisa datang sampai 1 menit sebelum batas, karena masa
+     * berlaku transaksi dibulatkan ke bawah). Staf hanya bisa membatalkan sebelum batas; sesudahnya pesanan sudah batal otomatis.
+     */
+    public function batalKedaluwarsa(): bool
+    {
+        return $this->status === 'cancelled' && $this->created_by === null && $this->payment_mode === 'pay_now'
+            && $this->jenisLayanan() !== 'laundry' && JadwalResto::waktuBatalTamu($this) === null && $this->updated_at !== null
+            && $this->updated_at->gte($this->batasBayar()->subMinutes(2));
+    }
+
+    /** Pembayaran online yang masuk setelah pesanan dibatalkan karena lewat batas bayar (dana dikembalikan). */
+    public function bayarTerlambat(): ?Payment
+    {
+        return $this->invoice_id ? Payment::where('invoice_id', $this->invoice_id)->where('transaction_type', 'payment')
+            ->where('status', 'success')->where('note', Payment::CATATAN_BAYAR_TERLAMBAT)->latest('id')->first() : null;
     }
 
     /**
@@ -137,8 +164,46 @@ class ServiceOrder extends Model implements BayarOnline
             $this->status === 'delivered' => ['selesai', 'Selesai'],
             $this->status === 'ready' => ['diproses', $this->serving_type === 'take_away' ? 'Siap diambil' : 'Siap disajikan'],
             $this->status === 'in_progress' => ['diproses', 'Sedang disiapkan'],
+            // Pesan nanti: "Terjadwal" sampai mulai disiapkan
+            JadwalResto::terjadwal($this) => ['diproses', 'Terjadwal'],
             default => ['diproses', $this->payment_mode === 'pay_now' ? 'Dibayar, menunggu dapur' : 'Menunggu dapur'],
         };
+    }
+
+    /** Panjang maksimal nomor meja (makan di tempat). */
+    public const MAKS_MEJA = 10;
+
+    /**
+     * Nomor meja makan di tempat, disimpan di awal catatan pesanan ("Meja 5 · tanpa sambal" atau "Meja 5") karena tidak
+     * ada kolom tersendiri. Null bila catatan tidak diawali nomor meja.
+     */
+    public function nomorMeja(): ?string
+    {
+        return self::bacaMeja($this->note);
+    }
+
+    public static function bacaMeja(?string $catatan): ?string
+    {
+        return preg_match('/^Meja ([^·\r\n]{1,'.self::MAKS_MEJA.'}?)\s*(?:·|\r?\n|$)/u', (string) $catatan, $m) && trim($m[1]) !== '' ? trim($m[1]) : null;
+    }
+
+    /** Catatan pesanan tanpa awalan nomor meja, untuk tampilan dan tiket dapur. */
+    public function catatanTanpaMeja(): ?string
+    {
+        $sisa = trim((string) preg_replace('/^Meja [^·\r\n]{1,'.self::MAKS_MEJA.'}?\s*(?:·\s*|(?=\r?\n)|$)/u', '', (string) $this->note));
+
+        return $sisa !== '' ? $sisa : null;
+    }
+
+    /** Gabungkan nomor meja (hanya makan di tempat) dan catatan tamu menjadi isi kolom note: "Meja 5 · catatan". */
+    public static function catatanDenganMeja(?string $meja, ?string $catatan, string $penyajian): ?string
+    {
+        $meja = trim(preg_replace('/[\s·]+/u', ' ', (string) $meja));
+        $meja = $penyajian === 'dine_in' && $meja !== '' ? mb_substr($meja, 0, self::MAKS_MEJA) : null;
+        $catatan = trim((string) $catatan) ?: null;
+        $isi = $meja ? 'Meja '.$meja.($catatan ? ' · '.$catatan : '') : $catatan;
+
+        return $isi !== null ? mb_substr($isi, 0, 255) : null;
     }
 
     /** laundry bila ada layanan laundry di pesanan, selain itu makanan. */

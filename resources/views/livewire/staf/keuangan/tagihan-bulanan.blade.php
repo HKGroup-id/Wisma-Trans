@@ -28,7 +28,7 @@
             <option value="">Semua instansi</option>
             @foreach ($instansiBulanan as $i)<option value="{{ $i->id }}">{{ $i->name }}</option>@endforeach
         </select>
-        <input type="date" wire:model.live="periode" class="wt-input w-full min-w-0 flex-1 sm:w-[170px] sm:flex-none" aria-label="Tanggal dalam periode" title="Tampilkan periode yang memuat tanggal ini">
+        <x-input-tanggal wire:model.live="periode" :value="$periode" label="Tanggal dalam periode" class="w-full min-w-0 flex-1 sm:w-[190px] sm:flex-none" title="Tampilkan periode yang memuat tanggal ini" />
         <button type="button" wire:click="bukaSusun" class="ml-auto inline-flex h-10 items-center gap-2 rounded border-0 bg-clay-500 px-4 font-display text-[13px] font-semibold text-cream-50 hover:bg-clay-600">
             <x-staf.ikon nama="tambah" ukuran="16" />Susun sekarang
         </button>
@@ -42,12 +42,12 @@
                     @foreach ($instansiBulanan as $i)<option value="{{ $i->id }}">{{ $i->name }}{{ $i->billing_day ? ' · tgl '.$i->billing_day : ' · tanggal tagih belum diatur' }}</option>@endforeach
                 </select>
             </x-staf.isian>
-            <x-staf.isian nama="susunTanggal" label="Tanggal dalam periode"><input type="date" wire:model="susunTanggal" @class(['wt-input', 'is-invalid' => $errors->has('susunTanggal')])></x-staf.isian>
+            <x-staf.isian nama="susunTanggal" label="Tanggal dalam periode"><x-input-tanggal wire:model="susunTanggal" :value="$susunTanggal" :kelas-isian="$errors->has('susunTanggal') ? 'is-invalid' : ''" label="Tanggal dalam periode" /></x-staf.isian>
             <div class="flex gap-2 sm:pb-0.5">
                 <button class="h-10 rounded border-0 bg-brown-800 px-4 text-xs font-bold text-cream-50 hover:bg-brown-900">Susun draft</button>
                 <button type="button" wire:click="$set('formSusun', false)" class="wt-btn-sm h-10">Batal</button>
             </div>
-            @error('periode')<p class="m-0 text-[13px] text-status-dirty sm:col-span-3">{{ $message }}</p>@enderror
+            @error('periode')<p class="m-0 text-[13px] text-status-dirty sm:col-span-3" data-error>{{ $message }}</p>@enderror
         </form>
     @endif
 
@@ -115,30 +115,28 @@
                             <div class="wt-field-label mb-1.5">Pembayaran</div>
                             <ul class="m-0 flex list-none flex-col divide-y divide-cream-300 rounded border border-cream-300 p-0 text-[13px]">
                                 @foreach ($s->payments as $p)
-                                    <li class="flex justify-between gap-3 px-3 py-2"><span><span class="font-semibold tabular-nums">{{ $p->payment_code }}</span> · {{ Payment::METHODS[$p->method] ?? $p->method }}<div class="text-[11px] text-ink-500">{{ $p->paid_at?->translatedFormat('j M Y H.i') }}{{ $p->receivedBy ? ' · '.$p->receivedBy->name : '' }}{{ $p->note ? ' · '.$p->note : '' }}</div></span><span class="font-semibold tabular-nums">{{ $rp($p->amount) }}</span></li>
+                                    <li class="flex justify-between gap-3 px-3 py-2"><span><span class="font-semibold tabular-nums">{{ $p->payment_code }}</span> · {{ $p->labelMetode() }}<div class="text-[11px] text-ink-500">{{ $p->paid_at?->translatedFormat('j M Y H.i') }}{{ $p->receivedBy ? ' · '.$p->receivedBy->name : '' }}{{ $p->note ? ' · '.$p->note : '' }}</div></span><span class="font-semibold tabular-nums">{{ $rp($p->amount) }}</span></li>
                                 @endforeach
                             </ul>
                         </div>
                     @endif
 
                     @if ($formBayar)
-                        <form wire:submit="bayar" class="grid gap-3 rounded border border-cream-300 bg-cream-100 p-4 sm:grid-cols-3 sm:items-end" novalidate>
-                            <x-staf.isian nama="jumlah" label="Jumlah diterima"><input type="text" wire:model="jumlah" inputmode="numeric" placeholder="{{ number_format($s->sisa(), 0, ',', '.') }}" @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('jumlah')])></x-staf.isian>
-                            <x-staf.isian nama="metode" label="Metode"><select wire:model="metode" class="wt-input">@foreach ($metodeBayar as $v => $l)<option value="{{ $v }}">{{ $l }}</option>@endforeach</select></x-staf.isian>
-                            <x-staf.isian nama="referensi" label="Nomor referensi (opsional)"><input type="text" wire:model="referensi" maxlength="100" class="wt-input"></x-staf.isian>
-                            <div class="flex gap-2 sm:col-span-3">
-                                <button class="h-10 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Simpan pembayaran</button>
-                                <button type="button" wire:click="$set('formBayar', false)" class="wt-btn-sm h-10">Batal</button>
-                            </div>
-                        </form>
+                        {{-- Pembayaran dari instansi: form bersama (metode dan isian sama dengan pembayaran di meja) --}}
+                        <section class="rounded border border-cream-300 bg-cream-100 p-4" data-form-bayar-bulanan>
+                            @include('livewire.staf.partials.isian-bayar', [
+                                'sisa' => $s->sisa(), 'total' => (float) $s->total_amount, 'dibayar' => (float) $s->paid_amount,
+                                'metodeBoleh' => $metodeBayar, 'tombol' => 'Simpan pembayaran', 'batal' => 'tutupBayar',
+                            ])
+                        </section>
                     @endif
-                    @error('status')<p class="m-0 rounded bg-[rgba(212,81,74,.08)] px-3 py-2 text-[13px] text-status-dirty" role="alert">{{ $message }}</p>@enderror
+                    @error('status')<p class="m-0 rounded bg-[rgba(212,81,74,.08)] px-3 py-2 text-[13px] text-status-dirty" role="alert" data-error>{{ $message }}</p>@enderror
                 </div>
                 <div class="flex flex-none flex-wrap gap-2 border-t border-cream-300 px-6 py-4">
                     @if ($s->status === 'draft')
                         <button type="button" wire:click="terbitkan" wire:loading.attr="disabled" wire:target="terbitkan" class="h-10 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Terbitkan dan kirim</button>
                     @elseif (in_array($s->status, ['issued', 'partially_paid', 'overdue'], true) && ! $formBayar)
-                        <button type="button" wire:click="$set('formBayar', true)" class="h-10 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Catat pembayaran</button>
+                        <button type="button" wire:click="bukaBayar" class="h-10 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Catat pembayaran</button>
                     @endif
                     <a href="{{ $urlPdf }}" target="_blank" rel="noopener" class="wt-btn-sm h-10 hover:no-underline">Unduh PDF</a>
                     @if ($s->status !== 'cancelled' && $s->payments->isEmpty())

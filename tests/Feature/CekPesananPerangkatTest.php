@@ -161,7 +161,7 @@ class CekPesananPerangkatTest extends TestCase
         $cari = fn (string $kode, string $kunci) => $this->from(route('cek'))->post(route('cek.cari'), ['kode' => $kode, 'kunci' => $kunci]);
 
         // Hasilnya halaman lihat saja (bukan tautan bertoken), lihat CekPesananAmanTest
-        // Reservasi: nomor WhatsApp (format apa pun) atau kode kamar
+        // Reservasi: nomor WhatsApp (format apa pun) atau token
         $cari('rsv0908', '+62 812-3456-7890')->assertRedirect(route('cek.lihat', ['jenis' => 'reservasi', 'kode' => 'RSV-0908']));
         $cari('RSV-0908', 'ffff-6666')->assertRedirect(route('cek.lihat', ['jenis' => 'reservasi', 'kode' => 'RSV-0908']));
         // Makanan/laundry: ORD dengan garis miring, tanda hubung, atau tanpa pemisah
@@ -173,7 +173,7 @@ class CekPesananPerangkatTest extends TestCase
             ->assertSessionHas('status', 'Pengajuan aula HB-0007 ditambahkan ke daftar pesanan terakhir.');
         $this->assertSame(['aula|HB-0007|'], json_decode($this->cookieDari($respons), true));
 
-        // Nomor salah, kode kamar untuk pesanan non-kamar, atau kode tak dikenal: pesan yang sama tanpa membocorkan mana yang salah
+        // Nomor salah, token untuk pesanan non-kamar, atau kode tak dikenal: pesan yang sama tanpa membocorkan mana yang salah
         foreach ([['RSV-0908', '089999999999'], ['ORD/2026/10/0084', 'FFFF6666'], ['HB-0007', '0812'], ['XYZ-1', '081234567890']] as [$kode, $kunci]) {
             $cari($kode, $kunci)->assertRedirect(route('cek'))->assertSessionHasErrors(['kode' => 'Kode pesanan atau nomor WhatsApp tidak cocok. Periksa lagi pesan konfirmasi Anda.']);
         }

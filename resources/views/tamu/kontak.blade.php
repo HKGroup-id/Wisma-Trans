@@ -16,9 +16,9 @@
     // [kategori, pertanyaan, jawaban]; angka aturan dibaca dari pengaturan
     $tanya = [
         ['Menginap', 'Jam berapa check-in dan check-out?', 'Check-in mulai pukul '.$jam('check_in_time', '14:00').' WITA, check-out paling lambat pukul '.$jam('check_out_time', '12:00').' WITA. Terlambat keluar dikenai biaya '.$rp(Setting::get('late_checkout_fee', 250000)).'.'],
-        ['Pembayaran', 'Berapa uang muka reservasi online?', Setting::get('dp_min_percent', 50).'% dari total kamar, dibayar dalam '.Setting::get('dp_due_hours', 24).' jam setelah memesan. Sisanya dilunasi di resepsionis saat check-in.'],
+        ['Pembayaran', 'Berapa uang muka reservasi online?', Setting::get('dp_min_percent', 50).'% dari total kamar, dibayar dalam '.Setting::get('dp_due_hours', 24).' jam setelah memesan. Sisanya dibayar di resepsionis saat check-out (tunai, transfer bank, QRIS, atau kartu debit/kredit).'],
         ['Pembayaran', 'Metode pembayaran apa saja yang bisa dipakai?', 'Pembayaran online lewat QRIS atau virtual account BCA, BNI, BRI, Mandiri, dan Permata. Di resepsionis, Anda juga bisa membayar tunai.'],
-        ['Menginap', 'Bagaimana jika saya batal atau ingin mengubah tanggal?', 'Bisa dilakukan lebih dari '.Setting::get('cancellation_min_days', 1).' hari sebelum kedatangan; bila batal, uang muka kembali '.Setting::get('cancellation_refund_percent', 50).'%. Setelah itu, atau bila tidak datang, uang muka hangus.'],
+        ['Menginap', 'Bagaimana jika saya batal atau ingin mengubah tanggal?', \App\Services\Reservasi\ReservasiService::teksAturanUmum().' Batas lengkap dengan hari, tanggal, dan jam tertulis di halaman reservasi Anda.'],
         ['Menginap', 'Apakah harus punya akun untuk memesan?', 'Tidak. Anda bisa memesan kamar, makanan, dan laundry tanpa akun. Kode pesanan dan tautan pantau dikirim ke WhatsApp. Dengan akun, semua pesanan tersimpan di Pesanan saya.'],
         ['Layanan', 'Berapa tarif laundry?', ($hargaLaundry ? $rp($hargaLaundry).' per kg, ' : '').'minimal '.\App\Services\Layanan\LaundryService::MIN_KG.' kg per pesanan, selesai sekitar 1×24 jam. Tamu menginap cukup memesan dari kamar; cucian kami jemput.'],
         ['Layanan', 'Berapa harga sewa aula?', 'Harga sewa disesuaikan dengan tanggal, durasi, dan kebutuhan acara. Ajukan jadwal lewat halaman Sewa aula, lalu staf kami menghubungi Anda untuk membicarakannya.'],

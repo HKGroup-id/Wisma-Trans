@@ -138,13 +138,13 @@ class KeuanganTest extends TestCase
         $n = $this->nota(100000);
         $layar = $this->layarNota()->call('open', $n->id)->assertSee($n->invoice_number)->assertSee('Rp100.000');
 
-        $layar->call('mulai', 'bayar')->set('jumlah', '150000')->set('metode', 'cash')->call('bayar')->assertHasErrors('jumlah');
+        $layar->call('mulai', 'bayar')->set('jumlah', '150000')->set('metode', 'cash')->set('diterima', '200000')->call('bayar')->assertHasErrors('jumlah');
         $this->assertSame('issued', $n->fresh()->status);
 
-        $layar->call('mulai', 'bayar')->set('jumlah', '40000')->set('metode', 'cash')->call('bayar')->assertHasNoErrors();
+        $layar->call('mulai', 'bayar')->set('jumlah', '40000')->set('metode', 'cash')->set('diterima', '50000')->call('bayar')->assertHasNoErrors();
         $this->assertSame(['partially_paid', 40000.0], [$n->fresh()->status, (float) $n->fresh()->paid_amount]);
 
-        $layar->call('mulai', 'bayar')->set('jumlah', '')->set('metode', 'qris')->call('bayar')->assertHasNoErrors();
+        $layar->call('mulai', 'bayar')->set('jumlah', '')->set('metode', 'qris')->set('referensi', '401234567890')->call('bayar')->assertHasNoErrors();
         $this->assertSame(['paid', 100000.0], [$n->fresh()->status, (float) $n->fresh()->paid_amount]);
         $this->assertSame([40000.0, 60000.0], Payment::where('invoice_id', $n->id)->orderBy('id')->pluck('amount')->map(fn ($a) => (float) $a)->all());
         $this->assertSame(['service', 'manual', 3], [Payment::where('invoice_id', $n->id)->value('payment_purpose'), Payment::where('invoice_id', $n->id)->value('channel'), (int) Payment::where('invoice_id', $n->id)->first()->received_by]);
@@ -163,9 +163,10 @@ class KeuanganTest extends TestCase
         $this->bayarPenuh($makanan);
         $this->bayarPenuh($aula);
 
-        $this->layarNota('fnb')->assertSee($makanan->invoice_number)
+        // Tab Semua: nota lunas tidak tampil di tab bawaan Belum lunas
+        $this->layarNota('fnb')->call('pilihTab', 'semua')->assertSee($makanan->invoice_number)
             ->assertDontSee($menginap->invoice_number)->assertDontSee($aula->invoice_number)->assertDontSee($laundry->invoice_number);
-        $this->layarNota('fo')->assertSee($makanan->invoice_number)->assertSee($menginap->invoice_number)->assertSee($aula->invoice_number);
+        $this->layarNota('fo')->call('pilihTab', 'semua')->assertSee($makanan->invoice_number)->assertSee($menginap->invoice_number)->assertSee($aula->invoice_number);
         Livewire::actingAs($this->akun('fnb'))->test(Pembayaran::class)->assertSee('Rp70.000')->assertDontSee('Rp2.000.000');
         try {
             $this->layarNota('fnb')->call('open', $menginap->id);
@@ -260,7 +261,7 @@ class KeuanganTest extends TestCase
         $this->layarNota('manager')->call('open', $menginap->id)->assertSee('Tamu masih menginap')
             ->set('diskonNilai', '10')->set('alasan', 'Coba')->call('simpanDiskon')->assertHasErrors('nota');
         $this->layarNota('fo')->call('open', $menginap->id)->assertSee('Catat pembayaran')
-            ->call('mulai', 'bayar')->set('jumlah', '100000')->call('bayar')->assertHasNoErrors();
+            ->call('mulai', 'bayar')->set('jumlah', '100000')->set('diterima', '100000')->call('bayar')->assertHasNoErrors();
         $this->assertSame(100000.0, (float) $menginap->fresh()->paid_amount);
     }
 
@@ -276,20 +277,22 @@ class KeuanganTest extends TestCase
         $nota->update(['paid_amount' => 500000]);
         app(ReservasiService::class)->uangMukaDiterima($r, 'Uji');
 
+        // Batal sebelum batas: uang muka dikembalikan penuh
         $kembali = app(ReservasiService::class)->batalkan($r->fresh(), 'Acara batal', null);
-        $this->assertSame(250000.0, $kembali);
+        $this->assertSame(500000.0, $kembali);
         $refund = $this->antrean()->sole();
-        $this->assertSame([$nota->id, 250000.0, 'down_payment', 'PAY-0901'], [$refund->invoice_id, (float) $refund->amount, $refund->payment_purpose, $refund->kodeAsal()]);
+        $this->assertSame([$nota->id, 500000.0, 'down_payment', 'PAY-0901'], [$refund->invoice_id, (float) $refund->amount, $refund->payment_purpose, $refund->kodeAsal()]);
+        $this->assertStringContainsString('uang muka dikembalikan penuh', $refund->note);
         $this->assertSame([500000.0, 'cancelled'], [(float) $nota->fresh()->paid_amount, $nota->fresh()->status]);
 
         $layar = Livewire::actingAs($this->akun('fo'))->test(Pembayaran::class)->set('tab', 'refund')
-            ->assertSee($nota->invoice_number)->assertSee('Rp250.000')->assertSee('PAY-0901');
+            ->assertSee($nota->invoice_number)->assertSee('Rp500.000')->assertSee('PAY-0901');
         $layar->call('mulai', $refund->id, 'selesai')->set('metodeRefund', 'bank_transfer')->set('catatan', 'Transfer ke BCA')->call('selesaikan')->assertHasNoErrors()
             ->assertSee('Tidak ada dana yang perlu dikembalikan.');
         $refund->refresh();
         $this->assertSame(['success', 'bank_transfer', 3], [$refund->status, $refund->method, (int) $refund->received_by]);
         $this->assertNotNull($refund->paid_at);
-        $this->assertSame([250000.0, 'cancelled'], [(float) $nota->fresh()->paid_amount, $nota->fresh()->status]);
+        $this->assertSame([0.0, 'cancelled'], [(float) $nota->fresh()->paid_amount, $nota->fresh()->status]);
         $this->assertSame($dp->id, Payment::where('payment_code', $refund->kodeAsal())->value('id'));
     }
 

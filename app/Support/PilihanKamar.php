@@ -335,10 +335,34 @@ final class PilihanKamar
         return array_values($hasil);
     }
 
-    /** "2 dewasa · 2 anak" atau "2 dewasa". */
-    public static function teksTamu(int $dewasa, int $anak): string
+    /** "2 dewasa · 2 anak" atau "2 dewasa"; pemisah lain misalnya ", " untuk "2 dewasa, 2 anak". */
+    public static function teksTamu(int $dewasa, int $anak, string $pemisah = ' · '): string
     {
-        return $dewasa.' dewasa'.($anak > 0 ? ' · '.$anak.' anak' : '');
+        return $dewasa.' dewasa'.($anak > 0 ? $pemisah.$anak.' anak' : '');
+    }
+
+    /**
+     * Baris utama kotak Tamu dari susunan per kamar (PencarianInap::susunan): "6 dewasa · 1 anak · 2 kamar".
+     * Rumus yang sama ada di getter ringkasTamu (skrip-cari-kamar) agar teks tetap sama setelah tamu diubah.
+     *
+     * @param  list<array{dewasa: int, anak: int}>  $susunan
+     */
+    public static function ringkasSusunan(array $susunan): string
+    {
+        return self::teksTamu(array_sum(array_column($susunan, 'dewasa')), array_sum(array_column($susunan, 'anak'))).' · '.count($susunan).' kamar';
+    }
+
+    /**
+     * Rincian per kamar di bawah baris utama: "Kamar 1 · 2 dewasa", "Kamar 2 · 4 dewasa, 1 anak". Kosong bila hanya satu kamar.
+     *
+     * @param  list<array{dewasa: int, anak: int}>  $susunan
+     * @return list<string>
+     */
+    public static function rincianSusunan(array $susunan): array
+    {
+        return count($susunan) < 2 ? [] : array_map(
+            fn ($k, $i) => 'Kamar '.($i + 1).' · '.self::teksTamu($k['dewasa'], $k['anak'], ', '),
+            array_values($susunan), array_keys(array_values($susunan)));
     }
 
     /** Daya tampung kasur untuk tamu: "2 dewasa + 2 anak". */

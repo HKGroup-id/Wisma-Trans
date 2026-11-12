@@ -29,8 +29,8 @@
             <x-staf.pilih name="jalur" label="Cara selesai" :nilai="$saring['jalur']" :pilihan="['' => 'Semua', 'ya' => 'Jalur cepat']" />
         </label>
         <div class="grid grid-cols-2 gap-2 sm:col-span-2 lg:col-span-1">
-            <label class="block"><span class="wt-field-label mb-1.5 block">Dari</span><input type="date" name="dari" value="{{ $saring['dari'] }}" class="wt-input"></label>
-            <label class="block"><span class="wt-field-label mb-1.5 block">Sampai</span><input type="date" name="sampai" value="{{ $saring['sampai'] }}" class="wt-input"></label>
+            <label class="block"><span class="wt-field-label mb-1.5 block">Dari</span><x-input-tanggal name="dari" :value="$saring['dari']" kosong label="Dari" /></label>
+            <label class="block"><span class="wt-field-label mb-1.5 block">Sampai</span><x-input-tanggal name="sampai" :value="$saring['sampai']" kosong label="Sampai" /></label>
         </div>
         <div class="flex items-center gap-2">
             <button type="submit" class="h-10 rounded border-0 bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900">Terapkan</button>

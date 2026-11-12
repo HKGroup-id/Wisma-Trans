@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Staf\Housekeeping;
 
+use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Models\HousekeepingTask;
 use App\Models\User;
 use App\Services\SmartCleaning\PembagianTugasService;
@@ -18,6 +19,8 @@ use Livewire\Component;
  */
 class PembagianTugas extends Component
 {
+    use DengarDenyut;
+
     /** Usulan Greedy sedang ditampilkan (belum disimpan). */
     public bool $pratinjau = false;
 
@@ -90,6 +93,16 @@ class PembagianTugas extends Component
         $t = HousekeepingTask::with('room')->findOrFail($id);
         $layanan->verifikasi($t, Auth::user());
         $this->dispatch('toast', teks: "Kamar {$t->room->room_number} terverifikasi.");
+    }
+
+    protected function areaDenyut(): array
+    {
+        return ['housekeeping', 'kamar'];
+    }
+
+    protected function sedangSibuk(): bool
+    {
+        return $this->pratinjau || $this->pindahId !== null;
     }
 
     public function render(PembagianTugasService $layanan): View

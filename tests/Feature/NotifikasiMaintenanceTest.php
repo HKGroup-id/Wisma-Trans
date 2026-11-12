@@ -81,13 +81,13 @@ class NotifikasiMaintenanceTest extends TestCase
         // Dua FO dan satu Manager; pelapor (HK) dan FO nonaktif tidak dikirimi
         $this->assertSame(['081200000002', '081200000003', '081200000013'], $this->tujuanWa());
         Http::assertSent(fn (Request $r) => $r['target'] === '081200000003'
-            && str_contains($r['message'], 'Mohon pindahkan tamu: kamar 204 tidak bisa dipakai karena kerusakan (MNT-0001: AC tidak dingin).')
-            && str_contains($r['message'], 'Tamu: Citra Lestari (RSV-0012), sedang menginap sampai 8 Okt 2026.')
-            && str_contains($r['message'], route('staf.reservasi', ['cari' => 'RSV-0012', 'status' => ''])));
+            && str_starts_with($r['message'], "*PINDAHKAN TAMU · MNT-0001*\nKamar 204 tidak bisa dipakai karena kerusakan. Mohon pindahkan tamu")
+            && str_contains($r['message'], "Kerusakan: AC tidak dingin\nTamu: Citra Lestari (RSV-0012)\nKeadaan: sedang menginap sampai Kam, 8 Okt 2026")
+            && str_contains($r['message'], "Proses di Reservasi:\n".route('staf.reservasi', ['cari' => 'RSV-0012', 'status' => ''])));
         Http::assertSent(fn (Request $r) => $r['target'] === '081200000002'
-            && str_contains($r['message'], 'Laporan kerusakan MNT-0001 (prioritas Sedang), belum dikerjakan')
-            && str_contains($r['message'], 'Kamar tidak bisa dipakai. Ada tamu RSV-0012; Front Office sudah diminta memindahkan kamarnya.')
-            && str_contains($r['message'], 'Pelapor: Rahmat Hidayat'));
+            && str_starts_with($r['message'], "*LAPORAN KERUSAKAN · MNT-0001*\nPrioritas Sedang, belum dikerjakan.")
+            && str_contains($r['message'], "Kamar: tidak bisa dipakai\nTamu: RSV-0012, Front Office sudah diminta memindahkan kamarnya\nPelapor: Rahmat Hidayat")
+            && str_contains($r['message'], "Tangani:\n".route('staf.maintenance.index')));
 
         Notification::assertSentTo(User::find(3), PesanReservasi::class, fn (PesanReservasi $n) => $n->subjek === 'Pindahkan tamu dari kamar 204 (MNT-0001)'
             && $n->url === route('staf.reservasi', ['cari' => 'RSV-0012', 'status' => '']));
@@ -103,7 +103,7 @@ class NotifikasiMaintenanceTest extends TestCase
             ->assertJsonPath('peringatan', 'Kamar 112 dijadwalkan untuk tamu RSV-0013 besok. Front Office sudah diberi tahu lewat WhatsApp dan email untuk memindahkan tamu.');
 
         Http::assertSent(fn (Request $r) => $r['target'] === '081200000013'
-            && str_contains($r['message'], 'Tamu: Citra Lestari (RSV-0013), dijadwalkan masuk besok (7–9 Okt 2026).'));
+            && str_contains($r['message'], "Tamu: Citra Lestari (RSV-0013)\nKeadaan: dijadwalkan masuk besok (7–9 Okt 2026)"));
     }
 
     public function test_tamu_datang_lusa_hanya_manager(): void
@@ -130,7 +130,7 @@ class NotifikasiMaintenanceTest extends TestCase
         $this->lapor('hk', ['lokasi' => 'area', 'area_label' => 'Aula', 'priority' => 'high', 'deskripsi' => 'Proyektor mati'])->assertOk()
             ->assertJsonPath('peringatan', null);
         $this->assertSame(['081200000002'], $this->tujuanWa());
-        Http::assertSent(fn (Request $r) => str_contains($r['message'], 'Laporan kerusakan MNT-0002 (prioritas Tinggi), belum dikerjakan')
+        Http::assertSent(fn (Request $r) => str_starts_with($r['message'], "*LAPORAN KERUSAKAN · MNT-0002*\nPrioritas Tinggi, belum dikerjakan.")
             && str_contains($r['message'], 'Kerusakan: Area Aula: Proyektor mati'));
     }
 

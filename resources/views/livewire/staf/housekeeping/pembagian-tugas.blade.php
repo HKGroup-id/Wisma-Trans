@@ -49,7 +49,7 @@
         </div>
 
         @foreach (['pembagian', 'ke', 'status'] as $f)
-            @error($f)<p class="mb-4 rounded-md border border-[rgba(212,81,74,.3)] bg-[rgba(212,81,74,.06)] px-4 py-3 text-[13px] text-status-dirty" role="alert">{{ $message }}</p>@enderror
+            @error($f)<p class="mb-4 rounded-md border border-[rgba(212,81,74,.3)] bg-[rgba(212,81,74,.06)] px-4 py-3 text-[13px] text-status-dirty" role="alert" data-error>{{ $message }}</p>@enderror
         @endforeach
 
         @if ($pratinjau)

@@ -6,15 +6,20 @@ use App\Contracts\BayarOnline;
 use App\Enums\RoomStatus;
 use App\Livewire\Staf\Reservasi\CheckIn;
 use App\Livewire\Staf\Reservasi\DaftarReservasi;
+use App\Livewire\Staf\Reservasi\DetailReservasi;
 use App\Livewire\Staf\Reservasi\PengajuanInstansi;
 use App\Livewire\Staf\Reservasi\ReservasiLangsung;
 use App\Livewire\Tamu\DaftarKamar;
 use App\Livewire\Tamu\PesanKamar;
 use App\Models\Customer;
 use App\Models\Institution;
+use App\Models\Payment;
 use App\Models\Reservation;
+use App\Models\Room;
 use App\Services\Keuangan\PembayaranMidtrans;
+use App\Services\Reservasi\PesanBagikan;
 use App\Services\Reservasi\ReservasiService;
+use App\Support\KontakWisma;
 use App\Support\PesananPerangkat;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -23,6 +28,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Js;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\Concerns\DataContohWisma;
 use Tests\TestCase;
@@ -61,7 +67,7 @@ class HalamanReservasiTest extends TestCase
     private function pesanOnline(string $kode = 'dlx', array $q = ['masuk' => '2026-10-10', 'keluar' => '2026-10-13', 'tamu' => '2-0_2-0']): Reservation
     {
         Livewire::withQueryParams($q)->test(PesanKamar::class, ['kode' => $kode])
-            ->set('nama', 'Rizky Pratama')->set('hp', '0812 9911 0022')->set('metode', 'bca')
+            ->set('nama', 'Rizky Pratama')->set('hp', '0812 9911 0022')->set('metode', 'bca_va')
             ->call('pesan')->assertHasNoErrors();
 
         return Reservation::latest('id')->first();
@@ -71,7 +77,8 @@ class HalamanReservasiTest extends TestCase
     {
         Livewire::withQueryParams(['masuk' => '2026-10-10', 'keluar' => '2026-10-13', 'tamu' => '2-0_2-0'])
             ->test(PesanKamar::class, ['kode' => 'dlx'])
-            ->assertSee('Deluxe Room × 2')->assertSee('10 Okt – 13 Okt 2026 · 3 malam')
+            // Kartu Detail menginap menggantikan baris rentang tanggal
+            ->assertSee('Deluxe Room × 2')->assertSeeInOrder(['Sab, 10 Okt', '3 malam', 'Sel, 13 Okt'])->assertSee('(2x) Deluxe Room')
             ->assertSee('Rp2.760.000')
             ->assertSee('Bayar Rp1.380.000')
             ->call('pesan')
@@ -84,7 +91,8 @@ class HalamanReservasiTest extends TestCase
             ->assertSee('Bayar uang muka')
             ->assertSee('8277000012345678', false)
             ->assertSee('Rp1.380.000')
-            ->assertSee($r->token());
+            // Menunggu uang muka: token belum ditampilkan (tautan bertoken tetap membuka halaman)
+            ->assertDontSee($r->token());
     }
 
     public function test_HR02_kombinasi_kamar_dan_tamu_yang_tidak_muat(): void
@@ -129,13 +137,16 @@ class HalamanReservasiTest extends TestCase
         $this->assertSame('cancelled', $r->fresh()->status);
         $this->assertNull(Cache::get(PembayaranMidtrans::kunci($r, 'tagihan')));
 
-        // Terkonfirmasi, besok datang: tidak bisa dibatalkan online
+        // Terkonfirmasi, besok datang, lewat batas ubah tanggal: ubah tanggal lewat resepsionis, batal tetap bisa
         $r2 = $this->pesanOnline('std', ['masuk' => '2026-10-07', 'keluar' => '2026-10-08', 'tamu' => '']);
         $r2->update(['status' => 'confirmed']);
-        $this->get($r2->urlStatus())->assertOk()->assertDontSee('Ya, batalkan')
-            ->assertSee('Perubahan tanggal atau pembatalan kurang dari 2 hari sebelum kedatangan dilayani resepsionis.');
-        $this->post(route('reservasi.batal', ['kode' => $r2->reservation_code]), ['t' => $r2->access_token])->assertSessionHas('error');
-        $this->assertSame('confirmed', $r2->fresh()->status);
+        Carbon::setTestNow('2026-10-06 14:01:00');
+        $this->get($r2->urlStatus())->assertOk()->assertSee('Ya, batalkan')->assertDontSee('Simpan tanggal baru')
+            ->assertSee('Batas ubah tanggal (Selasa, 6 Okt 2026 pukul 14.00 WITA) sudah lewat.')->assertSee('Tidak tersedia')->assertDontSee('data-aturan-ubah', false);
+        $this->post(route('reservasi.ubah', ['kode' => $r2->reservation_code]), ['t' => $r2->access_token, 'masuk' => '2026-10-08', 'keluar' => '2026-10-09'])
+            ->assertSessionHasErrors(['tanggal' => 'Batas ubah tanggal sudah lewat (Selasa, 6 Okt 2026 pukul 14.00 WITA). Hubungi resepsionis.']);
+        $this->post(route('reservasi.batal', ['kode' => $r2->reservation_code]), ['t' => $r2->access_token, 'alasan' => 'Rencana berubah'])->assertRedirect($r2->urlStatus());
+        $this->assertSame('cancelled', $r2->fresh()->status);
     }
 
     public function test_HR05_pengajuan_instansi_dari_situs_lalu_disetujui_manager(): void
@@ -147,6 +158,8 @@ class HalamanReservasiTest extends TestCase
             ->assertSee('Rencana menginap')->assertSee('Jumlah tamu')->assertDontSee('Jumlah peserta')->assertDontSee('Perkiraan jumlah orang yang menginap')
             ->assertSee('placeholder="08xxxxxxxxxx"', false)->assertSee('Tuliskan kebutuhan lain bila ada')
             ->assertSee('1 bulan')->assertSee('3 bulan')
+            // Jumlah malam bisa diketik langsung (bukan hanya lewat kalender atau pilihan cepat)
+            ->assertSee('data-malam-manual', false)->assertSee('aria-label="Jumlah malam"', false)->assertSee('inputmode="numeric"', false)
             ->assertDontSee('Tanpa uang muka')->assertDontSee('Sekalian aula &amp; konsumsi', false)
             ->assertSeeInOrder(['Data instansi dan penanggung jawab', 'Rencana menginap', 'Catatan tambahan', 'Kirim pengajuan'])
             ->assertSeeInOrder(['Butuh aula', 'Butuh konsumsi', 'Butuh laundry', 'Kamar berdekatan', 'Pisah kamar laki-laki/perempuan'])
@@ -180,7 +193,7 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
             ->assertDontSee('aria-modal="true"', false)->assertDontSee('Tinjau dan setujui')->assertDontSee('Isi pengajuan untuk instansi')
             ->call('close')->assertSee('Tinjau dan setujui')->assertDontSee('data-tinjau-pengajuan', false)
             ->call('open', $r->id, 'tolak')->assertSee('aria-modal="true"', false)->assertSee('Tinjau dan setujui')
-            ->assertSee('placeholder="Tuliskan alasan penolakan secara singkat dan jelas"', false)->assertDontSee('Contoh: hanya tersisa');
+            ->assertSee('placeholder="Tuliskan alasan yang jelas dan sopan untuk narahubung"', false)->assertDontSee('Contoh: hanya tersisa');
 
         Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)
             ->call('open', $r->id, 'setuju')
@@ -337,8 +350,14 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
 
         $r = $this->pesanOnline();
         Livewire::actingAs($this->akun('manager'))->test(DaftarReservasi::class)
-            ->assertSee($r->reservation_code)
-            ->call('open', $r->id)->assertSee('Rizky Pratama')->assertDontSee('Ubah tanggal')
+            ->assertSee($r->reservation_code)->assertSeeHtml(e(route('staf.reservasi.detail', ['kode' => $r->reservation_code])))
+            ->assertDontSeeHtml('wt-modal');
+        $this->actingAs($this->akun('manager'))->get(route('staf.reservasi.detail', ['kode' => $r->reservation_code]))->assertOk()
+            ->assertSee('Kembali ke daftar reservasi');
+        $this->actingAs($this->akun('admin'))->get(route('staf.reservasi.detail', ['kode' => $r->reservation_code]))->assertForbidden();
+        $this->actingAs($this->akun('manager'))->get(route('staf.reservasi.detail', ['kode' => 'RSV-TIDAKADA']))->assertNotFound();
+        Livewire::actingAs($this->akun('manager'))->test(DetailReservasi::class, ['kode' => $r->reservation_code])
+            ->assertSee('Rizky Pratama')->assertDontSee('Ubah tanggal')
             ->call('mulai', 'batal')->assertForbidden();
     }
 
@@ -357,8 +376,7 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
         // Reservasi lain dibatalkan FO dengan alasan
         $r2 = app(ReservasiService::class)->buatLangsung(Customer::create(['full_name' => 'Dian Permata', 'phone' => '081388776655']),
             CarbonImmutable::parse('2026-10-20'), CarbonImmutable::parse('2026-10-21'), [$this->kamar('105')->id], $this->akun('fo'));
-        Livewire::actingAs($this->akun('fo'))->test(DaftarReservasi::class)
-            ->call('open', $r2->id)->call('mulai', 'batal')
+        Livewire::actingAs($this->akun('fo'))->test(DetailReservasi::class, ['kode' => $r2->reservation_code])->call('mulai', 'batal')
             ->call('simpanBatal')->assertHasErrors(['alasan' => 'required'])
             ->set('alasan', 'Tamu membatalkan lewat telepon')->call('simpanBatal')->assertHasNoErrors();
         $this->assertSame('cancelled', $r2->fresh()->status);
@@ -372,7 +390,7 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
         Carbon::setTestNow('2026-10-06 14:10:00');
 
         Livewire::actingAs($this->akun('fo'))->test(CheckIn::class)
-            ->assertSee($r->reservation_code)->assertSee('Kamar 111')
+            ->assertSee($r->reservation_code)->assertSee('1 kamar · 111')
             ->call('open', $r->id)
             ->set('penempatan.'.$baris->id, (string) $this->kamar('201')->id)
             ->call('simpan')->assertHasErrors(['kamar.'.$baris->id])
@@ -392,13 +410,21 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
             ->assertSee('Tautan ini hanya untuk melihat. Pembatalan dan perubahan hanya bisa dilakukan oleh pemesan.')
             ->getContent();
         // Batalkan hanya di kotak bawah
-        $this->assertSame(1, substr_count($html, 'Batalkan</button>'));
+        $this->assertSame(1, substr_count($html, 'data-tombol-batal>Batalkan</button>'));
 
         // Tautan lihat bertanda tangan tanpa token, dan teks yang dibagikan
         $url = URL::signedRoute('reservasi.lihat', ['kode' => $r->reservation_code]);
         $this->assertStringNotContainsString($r->access_token, $url);
         $this->assertStringContainsString(Js::from($url)->toHtml(), $html);
-        $this->assertStringContainsString(Js::from("Reservasi Wisma Trans {$r->reservation_code}\n10–13 Okt 2026 · 3 malam · 2 kamar\nStatus: Menunggu uang muka\nLihat detail: {$url}")->toHtml(), $html);
+        // Isi pesan dari PesanBagikan; menunggu pembayaran: email Bagikan belum tersedia
+        $pesan = PesanBagikan::susun($r, $url);
+        $this->assertStringContainsString(Js::from($pesan)->toHtml(), $html);
+        $this->assertStringStartsWith("*WISMA TRANS · MENUNGGU PEMBAYARAN*\nKode reservasi: *{$r->reservation_code}*\n\n*MENGINAP*", $pesan['wa']);
+        $this->assertStringContainsString("Lihat detail reservasi:\n{$url}", $pesan['wa']);
+        $this->assertFalse($pesan['bolehEmail']);
+        $this->assertStringNotContainsString($r->token(), $pesan['wa'].$pesan['biasa']);
+        $this->assertStringNotContainsString('KODE KAMAR', $pesan['wa'].$pesan['biasa']);
+        $this->assertStringNotContainsString('data-sertakan-kode', $html);
 
         // Penerima tautan: baca saja, tanpa bayar, batal, ubah, kode, nota, atau nomor lengkap; tidak dicatat di perangkatnya
         // (antrean cookie dari kunjungan pemesan di atas dikosongkan dulu, karena tes memakai satu aplikasi)
@@ -416,13 +442,13 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
         $this->get($url.'0')->assertForbidden();
         $this->get(route('reservasi.lihat', ['kode' => $r->reservation_code]))->assertForbidden();
 
-        // Terkonfirmasi jauh hari: Ubah tanggal tetap di kartu, Batalkan tetap satu di kotak bawah
+        // Terkonfirmasi jauh hari: Ubah reservasi tetap di kartu, Batalkan tetap satu di kotak bawah
         $r2 = $this->pesanOnline('std', ['masuk' => '2026-10-20', 'keluar' => '2026-10-22', 'tamu' => '']);
         $r2->update(['status' => 'confirmed']);
-        $html = $this->get($r2->urlStatus())->assertOk()->assertSee('@click="bukaUbah()"', false)->assertSee('Pilih tanggal baru')->getContent();
-        $this->assertSame(1, substr_count($html, 'Batalkan</button>'));
+        $html = $this->get($r2->urlStatus())->assertOk()->assertSee('data-tautan-kelola', false)->assertSee('data-ubah-reservasi', false)->getContent();
+        $this->assertSame(1, substr_count($html, 'data-tombol-batal>Batalkan</button>'));
         $this->get(URL::signedRoute('reservasi.lihat', ['kode' => $r2->reservation_code]))->assertOk()
-            ->assertDontSee('Pilih tanggal baru')->assertDontSee('@click="bukaUbah()"', false)->assertDontSee('Unduh nota');
+            ->assertDontSee('data-ubah-reservasi', false)->assertDontSee('data-tautan-kelola', false)->assertDontSee('data-kelola-reservasi', false)->assertDontSee('Unduh nota');
     }
 
     public function test_HR10_kartu_pengajuan_instansi_dan_kode_akses(): void
@@ -439,18 +465,103 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
             ->assertSee('Jumlah tamu')->assertSee('6 orang')
             ->assertSee('data-kebutuhan-tamu', false)->assertSeeInOrder(['Butuh aula', 'Butuh konsumsi'])
             ->assertSee("Mohon kamar lantai bawah\nuntuk peserta lansia", false)->assertSee('whitespace-pre-line', false)
-            ->assertDontSee('Jumlah peserta: 6 orang')->assertDontSee('Instansi: PT Baru Sekali')->assertDontSee('Permintaan khusus')
-            ->assertSee('Kode akses')->assertDontSee('Kode kamar')
-            ->assertSee('Dipakai untuk cek status. Setelah disetujui, kode ini juga menjadi kode kamar untuk pesan makanan dan laundry.');
+            ->assertDontSee('Jumlah peserta: 6 orang')->assertDontSeeText('Instansi: PT Baru Sekali')->assertDontSee('Permintaan khusus')
+            // Belum disetujui: token (kode akses) belum ditampilkan
+            ->assertDontSee('Kode akses')->assertDontSee($r->token())->assertDontSee('Kode kamar')->assertDontSee('data-layanan-tamu', false);
 
         // Nama instansi tidak ditulis: baru tampil "Diisi saat persetujuan"
         $r->update(['special_request' => "Jumlah peserta: 6 orang\nButuh aula"]);
         $this->get($r->urlStatus())->assertOk()->assertSee('Diisi saat persetujuan')->assertDontSee('menunggu konfirmasi');
 
-        // Setelah disetujui: label kode kamar, dan Permintaan khusus tanpa baris sistem
+        // Setelah disetujui: tanpa label kode akses, dan Permintaan khusus tanpa baris sistem
         $r->update(['status' => 'confirmed', 'special_request' => "Jumlah peserta: 6 orang\nInstansi: PT Baru Sekali\nButuh aula\nMohon kamar lantai bawah"]);
         $this->get($r->urlStatus())->assertOk()->assertDontSee('Kode akses')
             ->assertSee('Permintaan khusus')->assertSee('data-permintaan-khusus', false)->assertSee('Butuh aula')->assertSee('Mohon kamar lantai bawah')
-            ->assertDontSee('Jumlah peserta: 6 orang')->assertDontSee('Instansi: PT Baru Sekali');
+            ->assertDontSee('Jumlah peserta: 6 orang')->assertDontSeeText('Instansi: PT Baru Sekali');
+    }
+
+    /** Emoji dan simbol bergambar (termasuk pemilih varian) yang tidak boleh ada di pesan Bagikan. */
+    private const POLA_EMOJI = '/[\x{1F000}-\x{1FAFF}\x{2600}-\x{27BF}\x{2B00}-\x{2BFF}\x{FE0F}\x{200D}]/u';
+
+    public function test_HR11_pesan_bagikan_terkonfirmasi_tanpa_token_dan_tanpa_emoji(): void
+    {
+        $r = $this->pesanOnline('dlx', ['masuk' => '2026-10-10', 'keluar' => '2026-10-13', 'tamu' => '2-0_2-1']);
+        Payment::create(['payment_code' => 'PAY-UJI'.$r->id, 'invoice_id' => $r->stayInvoice->id, 'transaction_type' => 'payment', 'payment_purpose' => 'down_payment',
+            'amount' => $r->dp_amount_required, 'method' => 'qris', 'channel' => 'online', 'status' => 'success', 'paid_at' => now()]);
+        app(ReservasiService::class)->uangMukaDiterima($r, 'Uji');
+        $r = $r->fresh();
+        $url = URL::signedRoute('reservasi.lihat', ['kode' => $r->reservation_code]);
+        $pesan = PesanBagikan::susun($r, $url);
+        $kamar = $r->kamarBerlaku()->map(fn ($k) => 'Kamar '.$k->room->room_number.' · Deluxe Room · '.$k->room->bedTypeLabel())->values();
+
+        $this->assertSame("Reservasi Wisma Trans {$r->reservation_code} · 10 Okt 2026 – 13 Okt 2026", $pesan['subjek']);
+        // Terkonfirmasi: email Bagikan tersedia; pesan tanpa token dan tautan layanan
+        $this->assertTrue($pesan['bolehEmail']);
+        $this->assertSame("*WISMA TRANS · RESERVASI TERKONFIRMASI*\n"
+            ."Kode reservasi: *{$r->reservation_code}*\n\n"
+            ."*MENGINAP*\nSabtu, 10 Okt 2026 – Selasa, 13 Okt 2026 (3 malam)\nCheck-in 14.00 · Check-out 12.00 WITA\n\n"
+            ."*KAMAR (2)*\n- {$kamar[0]}\n  2 dewasa · sarapan untuk 2 orang\n- {$kamar[1]}\n  2 dewasa, 1 anak · sarapan untuk 2 orang\n\n"
+            ."Lihat detail reservasi:\n{$url}\n\nAda pertanyaan? Hubungi resepsionis ".KontakWisma::telepon().'.', $pesan['wa']);
+        $this->assertStringNotContainsString((string) $r->access_token, $pesan['wa']);
+        $this->get($r->urlStatus())->assertOk()->assertSee('data-bagikan-email', false)->assertDontSee('Kode kamar');
+
+        // Setelah check-in: pesan Bagikan tetap tanpa token dan tautan layanan
+        $r->update(['status' => 'checked_in']);
+        $r->rooms()->update(['status' => 'checked_in']);
+        $r = $r->fresh();
+        $pesan = PesanBagikan::susun($r, $url);
+        $this->assertTrue($pesan['bolehEmail']);
+        $this->assertStringNotContainsString('KODE KAMAR', $pesan['wa']);
+        $this->assertStringNotContainsString((string) $r->access_token, $pesan['wa']);
+        // Email: teks biasa tanpa *
+        $this->assertSame(str_replace('*', '', $pesan['wa']), $pesan['biasa']);
+        // Tanpa emoji, UTF-8 utuh
+        foreach ([$pesan['subjek'], $pesan['wa'], $pesan['biasa']] as $teks) {
+            $this->assertDoesNotMatchRegularExpression(self::POLA_EMOJI, $teks);
+            $this->assertTrue(mb_check_encoding($teks, 'UTF-8'));
+            $this->assertStringNotContainsString("\u{FFFD}", $teks);
+        }
+
+        // Halaman: satu tombol Bagikan, tanpa centang, Salin pesan, catatan lihat saja
+        $html = $this->get($r->urlStatus())->assertOk()
+            ->assertDontSee('data-sertakan-kode', false)->assertDontSee('Sertakan kode kamar')
+            ->assertSee('Salin tautan')->assertSee('Salin pesan')->assertSee('data-bagikan-salin-pesan', false)
+            ->assertSee('Tautan ini hanya untuk melihat. Pembatalan dan perubahan hanya bisa dilakukan oleh pemesan.')
+            ->assertSee('encodeURIComponent(wa)', false)->assertSee('data-bagikan-email', false)->assertDontSee('mail.google.com', false)
+            ->getContent();
+        // Bagikan lewat email tanpa mailto: (mailto hanya ada di tautan email wisma di footer)
+        $this->assertStringNotContainsString('mailto:', Str::before($html, '<footer'));
+        $this->assertSame(1, substr_count($html, 'aria-haspopup="menu"'));
+        $this->assertSame(1, preg_match_all('#>\s*Bagikan\s*</button>#', $html));
+        $this->assertStringContainsString(Js::from($pesan)->toHtml(), $html);
+
+        // Instansi menunggu persetujuan: baris instansi, kode akses tidak ikut
+        $this->post(route('instansi.store'), [
+            'instansi' => 'PT Baru Sekali', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
+            'masuk' => '2026-10-12', 'keluar' => '2026-10-15', 'jumlah' => 3, 'peserta' => 6,
+        ])->assertRedirect();
+        $aju = Reservation::where('status', 'waiting_approval')->sole();
+        $p = PesanBagikan::susun($aju, 'https://contoh/lihat');
+        $this->assertFalse($p['bolehEmail']);
+        $this->assertStringStartsWith("*WISMA TRANS · PENGAJUAN SEDANG DIPERIKSA*\nKode reservasi: *{$aju->reservation_code}*\nInstansi: PT Baru Sekali\n", $p['wa']);
+        $this->assertStringContainsString("*KAMAR (3)*\n6 tamu", $p['wa']);
+        $this->assertStringNotContainsString($aju->token(), $p['wa'].$p['biasa']);
+        $this->assertStringNotContainsString('KODE KAMAR', $p['wa'].$p['biasa']);
+        $this->assertDoesNotMatchRegularExpression(self::POLA_EMOJI, $p['wa']);
+        $this->get($aju->urlStatus())->assertOk()->assertSee('data-bagikan', false)->assertDontSee('Kode kamar');
+    }
+
+    public function test_HR12_pesan_bagikan_lebih_dari_enam_kamar_diringkas(): void
+    {
+        $kamar = Room::where('status', 'available')->orderBy('room_number')->limit(7)->pluck('id')->all();
+        $r = app(ReservasiService::class)->buatLangsung(Customer::create(['full_name' => 'Agus Salim', 'phone' => '081277003344']),
+            CarbonImmutable::parse('2026-10-20'), CarbonImmutable::parse('2026-10-21'), $kamar, $this->akun('fo'));
+        $teks = PesanBagikan::susun($r, 'https://contoh/lihat')['wa'];
+
+        $this->assertStringContainsString('*KAMAR (7)*', $teks);
+        $this->assertSame(5, substr_count($teks, "\n- Kamar "));
+        $this->assertStringContainsString("\n- dan 2 kamar lainnya\n", $teks);
+        $this->assertStringStartsWith('*WISMA TRANS · RESERVASI TERKONFIRMASI*', $teks);
+        $this->assertStringNotContainsString('•', $teks);
     }
 }

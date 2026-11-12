@@ -25,6 +25,12 @@
                 <span class="font-semibold uppercase tracking-[.12em] text-clay-600">{{ \App\Support\PesananAkun::JENIS[$p['jenis']] }}</span>
                 <span class="h-1 w-1 flex-none rounded-full bg-cream-400"></span>
                 <span class="truncate tabular-nums">{{ $p['kode'] }}</span>
+                {{-- Tab "Pesanan terakhir" (PesananPerangkat::daftar): tautan bertoken yang masih berlaku atau lihat saja --}}
+                @if (array_key_exists('hanyaLihat', $p) && $p['jenis'] !== 'aula')
+                    <span @class(['flex-none rounded px-1.5 py-0.5 text-[10px] font-semibold normal-case tracking-normal',
+                        'bg-cream-200 text-ink-500' => $p['hanyaLihat'], 'bg-[rgba(92,158,103,.14)] text-status-available' => ! $p['hanyaLihat']])
+                          data-akses="{{ $p['hanyaLihat'] ? 'lihat' : 'penuh' }}">{{ $p['hanyaLihat'] ? 'Lihat saja' : 'Akses penuh' }}</span>
+                @endif
             </div>
             <span class="inline-flex flex-none items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset {{ $gayaKeadaan[$p['keadaan']] }}">
                 <span class="h-1.5 w-1.5 rounded-full {{ $titik[$p['keadaan']] }}"></span>{{ $p['label'] }}

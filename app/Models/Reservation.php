@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Contracts\BayarOnline;
+use App\Services\Reservasi\ReservasiService;
 use App\Support\TokenAkses;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -21,6 +23,9 @@ class Reservation extends Model implements BayarOnline
 {
     /** Awalan catatan log pembuatan yang berisi pembagian tamu per kamar (reservasi online). */
     public const AWALAN_PEMBAGIAN = 'Pembagian tamu: ';
+
+    /** Awalan catatan log "Tamu datang terlambat": "Datang terlambat: 2026-10-31 20:00 · Pesawat ditunda". */
+    public const AWALAN_TERLAMBAT = 'Datang terlambat: ';
 
     /** Pilihan kebutuhan di formulir pengajuan instansi; masing-masing satu baris di catatan, ditampilkan sebagai lencana. */
     public const KEBUTUHAN_INSTANSI = ['Butuh aula', 'Butuh konsumsi', 'Butuh laundry', 'Kamar berdekatan', 'Pisah kamar laki-laki/perempuan'];
@@ -135,33 +140,67 @@ class Reservation extends Model implements BayarOnline
         return $akhir ? Carbon::parse($akhir) : ($this->request ? Carbon::parse($this->request->check_out_date) : null);
     }
 
+    /**
+     * Teks token (XXXX-XXXX) boleh ditampilkan di email, WhatsApp, dan halaman reservasi: hanya setelah terkonfirmasi
+     * (online: uang muka lunas; instansi: disetujui; langsung: tersimpan), selama menginap, dan setelah selesai. Tautan
+     * bertoken (?t=) tetap berfungsi sebelum itu, hanya teksnya yang tidak ditampilkan.
+     */
+    public function tokenBolehTampil(): bool
+    {
+        return in_array($this->status, ['confirmed', 'checked_in', 'checked_out'], true);
+    }
+
     public function token(): string
     {
         return TokenAkses::tampil($this->access_token);
     }
 
-    /** Kode bukti pemesanan instansi = token akses utuh (LK7Q-2M9X), disebutkan atau ditunjukkan di resepsionis. */
+    /**
+     * Kode bukti pemesanan instansi (XXXX-XXXX) untuk ditunjukkan di resepsionis: diturunkan dari id dan token akses
+     * dengan HMAC kunci aplikasi, jadi tanpa kolom baru dan berbeda dari token. Hanya dipakai di layar
+     * Check-in (BuktiInstansi::verifikasi); tidak membuka Cek pesanan, halaman status, Resto, Laundry, atau pra-pesan.
+     */
     public function kodeBukti(): string
     {
-        return $this->token();
+        return TokenAkses::tampil($this->kodeBuktiMentah());
     }
 
-    /** Kode kamar untuk memesan makanan dan laundry selama menginap = token akses (LK7Q-2M9X). */
-    public function kodeKamar(): string
+    /** Kode bukti tanpa tanda pisah (8 karakter alfabet TokenAkses), untuk dicocokkan. */
+    public function kodeBuktiMentah(): ?string
     {
-        return $this->token();
+        return $this->access_token ? TokenAkses::turunan('kode-bukti|'.$this->id.'|'.$this->access_token) : null;
     }
 
-    /** Tautan Resto yang langsung mencocokkan kode kamar. */
-    public function urlPesanMakanan(): string
+    /**
+     * Tautan Resto bertoken reservasi (/resto?reservasi=RSV-…&t=token). Tanpa token: dicocokkan lewat akun pemilik.
+     * Yang bisa dipesan ditentukan status reservasi (AksesReservasi): pra-pesan saat terkonfirmasi, ke kamar saat check-in.
+     */
+    public function urlPesanMakanan(bool $denganToken = true): string
     {
-        return route('menu', ['t' => $this->access_token]);
+        return route('menu', array_filter(['reservasi' => $this->reservation_code, 't' => $denganToken ? $this->access_token : null]));
     }
 
-    /** Tautan Laundry yang langsung mencocokkan kode kamar. */
-    public function urlPesanLaundry(): string
+    /** Tautan Laundry bertoken reservasi (/laundry/pesan?reservasi=RSV-…&t=token); laundry baru bisa dipesan setelah check-in. */
+    public function urlPesanLaundry(bool $denganToken = true): string
     {
-        return route('laundry.pesan', ['t' => $this->access_token]);
+        return route('laundry.pesan', array_filter(['reservasi' => $this->reservation_code, 't' => $denganToken ? $this->access_token : null]));
+    }
+
+    /**
+     * Tautan Resto untuk email dan WhatsApp: hanya selama terkonfirmasi (pra-pesan, ada kamar berlaku) atau check-in.
+     * Null bila tanpa token, belum terkonfirmasi, sudah selesai, batal, ditolak, atau tidak datang.
+     */
+    public function urlResto(): ?string
+    {
+        if (blank($this->access_token)) {
+            return null;
+        }
+
+        return match ($this->status) {
+            'confirmed' => $this->kamarBerlaku()->isNotEmpty() ? $this->urlPesanMakanan() : null,
+            'checked_in' => $this->urlPesanMakanan(),
+            default => null,
+        };
     }
 
     /** Alamat cek pesanan yang dikirim lewat WhatsApp dan email (berisi token akses). */
@@ -222,6 +261,24 @@ class Reservation extends Model implements BayarOnline
     public function instansi(): bool
     {
         return $this->institution_id !== null || $this->request()->exists();
+    }
+
+    /**
+     * Reservasi instansi langsung: dibuat Manager saat rombongan datang tanpa pengajuan (pengajuan dan persetujuan sekaligus).
+     * Dikenali dari booking_channel walk_in bersama data pengajuan; pengajuan biasa selalu online, walk-in biasa tanpa pengajuan.
+     */
+    public function instansiLangsung(): bool
+    {
+        return $this->booking_channel === 'walk_in' && $this->request()->exists();
+    }
+
+    /**
+     * Check-in perlu kode bukti: reservasi instansi, kecuali Reservasi instansi langsung (penanggung jawab hadir dan
+     * reservasinya dibuat Manager).
+     */
+    public function perluBukti(): bool
+    {
+        return $this->instansi() && ! $this->instansiLangsung();
     }
 
     /* ---------------- Pembayaran uang muka lewat Midtrans ---------------- */
@@ -288,11 +345,52 @@ class Reservation extends Model implements BayarOnline
     /** Teks pembagian tamu tanpa awalan ("Kamar 1 Family Room · King Bed: 2 dewasa 2 anak; ..."), untuk staf. */
     public function catatanPembagian(): ?string
     {
+        // Catatan terbaru: reservasi yang diubah tamu (ReservasiService::ubahReservasi) mencatat pembagian baru
         $catatan = $this->relationLoaded('logs')
-            ? $this->logs->first(fn ($l) => str_starts_with((string) $l->note, self::AWALAN_PEMBAGIAN))?->note
-            : $this->logs()->where('note', 'like', self::AWALAN_PEMBAGIAN.'%')->value('note');
+            ? $this->logs->filter(fn ($l) => str_starts_with((string) $l->note, self::AWALAN_PEMBAGIAN))->sortByDesc('id')->first()?->note
+            : $this->logs()->where('note', 'like', self::AWALAN_PEMBAGIAN.'%')->orderByDesc('id')->value('note');
 
         return $catatan ? substr($catatan, strlen(self::AWALAN_PEMBAGIAN)) : null;
+    }
+
+    /**
+     * Perkiraan tiba dari log "Datang terlambat" terbaru (dicatat FO), atau null bila tidak ada.
+     *
+     * @return array{tiba: Carbon, catatan: ?string}|null
+     */
+    /** Satu-satunya sumber batas no-show (jam dari pengaturan check-out, mundur bila tamu mencatat terlambat); dipakai penjadwal dan semua tampilan. */
+    public function batasNoShow(): ?CarbonImmutable
+    {
+        return ReservasiService::batasTidakDatang($this);
+    }
+
+    /** Tamu masih bisa terkena no-show (belum check-in). */
+    public function menampilkanBatasNoShow(): bool
+    {
+        return in_array($this->status, ['pending_payment', 'confirmed'], true) && $this->batasNoShow() !== null;
+    }
+
+    /** "Kamis, 12 November 2026 · 12.00 WITA" (pemisah bisa diganti, mis. ' pukul '). */
+    public function teksBatasNoShow(string $pemisah = ' · '): ?string
+    {
+        $b = $this->batasNoShow();
+
+        return $b ? $b->locale('id')->translatedFormat('l, j F Y').$pemisah.$b->format('H.i').' WITA' : null;
+    }
+
+    public const KETERANGAN_NO_SHOW = 'Reservasi otomatis batal bila belum check-in sampai waktu ini. Uang muka tidak dikembalikan. Hubungi resepsionis bila akan datang terlambat.';
+
+    public function datangTerlambat(): ?array
+    {
+        $catatan = $this->relationLoaded('logs')
+            ? $this->logs->filter(fn ($l) => str_starts_with((string) $l->note, self::AWALAN_TERLAMBAT))
+                ->sortByDesc(fn ($l) => [$l->changed_at, $l->id])->first()?->note
+            : $this->logs()->where('note', 'like', self::AWALAN_TERLAMBAT.'%')->orderByDesc('changed_at')->orderByDesc('id')->value('note');
+        if (! $catatan || ! preg_match('/^'.preg_quote(self::AWALAN_TERLAMBAT, '/').'(\d{4}-\d{2}-\d{2} \d{2}:\d{2})(?: · (.+))?$/su', $catatan, $m)) {
+            return null;
+        }
+
+        return ['tiba' => Carbon::createFromFormat('Y-m-d H:i', $m[1])->startOfMinute(), 'catatan' => isset($m[2]) ? trim($m[2]) : null];
     }
 
     /**
@@ -303,12 +401,22 @@ class Reservation extends Model implements BayarOnline
      */
     public function pembagianTamu(): array
     {
+        return array_map(fn ($t) => $t['dewasa'].' dewasa'.($t['anak'] > 0 ? ' · '.$t['anak'].' anak' : ''), $this->pembagianTamuAngka());
+    }
+
+    /**
+     * Pembagian tamu per kamar sebagai angka, urut baris kamar. Kosong bila tidak tercatat.
+     *
+     * @return list<array{dewasa: int, anak: int}>
+     */
+    public function pembagianTamuAngka(): array
+    {
         $catatan = $this->catatanPembagian();
         if (! $catatan) {
             return [];
         }
         preg_match_all('/Kamar \d+ [^:;]+: (\d+) dewasa(?: (\d+) anak)?/u', $catatan, $m, PREG_SET_ORDER);
 
-        return array_map(fn ($x) => $x[1].' dewasa'.(! empty($x[2]) ? ' · '.$x[2].' anak' : ''), $m);
+        return array_map(fn ($x) => ['dewasa' => (int) $x[1], 'anak' => (int) ($x[2] ?? 0)], $m);
     }
 }

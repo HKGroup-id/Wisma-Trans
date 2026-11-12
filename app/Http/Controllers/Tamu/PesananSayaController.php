@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Tamu;
 
 use App\Http\Controllers\Controller;
+use App\Services\Realtime\StatusTamu;
 use App\Support\PesananAkun;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -21,7 +23,14 @@ class PesananSayaController extends Controller
             'title' => 'Pesanan saya',
             'pesanan' => $semua,
             'jumlah' => $semua->countBy('keadaan')->put('semua', $semua->count()),
-            'kodeKamar' => PesananAkun::kodeKamar($request->user()),
+            'menginap' => PesananAkun::sedangMenginap($request->user()),
+            'pantau' => StatusTamu::akun($request->user()),
         ]);
+    }
+
+    /** Versi ringan Pesanan saya untuk pemantau status. */
+    public function versi(Request $request): JsonResponse
+    {
+        return response()->json(StatusTamu::akun($request->user()))->header('Cache-Control', 'no-store');
     }
 }

@@ -4,19 +4,26 @@ namespace App\Http\Controllers\Tamu;
 
 use App\Http\Controllers\Controller;
 use App\Models\Invoice;
-use App\Models\ReservationRoom;
 use App\Models\Service;
 use App\Models\ServiceOrder;
 use App\Rules\EmailWajar;
 use App\Rules\NomorHp;
 use App\Services\Keuangan\PembayaranMidtrans;
-use App\Services\Reservasi\KodeKamar;
+use App\Services\Layanan\JadwalResto;
+use App\Services\Notifikasi\NotifikasiLayanan;
+use App\Services\Realtime\StatusTamu;
+use App\Services\Reservasi\AksesReservasi;
+use App\Support\BatasPublik;
 use App\Support\IzinCekPesanan;
+use App\Support\Jebakan;
+use App\Support\KunciAksi;
 use App\Support\Nomor;
 use App\Support\Pelanggan;
 use App\Support\PersonName;
 use App\Support\PesananPerangkat;
 use App\Support\Phone;
+use App\Support\TokenSekali;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -37,35 +44,62 @@ class PesananMakananController extends Controller
     public function __construct(private PembayaranMidtrans $midtrans) {}
 
     /**
-     * Cocokkan kode kamar tamu menginap (throttle 10/menit per IP). Mengembalikan kamar yang sedang ditempati
-     * reservasi itu, hanya nomor kamar dan tanggal keluar. Kode yang cocok disimpan di session.
-     */
-    public function cocokkanKamar(Request $request, KodeKamar $kodeKamar): JsonResponse
-    {
-        try {
-            $r = $kodeKamar->cocokkan((string) $request->input('kode_kamar'), (string) $request->ip());
-        } catch (ValidationException $e) {
-            return response()->json(['pesan' => collect($e->errors())->flatten()->first()], $e->status);
-        }
-
-        return response()->json(['kamar' => $kodeKamar->kamarUntuk(null, $r->id)]);
-    }
-
-    /** Tombol Ganti: lupakan kode kamar di session; kamar milik akun yang masuk tetap tersedia. */
-    public function lupakanKamar(Request $request, KodeKamar $kodeKamar): JsonResponse
-    {
-        $kodeKamar->lupakan();
-
-        return response()->json(['kamar' => $kodeKamar->kamarUntuk($request->user(), null)]);
-    }
-
-    /**
      * Pesanan dari halaman Resto. Tamu luar: nama dan WhatsApp, selalu bayar di muka lewat Midtrans.
-     * Tamu menginap: kamar yang sedang ditempati (dicocokkan ulang di server), lalu masuk tagihan kamar
-     * (langsung masuk dapur, tanpa nota) atau bayar sekarang lewat Midtrans.
+     * Tamu reservasi (AksesReservasi: tautan bertoken di session atau akun pemilik): kamar dipilih dari reservasinya dan
+     * diperiksa ulang di server; pra-pesan saat terkonfirmasi (selalu terjadwal), pesanan biasa saat check-in. Masuk
+     * tagihan kamar (langsung masuk dapur, tanpa nota) atau bayar sekarang lewat Midtrans.
      */
     public function store(Request $request): JsonResponse
     {
+        // Token sekali pakai dari halaman Resto: kiriman kedua (ketuk ganda, koneksi lambat) ke pesanan yang sudah dibuat
+        $token = $request->string('_sekali')->toString();
+        if ($token === '') {
+            return $this->buatPesanan($request);
+        }
+        if ($ada = TokenSekali::hasil($token)) {
+            return response()->json(['status_url' => $ada['url']]);
+        }
+        try {
+            return KunciAksi::jalankan('sekali:'.$token, 60, function () use ($request, $token) {
+                if ($ada = TokenSekali::hasil($token)) {
+                    return response()->json(['status_url' => $ada['url']]);
+                }
+                $res = $this->buatPesanan($request);
+                if ($url = $res->getData(true)['status_url'] ?? null) {
+                    TokenSekali::selesai($token, '', $url);
+                }
+
+                return $res;
+            });
+        } catch (ValidationException $e) {
+            // Hanya galat kunci yang dijawab di sini; galat isian tetap dijawab Laravel seperti biasa
+            if (array_keys($e->errors()) === ['aksi']) {
+                return response()->json(['pesan' => KunciAksi::PESAN], 409);
+            }
+            throw $e;
+        }
+    }
+
+    private function buatPesanan(Request $request): JsonResponse
+    {
+        // Tautan bertoken yang dikirim bersama pesanan (?reservasi=&t=): dicocokkan seperti di halaman Resto
+        $akses = app(AksesReservasi::class);
+        if ($request->filled('reservasi')) {
+            try {
+                $akses->buka(AksesReservasi::teks($request->input('reservasi')), AksesReservasi::teks($request->input('t')), $request->user(), (string) $request->ip());
+            } catch (ValidationException $e) {
+                $pesan = collect($e->errors())->flatten()->first();
+
+                return response()->json(['pesan' => $pesan, 'errors' => ['kamar' => [$pesan]]], $e->status === 429 ? 429 : 422);
+            }
+        }
+        // Jangan percaya peramban: kamar harus milik reservasi di session atau akun ini, dan statusnya masih berhak
+        $baris = $request->filled('reservation_room_id') ? $akses->baris($request->user(), (int) $request->input('reservation_room_id')) : null;
+        if ($request->filled('reservation_room_id') && ! $baris) {
+            return response()->json(['pesan' => AksesReservasi::TIDAK_BOLEH, 'errors' => ['kamar' => [AksesReservasi::TIDAK_BOLEH]]], 422);
+        }
+        // Sebelum check-in hanya pra-pesan (terjadwal)
+        $praPesan = $baris && AksesReservasi::tahap($baris->reservation) === 'prapesan';
         $menginap = $request->filled('reservation_room_id');
         $tagihKamar = $menginap && $request->input('tagih', 'kamar') === 'kamar';
         if (! $tagihKamar && ! PembayaranMidtrans::siap()) {
@@ -90,10 +124,17 @@ class PesananMakananController extends Controller
             // Antar ke kamar hanya untuk tamu menginap
             'serving_type' => ['required', Rule::in($menginap ? ['room_service', 'dine_in', 'take_away'] : ['take_away', 'dine_in'])],
             'note' => ['nullable', 'string', 'max:255'],
-            'metode' => [$tagihKamar ? 'nullable' : 'required', Rule::in(array_keys(PembayaranMidtrans::METODE))],
+            // Nomor meja (makan di tempat), disimpan di awal catatan pesanan: "Meja 5 · catatan"
+            'meja' => ['nullable', 'string', 'max:'.ServiceOrder::MAKS_MEJA],
+            // Bayar di gerai tidak ditawarkan untuk makanan (batas bayar 15–60 menit)
+            'metode' => PembayaranMidtrans::aturan(! $tagihKamar, PembayaranMidtrans::kecualiMakanan()),
             'reservation_room_id' => ['nullable', 'integer'],
             'tagih' => ['nullable', Rule::in(['kamar', 'sekarang'])],
+            // Pesan nanti: waktu disiapkan (slot 30 menit, JadwalResto); pra-pesan selalu terjadwal
+            'jadwal' => [$praPesan ? 'required' : 'nullable', 'date_format:Y-m-d H:i'],
         ], [
+            'jadwal.required' => 'Pilih waktu pesanan disiapkan.',
+            'jadwal.date_format' => 'Pilih tanggal dan jam dari daftar.',
             'items.required' => 'Keranjang masih kosong.',
             'items.min' => 'Keranjang masih kosong.',
             'items.*.qty.max' => 'Maksimal 20 porsi per menu.',
@@ -102,16 +143,28 @@ class PesananMakananController extends Controller
             'name.regex' => PersonName::MESSAGE,
             'serving_type.required' => 'Pilih cara menikmati.',
             'serving_type.in' => 'Antar ke kamar hanya untuk tamu yang sedang menginap.',
-            'metode.*' => 'Pilih metode pembayaran.',
+            'meja.max' => 'Nomor meja maksimal '.ServiceOrder::MAKS_MEJA.' karakter.',
+            'metode.required' => 'Pilih metode pembayaran.',
+            'metode.in' => PembayaranMidtrans::PESAN_NONAKTIF,
         ]);
 
-        // Tamu menginap: jangan percaya peramban, periksa ulang kamar dengan kode kamar di session atau akun pemilik
-        $baris = null;
-        if ($menginap) {
-            $baris = ReservationRoom::with('reservation.customer')->find((int) $data['reservation_room_id']);
-            if (! $baris || ! app(KodeKamar::class)->bolehMemakai($request->user(), $baris)) {
-                return response()->json(['pesan' => KodeKamar::TIDAK_BOLEH, 'errors' => ['kamar' => [KodeKamar::TIDAK_BOLEH]]], 422);
+        // Tamu luar: penangkal bot (waktu isi minimal dari _mulai) dan batas percobaan per nomor WhatsApp dan per IP
+        if (! $menginap) {
+            try {
+                Jebakan::dariPermintaan($request, 'pesan-makanan');
+                BatasPublik::periksa('pesan-makanan', $data['phone']);
+            } catch (ValidationException $e) {
+                $pesan = collect($e->errors())->flatten()->first();
+
+                return response()->json(['pesan' => $pesan, 'errors' => ['aksi' => [$pesan]]], $pesan === Jebakan::PESAN ? 422 : 429);
             }
+        }
+
+        // Pesan nanti: slot jam operasional, paling cepat 60 menit, paling lama 7 hari; tamu menginap tidak melewati
+        // jam check-out, pra-pesan antara jam check-in hari kedatangan dan jam check-out
+        $jadwal = filled($data['jadwal'] ?? null) ? CarbonImmutable::createFromFormat('Y-m-d H:i', $data['jadwal']) : null;
+        if ($jadwal && ($galat = JadwalResto::galat($jadwal, $baris?->reservation))) {
+            return response()->json(['pesan' => $galat, 'errors' => ['jadwal' => [$galat]]], 422);
         }
 
         // Harga selalu diambil dari basis data, bukan dari peramban
@@ -129,9 +182,11 @@ class PesananMakananController extends Controller
         }
 
         try {
-            $order = DB::transaction(function () use ($data, $menu, $request, $baris, $tagihKamar) {
-                // Periksa ulang dengan kunci: check-out yang berjalan bersamaan tidak boleh melewatkan pesanan ini
-                $baris = $baris ? ReservationRoom::kunciMenginap($baris->id)->load('reservation.customer') : null;
+            $order = DB::transaction(function () use ($data, $menu, $request, $baris, $tagihKamar, $praPesan, $jadwal) {
+                // Periksa ulang dengan kunci: check-out (atau pembatalan reservasi untuk pra-pesan) yang berjalan bersamaan
+                // tidak boleh melewatkan pesanan ini
+                $baris = $baris ? AksesReservasi::kunci($baris->id, $praPesan ? 'prapesan' : 'menginap') : null;
+                $waktu = $jadwal ?? now();
                 $customer = $baris ? $baris->reservation->customer : Pelanggan::dariIsian($data, $request->user());
                 $total = collect($data['items'])->sum(fn ($i) => $menu[$i['id']]->price * $i['qty']);
 
@@ -158,9 +213,9 @@ class PesananMakananController extends Controller
                     'serving_type' => $data['serving_type'],
                     'invoice_id' => $invoice?->id,
                     'payment_mode' => $tagihKamar ? 'charge_to_room' : 'pay_now',
-                    'order_date' => now(),
+                    'order_date' => $waktu,
                     'status' => 'pending',
-                    'note' => $data['note'] ?? null,
+                    'note' => ServiceOrder::catatanDenganMeja($data['meja'] ?? null, $data['note'] ?? null, $data['serving_type']),
                 ]);
 
                 foreach ($data['items'] as $i) {
@@ -172,7 +227,7 @@ class PesananMakananController extends Controller
                         'note' => $catatan === '' ? null : $catatan,
                     ]);
                     $invoice?->items()->create([
-                        'item_type' => 'fnb', 'description' => Str::limit($m->name, 150, ''), 'service_date' => now()->toDateString(),
+                        'item_type' => 'fnb', 'description' => Str::limit($m->name, 150, ''), 'service_date' => $waktu->toDateString(),
                         'quantity' => $i['qty'], 'unit_price' => $m->price, 'subtotal' => $m->price * $i['qty'],
                     ]);
                 }
@@ -184,8 +239,15 @@ class PesananMakananController extends Controller
                 throw $e;
             }
 
-            // Tamu sudah check-out sejak kode kamar dicocokkan
-            return response()->json(['pesan' => KodeKamar::TIDAK_BOLEH, 'errors' => ['kamar' => [KodeKamar::TIDAK_BOLEH]]], 422);
+            // Status reservasi berubah sejak halaman dibuka (check-out, check-in, atau batal)
+            $pesan = AksesReservasi::TIDAK_BOLEH;
+
+            return response()->json(['pesan' => $pesan, 'errors' => ['kamar' => [$pesan]]], 422);
+        }
+
+        // Pesan nanti: kabar waktu disiapkan lewat WhatsApp
+        if ($jadwal) {
+            app(NotifikasiLayanan::class)->terjadwal($order);
         }
 
         if ($tagihKamar) {
@@ -200,7 +262,7 @@ class PesananMakananController extends Controller
 
             // Pesanan tetap tersimpan; tamu memilih metode lagi di halaman pesanan
             return response()->json([
-                'pesan' => 'Pesanan tersimpan, tetapi '.PembayaranMidtrans::METODE[$data['metode']][0].' sedang tidak dapat dipakai. Pilih metode lain di halaman pesanan.',
+                'pesan' => 'Pesanan tersimpan, tetapi '.PembayaranMidtrans::nama($data['metode']).' sedang tidak dapat dipakai. Pilih metode lain di halaman pesanan.',
                 'status_url' => $order->urlStatus(),
             ], 502);
         }
@@ -244,8 +306,10 @@ class PesananMakananController extends Controller
     public function bayar(Request $request, string $kode): JsonResponse
     {
         $order = $this->pesananDariTautan($request, $kode, izinLihat: true);
-        $metode = $request->validate(['metode' => ['required', Rule::in(array_keys(PembayaranMidtrans::METODE))]], [
-            'metode.*' => 'Pilih metode pembayaran.',
+        $makanan = $order->jenisLayanan() !== 'laundry';
+        $metode = $request->validate(['metode' => PembayaranMidtrans::aturan(true, $makanan ? PembayaranMidtrans::kecualiMakanan() : [])], [
+            'metode.required' => 'Pilih metode pembayaran.',
+            'metode.in' => PembayaranMidtrans::PESAN_NONAKTIF,
         ])['metode'];
         $this->midtrans->sinkronkan($order);
         $order = $order->fresh('invoice')->batalkanBilaKedaluwarsa();
@@ -256,7 +320,8 @@ class PesananMakananController extends Controller
         if (! $order->invoice) {
             return response()->json(['pesan' => 'Tagihan belum ada. Tunggu cucian ditimbang.'], 409);
         }
-        if ($order->status === 'cancelled') {
+        // Lewat batas bayar (masih dalam tenggang sebelum dibatalkan): tidak membuat transaksi baru
+        if ($order->status === 'cancelled' || ($makanan && $order->batasBayar()->isPast())) {
             return response()->json(['pesan' => 'Waktu pembayaran sudah habis. Silakan pesan ulang dari halaman Resto.'], 409);
         }
 
@@ -265,16 +330,25 @@ class PesananMakananController extends Controller
         } catch (Throwable $e) {
             Log::error('Tagihan Midtrans gagal dibuat', ['pesanan' => $order->order_code, 'metode' => $metode, 'pesan' => $e->getMessage()]);
 
-            return response()->json(['pesan' => PembayaranMidtrans::METODE[$metode][0].' sedang tidak dapat dipakai. Coba lagi atau pilih metode lain.'], 502);
+            return response()->json(['pesan' => PembayaranMidtrans::nama($metode).' sedang tidak dapat dipakai. Coba lagi atau pilih metode lain.'], 502);
         }
     }
 
     /** Dipanggil berkala oleh halaman pesanan selama tamu menyelesaikan pembayaran. */
+    /** Versi ringan pesanan makanan dan laundry untuk pemantau status; tanpa Midtrans. */
+    public function versi(Request $request, string $kode): JsonResponse
+    {
+        return response()->json(StatusTamu::pesanan($this->pesananDariTautan($request, $kode, izinLihat: true)))->header('Cache-Control', 'no-store');
+    }
+
     public function cek(Request $request, string $kode): JsonResponse
     {
         $order = $this->pesananDariTautan($request, $kode, izinLihat: true);
-        $this->midtrans->sinkronkan($order);
-        $order = $order->fresh('invoice')->batalkanBilaKedaluwarsa();
+        // Sudah lunas atau batal: dijawab tanpa menanyakan Midtrans
+        if (! $order->sudahDibayar() && $order->status !== 'cancelled') {
+            $this->midtrans->sinkronkan($order);
+            $order = $order->fresh('invoice')->batalkanBilaKedaluwarsa();
+        }
 
         return response()->json(['dibayar' => $order->sudahDibayar(), 'batal' => $order->status === 'cancelled']);
     }
@@ -294,6 +368,26 @@ class PesananMakananController extends Controller
     }
 
     /** Token di tautan. $izinLihat: izin lihat saja dari Cek Pesanan juga diterima (hanya bayar dan cek status). */
+    /** Tamu membatalkan pesanan terjadwal yang ditagihkan ke kamar, paling lambat 60 menit sebelum waktunya (token saja). */
+    public function batal(Request $request, string $kode): RedirectResponse
+    {
+        $order = $this->pesananDariTautan($request, $kode);
+        $hasil = KunciAksi::jalankan('batal-pesanan:'.$order->id, 30, function () use ($order) {
+            $order = ServiceOrder::whereKey($order->id)->lockForUpdate()->firstOrFail();
+            if ($order->jenisLayanan() !== 'makanan' || ! JadwalResto::bolehBatalTamu($order)) {
+                return false;
+            }
+            // Penanda dan waktunya dibaca halaman status (JadwalResto::waktuBatalTamu)
+            $order->update(['status' => 'cancelled', 'note' => JadwalResto::catatanBatalTamu($order->note)]);
+
+            return true;
+        });
+
+        return redirect($order->urlStatus())->with($hasil ? 'status' : 'error',
+            $hasil ? "Pesanan {$order->order_code} dibatalkan." : 'Pesanan tidak bisa dibatalkan lagi. Hubungi resepsionis untuk perubahan.');
+    }
+
+    /** Kunci reservasi pra-pesan: masih terkonfirmasi dan barisnya belum dibatalkan saat pesanan dibuat. */
     private function pesananDariTautan(Request $request, string $kode, bool $izinLihat = false): ServiceOrder
     {
         $order = ServiceOrder::dariKodeUrl($kode);

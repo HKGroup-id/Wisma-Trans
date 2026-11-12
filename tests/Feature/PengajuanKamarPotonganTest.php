@@ -66,18 +66,18 @@ class PengajuanKamarPotonganTest extends TestCase
         $this->dialog($this->ajukan())
             ->assertDontSee('data-kamar-bebas="103"', false)->assertDontSee('data-kamar-bebas="104"', false)
             ->assertSee('data-kamar-bebas="105"', false)->assertSee('data-kamar-bebas="101"', false)
-            ->assertSee('Standard Room')->assertSee('tersedia di tanggal ini')->assertDontSee('bisa dijual');
+            ->assertSee('Standard Room')->assertSee('data-tersedia', false)->assertDontSee('bisa dijual');
     }
 
     public function test_PK02_tombol_kamar_menampilkan_kasur_dan_saring_chip(): void
     {
         $layar = $this->dialog($this->ajukan())
-            ->assertSeeHtml('data-kelompok-kasur="twin_single"')->assertSeeHtml('data-kelompok-kasur="king"');
-        // Tombol kamar: nomor lalu jenis kasur di bawahnya
-        $this->assertMatchesRegularExpression('/data-kamar-bebas="101">\s*<input[^>]*>\s*<span[^>]*>101<\/span>\s*<span[^>]*>Twin Single<\/span>/', $layar->html());
+            ->assertSeeHtml('data-kasur="twin_single"')->assertSeeHtml('data-kasur="king"')->assertSee('data-legenda', false);
+        // Kartu kamar (sama dengan Reservasi Langsung): nomor, jenis kasur, lalu label status berwarna
+        $this->assertMatchesRegularExpression('/data-kamar-bebas="101"[^>]*>\s*<input[^>]*>\s*<span[^>]*>101<\/span>\s*<span[^>]*>Twin Single<\/span>\s*<span[^>]*data-status-ubin>Siap<\/span>/', $layar->html());
         $this->assertMatchesRegularExpression('/Semua.*Twin Single.*Double Bed.*Queen Bed.*Twin Double.*King Bed/s', $layar->html());
         $layar->set('saringKasur', 'king')
-            ->assertDontSee('data-kelompok-kasur="twin_single"', false)->assertDontSee('data-kamar-bebas="101"', false);
+            ->assertDontSee('data-kasur="twin_single"', false)->assertDontSee('data-kamar-bebas="101"', false);
         $king = Room::where('bed_type', 'king')->where('status', '!=', 'maintenance')->pluck('room_number');
         foreach ($king as $n) {
             $layar->assertSee('data-kamar-bebas="'.$n.'"', false);

@@ -4,7 +4,7 @@
 --}}
 <section class="rounded border border-cream-300 bg-cream-100 px-4 py-3 text-[13px]" data-pola-rombongan>
     <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <div class="wt-field-label">Pola rombongan{{ ! empty($nama) ? ' '.$nama : '' }}</div>
+        <div class="wt-field-label">Pola rombongan{{ ! empty($nama) ? ' '.$nama : '' }} @include('livewire.staf.partials.info-rekomendasi')</div>
         <span class="text-[12px] text-ink-500">{{ $pola['rombongan'] }} kunjungan selesai</span>
     </div>
     @if ($pola['rombongan'] === 0)
@@ -16,14 +16,14 @@
             <div><dt class="inline text-ink-500">Menu terbanyak:</dt> <dd class="inline m-0">{{ collect($pola['menu'])->map(fn ($m) => $m['nama'].' ('.$m['pesanan'].'×)')->join(', ') ?: '—' }}</dd></div>
             <div><dt class="inline text-ink-500">Memakai laundry:</dt> <dd class="inline m-0">{{ $pola['laundry'] }} dari {{ $pola['rombongan'] }} rombongan</dd></div>
         </dl>
-        @if ($pola['rekomendasi'])
-            <ul class="m-0 mt-2 flex list-none flex-col gap-1 p-0" data-rekomendasi-rombongan>
-                @foreach ($pola['rekomendasi'] as $saran)
-                    <li class="flex items-start gap-2"><x-staf.ikon nama="bintang" ukuran="14" class="mt-0.5 text-clay-500" />{{ $saran }}</li>
-                @endforeach
-            </ul>
-        @elseif ($pola['rombongan'] < \App\Services\Pelanggan\ProfilPelanggan::MIN_KUNJUNGAN)
-            <p class="m-0 mt-2 text-[12px] text-ink-500">Rekomendasi muncul setelah 2 kunjungan rombongan.</p>
+        @if ($pola['rekomendasi'] || $pola['coba'])
+            <div class="mt-2">@include('livewire.staf.partials.daftar-saran', ['kebiasaan' => $pola['rekomendasi'], 'coba' => $pola['coba'], 'alasan' => $pola['coba_alasan'] ?? [], 'data' => 'data-rekomendasi-rombongan'])</div>
         @endif
+        @if (! $pola['rekomendasi'] && $pola['rombongan'] < \App\Services\Pelanggan\ProfilPelanggan::MIN_KUNJUNGAN)
+            <p class="m-0 mt-2 text-[12px] text-ink-500" data-catatan-pola>Pola kebiasaan akan muncul setelah instansi ini menyelesaikan 2 kunjungan rombongan.</p>
+        @endif
+    @endif
+    @if ($pola['rombongan'] === 0 && $pola['coba'])
+        <div class="mt-2">@include('livewire.staf.partials.daftar-saran', ['coba' => $pola['coba'], 'alasan' => $pola['coba_alasan'] ?? []])</div>
     @endif
 </section>

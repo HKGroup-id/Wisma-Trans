@@ -5,7 +5,9 @@ namespace Tests\Feature;
 use App\Contracts\BayarOnline;
 use App\Livewire\Staf\Layanan\PapanPesanan;
 use App\Livewire\Staf\Reservasi\CheckOut;
-use App\Livewire\Staf\Reservasi\DaftarReservasi;
+use App\Livewire\Staf\Reservasi\DetailReservasi;
+use App\Livewire\Staf\Keuangan\Nota as NotaKeuangan;
+use App\Livewire\Staf\Reservasi\ProsesCheckOut;
 use App\Models\Customer;
 use App\Models\Institution;
 use App\Models\Invoice;
@@ -20,7 +22,7 @@ use App\Services\Layanan\LaundryService;
 use App\Services\Layanan\PesananMakananService;
 use App\Services\Reservasi\CheckOutService;
 use App\Services\Reservasi\FolioService;
-use App\Services\Reservasi\KodeKamar;
+use App\Services\Reservasi\AksesReservasi;
 use App\Services\Reservasi\ReservasiService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -123,7 +125,7 @@ class CheckOutTest extends TestCase
         $r = $layanan->ajukanInstansi($pic, $i, CarbonImmutable::parse('2026-10-06'), CarbonImmutable::parse('2026-10-08'), 1, 'Pemeliharaan jaringan', null);
         $layanan->setujui($r, $i, [['room_id' => $this->kamar('107')->id, 'price' => 300000]], null, $skemaLayanan, null, $this->akun('manager'));
         $r = $r->fresh();
-        $layanan->checkIn($r, [], false, null, $this->akun('fo'), $r->access_token);
+        $layanan->checkIn($r, [], false, null, $this->akun('fo'), $r->kodeBuktiMentah());
 
         return $r->fresh();
     }
@@ -148,10 +150,93 @@ class CheckOutTest extends TestCase
 
     private function layar(Reservation $r)
     {
-        return Livewire::actingAs($this->akun('fo'))->test(CheckOut::class)->call('open', $r->id);
+        return Livewire::actingAs($this->akun('fo'))->test(ProsesCheckOut::class, ['kode' => $r->reservation_code]);
     }
 
     /* ---------------- Tes ---------------- */
+
+    /* ---------- Halaman check-out (bukan modal) ---------- */
+
+    public function test_H01_daftar_membuka_halaman_check_out_bukan_modal(): void
+    {
+        $r = $this->perorangan();
+        $url = route('staf.check-out.proses', ['kode' => $r->reservation_code]);
+        $this->assertStringEndsWith('/staf/check-out/'.$r->reservation_code, $url);
+
+        // Daftar: baris dan tombol menuju halaman; tidak ada modal check-out lagi
+        $daftar = $this->actingAs($this->akun('fo'))->get(route('staf.check-out'))->assertOk()
+            ->assertSee('href="'.e($url).'"', false)->assertSee('data-buka-check-out', false)
+            ->assertDontSee('role="dialog" aria-modal="true" aria-labelledby="co-judul"', false);
+        $this->assertFalse(method_exists(CheckOut::class, 'open'));
+
+        // Halaman: breadcrumb Panel › Reservasi › Check-out › kode, tautan kembali, kepala
+        $this->get($url)->assertOk()
+            ->assertSeeInOrder(['Panel', 'Reservasi', 'Check-out', $r->reservation_code])
+            ->assertSee('← Kembali ke daftar check-out')->assertSee('Check-out '.$r->reservation_code)
+            ->assertSee('Hasan Basri')->assertSee('Perorangan')->assertSee('data-ringkasan-check-out', false)->assertSee('data-daftar-periksa', false);
+        // Izin sama dengan daftar: Housekeeping ditolak
+        $this->actingAs($this->akun('hk'))->get($url)->assertForbidden();
+
+        // Setelah check-out terakhir: kembali ke daftar dengan toast dan tawaran cetak/kirim nota
+        Carbon::setTestNow('2026-10-09 10:00:00');
+        $this->layar($r)->set('jumlah', '')->set('diterima', '99999999')->call('bayar')->call('checkOut')->assertHasNoErrors()
+            ->assertRedirect(route('staf.check-out'));
+        $this->assertSame($r->reservation_code.' sudah check-out', session('status'));
+        session()->flash('checkout_selesai', $r->id);
+        Livewire::actingAs($this->akun('fo'))->test(CheckOut::class)->assertSee('data-tawaran-nota', false)
+            ->assertSee($r->reservation_code.' sudah check-out.')->assertSee('Cetak nota')->assertSee('Kirim nota (WhatsApp)');
+        // Reservasi yang sudah check-out tidak bisa dibuka lagi di halaman proses
+        $this->actingAs($this->akun('fo'))->get($url)->assertRedirect(route('staf.check-out'));
+    }
+
+    public function test_H02_tombol_check_out_nonaktif_sampai_syarat_terpenuhi(): void
+    {
+        $r = $this->perorangan();
+        $o = $this->laundry($r, '106', null);
+        Carbon::setTestNow('2026-10-09 10:00:00');
+
+        $layar = $this->layar($r)->assertViewHas('bolehCheckOut', false)
+            ->assertSee('Timbang sekarang')->assertSee('href="'.e(route('staf.laundry', ['cari' => $o->order_code])).'"', false)
+            // Sisa termasuk perkiraan berat laundry (3 kg)
+            ->assertSee('Lunasi sisa Rp585.000 dan timbang laundry terlebih dahulu.')
+            ->assertSeeHtml('data-periksa="belum"');
+
+        // Lunas (jumlah dengan pemisah ribuan) tetapi laundry belum ditimbang: masih nonaktif
+        $layar->set('jumlah', '585.000')->set('metode', 'cash')->set('diterima', '99999999')->call('bayar')->assertHasNoErrors()
+            ->assertViewHas('bolehCheckOut', false)->assertSee('Timbang laundry terlebih dahulu.');
+        // Laundry ditimbang: tombol aktif
+        app(LaundryService::class)->timbang($o->fresh(), 3, $this->akun('hk'));
+        $layar->call('$refresh')->assertViewHas('bolehCheckOut', true)->assertDontSee('data-syarat-check-out', false);
+        $layar->call('checkOut')->assertHasNoErrors();
+        $this->assertSame('checked_out', $r->fresh()->status);
+    }
+
+    public function test_H03_bebaskan_biaya_terlambat_wajib_alasan_dan_mengurangi_total(): void
+    {
+        $r = $this->langsung(['107']);
+        Carbon::setTestNow('2026-10-08 13:00:00');
+        $b = $this->baris($r, '107');
+
+        $layar = $this->layar($r)->assertSee('data-lencana-terlambat', false)->assertSee('Terlambat · batas 8 Okt, 12.00');
+        $total = $layar->viewData('f')['total'];
+        $layar->set("bebas.{$b->id}", true)->assertSee('Alasan pembebasan (wajib)');
+        $this->assertSame($total - FolioService::biayaTerlambat(), $layar->viewData('f')['total']);
+        $layar->set('jumlah', '')->set('diterima', '99999999')->call('bayar')->call('checkOut')->assertHasErrors("alasan.{$b->id}");
+        $layar->set("alasan.{$b->id}", 'Menunggu jemputan')->call('checkOut')->assertHasNoErrors();
+        $this->assertSame(0, $r->fresh()->stayInvoice->items()->where('item_type', 'late_checkout')->count());
+    }
+
+    public function test_H04_instansi_masuk_piutang_tanpa_formulir_pembayaran(): void
+    {
+        $r = $this->instansi(['default_billing_scheme' => 'due_after_checkout', 'due_days' => 14]);
+        Carbon::setTestNow('2026-10-08 10:00:00');
+
+        $this->layar($r)->assertSee('Ditagihkan ke instansi')->assertSee('data-kartu-kredit', false)->assertSee('Rp600.000')->assertSee('Instansi · PT PLN UP3 Palopo')
+            ->assertDontSee('data-pembayaran-check-out', false)->assertViewHas('bolehCheckOut', true)
+            ->call('checkOut')->assertHasNoErrors()->assertRedirect(route('staf.check-out'));
+        $nota = $r->fresh()->stayInvoice;
+        $this->assertSame(['credit', 600000.0, 0.0], [$nota->payment_term, (float) $nota->total_amount, (float) $nota->paid_amount]);
+    }
 
     public function test_C01_perorangan_folio_lunas_lalu_check_out(): void
     {
@@ -168,12 +253,12 @@ class CheckOutTest extends TestCase
         $this->assertContains('Laundry '.$o3->order_code.' (3 kg)', $f['layanan']->pluck('deskripsi')->all());
 
         Carbon::setTestNow('2026-10-09 10:00:00');
-        $layar = $this->layar($r)->assertSee('Sisa tagihan Rp690.000 belum dibayar.');
+        $layar = $this->layar($r)->assertSee('Sisa Rp690.000 belum dibayar')->assertSee('Lunasi sisa Rp690.000 terlebih dahulu.');
         $layar->call('checkOut')->assertHasErrors('status');
         $this->assertSame('checked_in', $r->fresh()->status);
         $this->assertNull($o1->fresh()->invoice_id);
 
-        $layar->set('jumlah', '')->set('metode', 'cash')->call('bayar')->assertHasNoErrors();
+        $layar->set('jumlah', '')->set('metode', 'cash')->set('diterima', '99999999')->call('bayar')->assertHasNoErrors();
         $layar->call('checkOut')->assertHasNoErrors();
 
         $r->refresh();
@@ -199,7 +284,7 @@ class CheckOutTest extends TestCase
         $f = app(FolioService::class)->rincian($r);
         $this->assertContains("Laundry {$o->order_code} belum ditimbang", $f['penghalang']);
         $this->layar($r)->assertSee("Laundry {$o->order_code} belum ditimbang")
-            ->set('jumlah', '')->call('bayar')->call('checkOut')->assertHasErrors('status');
+            ->set('jumlah', '')->set('diterima', '99999999')->call('bayar')->call('checkOut')->assertHasErrors('status');
         $this->assertSame('checked_in', $r->fresh()->status);
     }
 
@@ -223,7 +308,7 @@ class CheckOutTest extends TestCase
         }
 
         $layar = $this->layar($r)->set("bebas.{$b108->id}", true)->set("alasan.{$b108->id}", 'Menunggu jemputan, disetujui Manager');
-        $layar->set('jumlah', '')->call('bayar')->assertHasNoErrors()->call('checkOut')->assertHasNoErrors();
+        $layar->set('jumlah', '')->set('diterima', '99999999')->call('bayar')->assertHasNoErrors()->call('checkOut')->assertHasNoErrors();
 
         $nota = $r->fresh()->stayInvoice;
         $telat = $nota->items()->where('item_type', 'late_checkout')->get();
@@ -306,7 +391,7 @@ class CheckOutTest extends TestCase
         $layanan = app(ReservasiService::class);
         $r = $layanan->ajukanInstansi($pic, $i, CarbonImmutable::parse('2026-10-06'), CarbonImmutable::parse('2026-10-08'), 1, null, null);
         $layanan->setujui($r, $i, [['room_id' => $this->kamar('108')->id, 'price' => 300000]], null, 'satu_nota', null, $this->akun('manager'));
-        $layanan->checkIn($r->fresh(), [], false, null, $this->akun('fo'), $r->fresh()->access_token);
+        $layanan->checkIn($r->fresh(), [], false, null, $this->akun('fo'), $r->fresh()->kodeBuktiMentah());
         Carbon::setTestNow('2026-10-08 10:00:00');
 
         return $r->fresh();
@@ -333,9 +418,9 @@ class CheckOutTest extends TestCase
         $o2 = $this->makanan($lain, '108', 3);
         Carbon::setTestNow('2026-10-08 10:00:00');
 
-        $layar = $this->layar($lain->fresh())->assertSee('Sisa tagihan Rp105.000 belum dibayar.');
+        $layar = $this->layar($lain->fresh())->assertSee('Sisa Rp105.000 belum dibayar');
         $layar->call('checkOut')->assertHasErrors('status');
-        $layar->set('notaBayar', 'service')->set('jumlah', '')->set('metode', 'qris')->call('bayar')->assertHasNoErrors()
+        $layar->set('notaBayar', 'service')->set('jumlah', '')->set('metode', 'qris')->set('referensi', '401234567890')->call('bayar')->assertHasNoErrors()
             ->call('checkOut')->assertHasNoErrors();
         $layanan = app(FolioService::class)->notaLayanan($lain->fresh());
         $this->assertSame(['immediate', null, 'paid', 105000.0], [$layanan->payment_term, $layanan->institution_id, $layanan->status, (float) $layanan->total_amount]);
@@ -368,13 +453,13 @@ class CheckOutTest extends TestCase
         $r = $this->perorangan();
         $baris = $r->rooms->first();
         Carbon::setTestNow('2026-10-09 10:00:00');
-        $this->layar($r)->set('jumlah', '')->call('bayar')->call('checkOut')->assertHasNoErrors();
+        $this->layar($r)->set('jumlah', '')->set('diterima', '99999999')->call('bayar')->call('checkOut')->assertHasNoErrors();
 
-        // Kode kamar yang masih tersimpan di session tidak bisa dipakai lagi
-        $this->withSession([KodeKamar::SESI => $r->id])->postJson(route('resto.pesan'), [
+        // Reservasi dari tautan yang masih tersimpan di session tidak bisa dipakai lagi
+        $this->withSession([AksesReservasi::SESI => $r->id])->postJson(route('resto.pesan'), [
             'items' => [['id' => $this->nasi->id, 'qty' => 1]], 'serving_type' => 'room_service',
             'reservation_room_id' => $baris->id, 'tagih' => 'kamar',
-        ])->assertStatus(422)->assertJsonPath('pesan', KodeKamar::TIDAK_BOLEH);
+        ])->assertStatus(422)->assertJsonPath('pesan', AksesReservasi::TIDAK_BOLEH);
 
         $this->expectException(ValidationException::class);
         app(LaundryService::class)->terima($r->customer, $baris->fresh(), true, 2, null);
@@ -384,7 +469,7 @@ class CheckOutTest extends TestCase
     {
         $r = $this->perorangan(ktp: true);
         Carbon::setTestNow('2026-10-09 10:00:00');
-        $layar = $this->layar($r)->assertSee('KTP sudah dikembalikan')->set('jumlah', '')->call('bayar');
+        $layar = $this->layar($r)->assertSee('KTP sudah dikembalikan')->set('jumlah', '')->set('diterima', '99999999')->call('bayar');
         $layar->call('checkOut')->assertHasErrors('ktp');
         $this->assertSame('checked_in', $r->fresh()->status);
 
@@ -398,9 +483,11 @@ class CheckOutTest extends TestCase
     {
         $r = $this->perorangan();
         Carbon::setTestNow('2026-10-09 10:00:00');
-        $layar = $this->layar($r)->call('mulaiQris')->assertHasNoErrors()->assertSee('Rp540.000');
-        $qris = $layar->get('qris');
+        // Halaman check-out tidak lagi membuat QRIS dinamis; pelunasan dicatat manual. QRIS Midtrans tetap ada di menu Nota.
+        $this->layar($r)->assertDontSee('QRIS (Midtrans)')->assertSee('Pembayaran di meja');
         $nota = $r->stayInvoice;
+        $layar = Livewire::actingAs($this->akun('fo'))->test(NotaKeuangan::class)->call('open', $nota->id)->call('mulaiQris')->assertHasNoErrors();
+        $qris = $layar->get('qris');
         $this->assertSame([540000, 'WT-INV'.str_replace('/', '', substr($nota->invoice_number, 4)).'-UJI0'], [$qris['jumlah'], $qris['order_id']]);
 
         // Order id yang tidak pernah dibuat untuk nota ini diabaikan
@@ -411,7 +498,8 @@ class CheckOutTest extends TestCase
         $this->assertSame(['settlement', 'success', 'online', 540000.0, null], [$bayar->payment_purpose, $bayar->status, $bayar->channel, (float) $bayar->amount, $bayar->note]);
         $this->assertSame(['paid', 1080000.0], [$nota->fresh()->status, (float) $nota->fresh()->paid_amount]);
 
-        $layar->call('cekQris')->assertSet('qris', null)->call('checkOut')->assertHasNoErrors();
+        $layar->call('cekQris')->assertSet('qris', null);
+        $this->layar($r)->call('checkOut')->assertHasNoErrors();
         $this->assertSame('checked_out', $r->fresh()->status);
     }
 
@@ -422,10 +510,9 @@ class CheckOutTest extends TestCase
         $this->makanan($r, '107', 4);
         Carbon::setTestNow('2026-10-07 10:00:00');
 
-        $layar = $this->layar($r)->call('mulaiQris');
-        $qris = $layar->get('qris');
+        $qris = Livewire::actingAs($this->akun('fo'))->test(NotaKeuangan::class)->call('open', $r->stayInvoice->id)->call('mulaiQris')->get('qris');
         $this->assertSame(500000, $qris['jumlah']);
-        $layar->set('jumlah', '200000')->set('metode', 'cash')->call('bayar')->assertHasNoErrors();
+        $this->layar($r)->set('jumlah', '200000')->set('metode', 'cash')->set('diterima', '99999999')->call('bayar')->assertHasNoErrors();
         $nota = $r->stayInvoice;
         $this->assertSame(300000.0, app(FolioService::class)->rincian($r->fresh())['sisa']);
 
@@ -451,9 +538,9 @@ class CheckOutTest extends TestCase
         $r = $this->perorangan();
         Carbon::setTestNow('2026-10-09 10:00:00');
 
-        Livewire::actingAs($this->akun('manager'))->test(CheckOut::class)->call('open', $r->id)->assertSee($r->reservation_code)
+        Livewire::actingAs($this->akun('manager'))->test(ProsesCheckOut::class, ['kode' => $r->reservation_code])->assertSee($r->reservation_code)
             ->call('checkOut')->assertForbidden();
-        Livewire::actingAs($this->akun('manager'))->test(CheckOut::class)->call('open', $r->id)->set('jumlah', '')->call('bayar')->assertForbidden();
+        Livewire::actingAs($this->akun('manager'))->test(ProsesCheckOut::class, ['kode' => $r->reservation_code])->set('jumlah', '')->set('diterima', '99999999')->call('bayar')->assertForbidden();
         $this->actingAs($this->akun('hk'))->get(route('staf.check-out'))->assertForbidden();
         $this->actingAs($this->akun('fnb'))->get(route('staf.check-out'))->assertForbidden();
         $this->assertSame('checked_in', $r->fresh()->status);
@@ -464,7 +551,7 @@ class CheckOutTest extends TestCase
         $r = $this->perorangan();
         $o = $this->makanan($r, '106', 2);
         Carbon::setTestNow('2026-10-09 10:00:00');
-        $this->layar($r)->set('jumlah', '')->call('bayar')->call('checkOut')->assertHasNoErrors();
+        $this->layar($r)->set('jumlah', '')->set('diterima', '99999999')->call('bayar')->call('checkOut')->assertHasNoErrors();
         $nota = $r->fresh()->stayInvoice;
         $o->refresh();
 
@@ -489,7 +576,7 @@ class CheckOutTest extends TestCase
 
         $this->get($r->urlStatus())->assertOk()->assertSee('Tagihan sementara')
             ->assertSee('Makanan '.$o->order_code.' (2 item)')->assertSee('Rp1.150.000')->assertSee('Rp540.000');
-        Livewire::actingAs($this->akun('fo'))->test(DaftarReservasi::class)->call('open', $r->id)
+        Livewire::actingAs($this->akun('fo'))->test(DetailReservasi::class, ['kode' => $r->reservation_code])
             ->assertSee('Tagihan sementara')->assertSee('Rp610.000');
     }
 }

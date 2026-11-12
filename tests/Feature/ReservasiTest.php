@@ -92,7 +92,8 @@ class ReservasiTest extends TestCase
 
         $this->online(['FAM' => 5]);
         $this->assertSame(0, $sisa()[$this->tipe('FAM')->id]);
-        $this->galat(fn () => $this->online(['FAM' => 1]), 'Family Room sudah penuh pada tanggal itu.');
+        // Saat disimpan (halaman tamu masih menunjukkan tersedia): kamar baru saja diambil pemesanan lain
+        $this->galat(fn () => $this->online(['FAM' => 1]), 'Maaf, Family Room baru saja dipesan tamu lain. Silakan pilih jenis kasur atau tanggal lain.');
         $this->galat(fn () => $this->online(['STD' => 10]), 'Standard Room tinggal 9 kamar pada tanggal itu.');
         // Tanggal yang tidak beririsan tetap bisa
         $this->assertSame('pending_payment', $this->online(['FAM' => 1], '2026-10-13', '2026-10-14')->status);
@@ -115,7 +116,7 @@ class ReservasiTest extends TestCase
         $this->assertSame(['cancelled'], $r->rooms->pluck('status')->unique()->values()->all());
         $this->assertSame('cancelled', $r->stayInvoice->status);
         $this->assertSame('expired', Payment::sole()->status);
-        $this->assertDatabaseHas('reservation_logs', ['reservation_id' => $r->id, 'status' => 'cancelled', 'note' => 'Batal otomatis: uang muka tidak dibayar dalam 24 jam']);
+        $this->assertDatabaseHas('reservation_logs', ['reservation_id' => $r->id, 'status' => 'cancelled', 'note' => 'Batal otomatis: uang muka tidak dibayar sampai Rabu, 7 Okt 2026 pukul 10.00 WITA']);
         $this->assertSame(5, app(KetersediaanKamar::class)->sisa($this->tgl('2026-10-10'), $this->tgl('2026-10-13'))[$this->tipe('FAM')->id]);
     }
 
@@ -148,20 +149,21 @@ class ReservasiTest extends TestCase
         return $r->fresh();
     }
 
-    public function test_R05_batal_lebih_dari_sehari_sebelum_kedatangan_uang_muka_kembali_separuh(): void
+    public function test_R05_batal_sebelum_batas_uang_muka_dikembalikan_penuh(): void
     {
-        // Uang muka Rp180.000 → kembali Rp90.000
+        // Uang muka Rp180.000 → dikembalikan penuh
         $r = $this->dibayar($this->online(['STD' => 1], '2026-10-10', '2026-10-11'));
-        $this->assertSame(90000.0, $this->reservasi->batalkan($r, 'Rencana berubah', null));
+        $this->assertSame(180000.0, $this->reservasi->batalkan($r, 'Rencana berubah', null));
         $r->refresh();
         $this->assertSame('cancelled', $r->status);
-        $this->assertStringContainsString('dana kembali 50% dari uang muka (Rp90.000)', $r->logs()->latest('id')->first()->note);
+        $this->assertStringContainsString('uang muka dikembalikan penuh (Rp180.000)', $r->logs()->latest('id')->first()->note);
 
-        // H-1: uang muka hangus
+        // H-1 lewat pukul 14.00: uang muka tidak dikembalikan
         $r2 = $this->dibayar($this->online(['STD' => 1], '2026-10-07', '2026-10-08', $this->tamu('Dian Permata', '081388776655')));
         $this->assertSame(1, $this->reservasi->hariMenujuKedatangan($r2));
+        Carbon::setTestNow('2026-10-06 14:01:00');
         $this->assertSame(0.0, $this->reservasi->batalkan($r2, null, $this->akun('fo')));
-        $this->assertStringContainsString('uang muka hangus', $r2->logs()->latest('id')->first()->note);
+        $this->assertStringContainsString('uang muka tidak dikembalikan', $r2->logs()->latest('id')->first()->note);
     }
 
     public function test_R06_ubah_tanggal_harga_tetap_dan_dicatat(): void
@@ -169,28 +171,28 @@ class ReservasiTest extends TestCase
         $r = $this->dibayar($this->online(['FAM' => 1], '2026-10-10', '2026-10-12'));
         $this->tipe('FAM')->update(['base_price' => 600000]);
 
-        $this->reservasi->ubahTanggal($r, $this->tgl('2026-10-15'), $this->tgl('2026-10-17'), null);
+        $this->reservasi->ubahReservasi($r, $this->tgl('2026-10-15'), $this->tgl('2026-10-17'), [], null);
 
         $r->refresh()->load('rooms');
         $this->assertSame('2026-10-15', $r->masuk()->toDateString());
         $this->assertSame(550000.0, (float) $r->rooms->first()->price_per_night);
         $this->assertSame(1100000.0, (float) $r->stayInvoice->total_amount);
-        $this->assertSame('Tanggal diubah dari 10–12 Okt 2026 menjadi 15–17 Okt 2026, harga tetap', $r->logs()->latest('id')->first()->note);
+        $this->assertSame('Reservasi diubah: tanggal 10–12 Okt 2026 → 15–17 Okt 2026; total Rp1.100.000 → Rp1.100.000', $r->logs()->latest('id')->first()->note);
 
-        // Kurang dari dua hari sebelum kedatangan tidak boleh
-        Carbon::setTestNow('2026-10-14 09:00:00');
-        $this->galat(fn () => $this->reservasi->ubahTanggal($r, $this->tgl('2026-10-20'), $this->tgl('2026-10-21'), null),
-            'Tanggal hanya bisa diubah lebih dari 1 hari sebelum kedatangan.');
+        // Lewat batas ubah tanggal (H-1 pukul jam check-in) tidak boleh oleh tamu
+        Carbon::setTestNow('2026-10-14 14:01:00');
+        $this->galat(fn () => $this->reservasi->ubahReservasi($r->fresh(), $this->tgl('2026-10-20'), $this->tgl('2026-10-22'), [], null),
+            'Batas ubah tanggal sudah lewat (Rabu, 14 Okt 2026 pukul 14.00 WITA). Hubungi resepsionis.');
     }
 
     public function test_R07_tamu_tidak_datang_ditandai_no_show(): void
     {
         $r = $this->dibayar($this->online(['STD' => 1], '2026-10-06', '2026-10-07'));
 
-        Carbon::setTestNow('2026-10-06 23:00:00');
+        Carbon::setTestNow('2026-10-07 11:59:00');
         $this->assertSame(0, $this->reservasi->tandaiTidakDatang());
 
-        Carbon::setTestNow('2026-10-07 00:05:00');
+        Carbon::setTestNow('2026-10-07 12:00:00');
         $this->artisan('reservasi:tandai-tidak-datang')->assertSuccessful();
         $r->refresh();
         $this->assertSame('no_show', $r->status);

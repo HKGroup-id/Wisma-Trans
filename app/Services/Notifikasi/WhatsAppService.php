@@ -2,6 +2,7 @@
 
 namespace App\Services\Notifikasi;
 
+use App\Support\KesehatanSistem;
 use App\Support\Phone;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -36,11 +37,15 @@ class WhatsAppService
                 ->post('https://api.fonnte.com/send', ['target' => $nomor, 'message' => $pesan, 'countryCode' => '62']);
 
             if ($jawab->successful() && $jawab->json('status') !== false) {
+                KesehatanSistem::catatWhatsApp(true, 'Terkirim');
+
                 return true;
             }
             Log::warning('WhatsApp gagal dikirim', ['tujuan' => $nomor, 'jawaban' => $jawab->body()]);
+            KesehatanSistem::catatWhatsApp(false, (string) ($jawab->json('reason') ?? 'HTTP '.$jawab->status()));
         } catch (Throwable $e) {
             Log::warning('WhatsApp gagal dikirim', ['tujuan' => $nomor, 'pesan' => $e->getMessage()]);
+            KesehatanSistem::catatWhatsApp(false, 'Tidak terhubung ke Fonnte');
         }
 
         return false;

@@ -87,7 +87,7 @@
                 <input type="number" name="interval_months" x-model="isi.interval_months" @input="hapus('interval_months')" min="1" max="24" class="wt-input" :class="pesan('interval_months') && 'is-invalid'">
             </x-staf.field>
             <x-staf.field nama="next_due_date" label="Tanggal perawatan pertama" label-ubah="Perawatan berikutnya" bantuan="Tanggal perawatan berikutnya dihitung otomatis dari tanggal perawatan terakhir ditambah interval.">
-                <input type="date" name="next_due_date" x-model="isi.next_due_date" @input="hapus('next_due_date')" class="wt-input" :class="pesan('next_due_date') && 'is-invalid'">
+                <x-input-tanggal name="next_due_date" x-model="isi.next_due_date" @input="hapus('next_due_date')" label="Tanggal perawatan" />
             </x-staf.field>
         </div>
         <x-staf.field nama="vendor_name" label="Vendor langganan (opsional)">
@@ -113,7 +113,7 @@
                     </div>
                     <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
                         <x-staf.field nama="tanggal" label="Tanggal perawatan">
-                            <input type="date" name="tanggal" value="{{ today()->toDateString() }}" max="{{ today()->toDateString() }}" class="wt-input" :class="pesan('tanggal') && 'is-invalid'" @input="hapus('tanggal')">
+                            <x-input-tanggal name="tanggal" :value="today()->toDateString()" :max="today()->toDateString()" @input="hapus('tanggal')" label="Tanggal perawatan" />
                         </x-staf.field>
                         <x-staf.field nama="pengerja" label="Dikerjakan oleh" tag="div">
                             <input type="hidden" name="pengerja" :value="pengerja">

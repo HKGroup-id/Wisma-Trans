@@ -1,229 +1,401 @@
 @php
+    use App\Services\Layanan\JadwalResto;
     use App\Services\Layanan\PesananMakananService as PM;
+    use Illuminate\Support\Str;
 
     $rp = fn ($n) => 'Rp'.number_format((float) $n, 0, ',', '.');
     $galatKeranjang = collect($errors->getMessages())->filter(fn ($p, $k) => str_starts_with($k, 'keranjang'))->flatten()->unique();
-    // Bahasa kasir sehari-hari; nilai yang dikirim tetap kunci ServiceOrder::SERVING
+    // Bahasa kasir sehari-hari; nilai yang dikirim tetap kunci ServiceOrder::SERVING. Antar ke kamar hanya untuk tamu menginap.
     $pilihanSaji = collect(['dine_in' => 'Makan di sini', 'take_away' => 'Dibungkus', 'room_service' => 'Antar ke kamar'])
         ->only($jenis === 'kamar' ? ['dine_in', 'take_away', 'room_service'] : ['dine_in', 'take_away']);
     $bayarSekarang = $jenis === 'luar' || $tagih === 'sekarang';
+    // Latar lembut pengganti foto, menurut kategori menu
+    $warnaKategori = fn (?string $g) => match (true) {
+        Str::contains(Str::lower((string) $g), ['jus']) => '#F1DDB0',
+        Str::contains(Str::lower((string) $g), ['sayur']) => '#DDE3CB',
+        Str::contains(Str::lower((string) $g), ['kopi', 'teh', 'minum']) => '#E3D2C0',
+        Str::contains(Str::lower((string) $g), ['camilan', 'snack', 'kue']) => '#EADCC9',
+        default => '#E9D5BE',
+    };
+    $kamarDipilih = $jenis === 'kamar' && $kamar !== '' ? $kamarTerisi->get((int) $kamar) : null;
+    // Alasan tombol simpan nonaktif yang diketahui server; nama dan nomor HP tamu luar diperiksa di peramban saat diketik
+    $alasanServer = match (true) {
+        ! $keranjang => 'Keranjang masih kosong',
+        $jenis === 'kamar' && ! $kamarDipilih => 'Pilih kamar tamu',
+        default => '',
+    };
+    $pil = 'inline-flex min-h-9 items-center rounded-full border px-3 py-1.5 text-[13px] transition-colors';
+    $pilAktif = 'border-[#2B211A] font-semibold text-[#2B211A]';
+    $pilPasif = 'border-[#EEE6DA] text-[#8C7764] hover:text-[#2B211A]';
 @endphp
 
-{{-- --kepala: tinggi header panel staf (diukur, ikut berubah saat ukuran layar berubah); dipakai pencarian dan panel Pesanan yang menempel --}}
-<div x-data="{ kepala: 80 }" :style="{ '--kepala': kepala + 'px' }" class="max-lg:pb-40"
-     x-init="const h = document.querySelector('.wt-konten > header'); const ukur = () => kepala = h?.offsetHeight || 80; ukur(); h && new ResizeObserver(ukur).observe(h)">
-    <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_400px]" x-data="{ lembar: false }">
-        {{-- Menu --}}
+{{-- --kepala: tinggi header panel staf (diukur), dipakai bagian atas dan panel Pesanan yang menempel di bawahnya.
+     isi: nama dan nomor HP tamu luar dicerminkan ke Alpine supaya tombol simpan langsung aktif saat keduanya terisi. --}}
+<div x-data="{ kepala: 80, lembar: false, isi: { nama: @js($nama), hp: @js($hp) } }" :style="{ '--kepala': kepala + 'px' }"
+     x-init="const h = document.querySelector('.wt-konten > header'); const ukur = () => kepala = h?.offsetHeight || 80; ukur(); h && new ResizeObserver(ukur).observe(h)"
+     x-on:keydown.slash.window="if (! $event.target.closest('input, textarea, select, [contenteditable]')) { $event.preventDefault(); $refs.cari.focus() }"
+     class="-m-4 min-h-[calc(100dvh-var(--kepala,80px))] bg-[#FAF7F2] p-4 text-[#2B211A] max-lg:pb-44 sm:-m-6 sm:p-6 sm:max-lg:pb-44" data-kasir>
+    <div class="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
+        {{-- Kolom menu --}}
         <div class="min-w-0">
-            {{-- Menempel di bawah header saat menu digulir; latar sama dengan halaman supaya kartu tidak terlihat di belakangnya --}}
-            <div class="sticky top-[var(--kepala,80px)] z-20 -mt-3 mb-1 bg-cream-100 pb-3 pt-3" data-cari-kasir>
-                <label class="relative block w-full">
-                    <span class="sr-only">Cari menu</span>
-                    <x-staf.ikon nama="cari" ukuran="16" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" />
-                    <input type="search" wire:model.live.debounce.300ms="cari" placeholder="Cari menu" class="wt-input w-full pl-9">
-                </label>
+            {{-- Bagian atas menempel di bawah header saat menu digulir --}}
+            <div class="sticky top-[var(--kepala,80px)] z-20 -mx-4 bg-[#FAF7F2] px-4 pt-1 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0" data-cari-kasir>
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div class="min-w-0">
+                        <h1 class="m-0 text-[22px] font-semibold text-[#2B211A]">Kasir</h1>
+                        {{-- Jam berjalan (WITA); teks awal dari server --}}
+                        <p class="m-0 text-[13px] text-[#A08C7A]" data-waktu-kasir
+                           x-data="{ t: '', ubah() { const d = new Date(); const o = { timeZone: 'Asia/Makassar' }; t = new Intl.DateTimeFormat('id-ID', { ...o, weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }).format(d) + ' · ' + new Intl.DateTimeFormat('id-ID', { ...o, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d).replace(':', '.') + ' WITA'; } }"
+                           x-init="ubah(); setInterval(() => ubah(), 30000)" x-text="t">{{ now()->translatedFormat('l, j M Y') }} · {{ now()->format('H.i') }} WITA</p>
+                    </div>
+                    <label class="relative block w-full sm:w-80">
+                        <span class="sr-only">Cari menu</span>
+                        <x-staf.ikon nama="cari" ukuran="16" class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#A08C7A]" />
+                        <input type="search" x-ref="cari" wire:model.live.debounce.300ms="cari" placeholder="Cari menu  ( / )"
+                               class="w-full rounded-full border border-[#EEE6DA] bg-white py-2.5 pl-10 pr-4 text-sm text-[#2B211A] placeholder-[#A08C7A] outline-none focus:border-[#2B211A]">
+                    </label>
+                </div>
+                {{-- Tab kategori berupa teks; garis bawah tipis selebar area, tab aktif bergaris gelap 2px --}}
+                <nav class="mt-5 flex gap-6 overflow-x-auto text-sm shadow-[inset_0_-1px_0_#EEE6DA] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Kategori menu" data-tab-kategori>
+                    @foreach ($tab as $kunci => [$label, $n])
+                        <button type="button" wire:click="$set('kategori', @js((string) $kunci))" aria-pressed="{{ $tabAktif === (string) $kunci ? 'true' : 'false' }}" wire:key="tab-{{ Str::slug($kunci) }}"
+                                @class(['flex-none whitespace-nowrap border-0 border-b-2 bg-transparent px-0 pb-3 pt-1',
+                                    'border-[#2B211A] font-semibold text-[#2B211A]' => $tabAktif === (string) $kunci,
+                                    'border-transparent text-[#A08C7A] hover:text-[#2B211A]' => $tabAktif !== (string) $kunci])>{{ $label }}</button>
+                    @endforeach
+                </nav>
+                <div class="h-6"></div>
             </div>
 
             @forelse ($grup as $nama => $isi)
-                <section wire:key="grup-{{ \Illuminate\Support\Str::slug($nama) }}" class="mb-5">
-                    <h2 class="mb-2.5 mt-0 font-display text-[12px] font-bold uppercase tracking-[.08em] text-ink-500">{{ $nama }}</h2>
-                    <div class="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))]">
+                <section wire:key="grup-{{ Str::slug($nama) }}" class="mb-6" data-grup-menu>
+                    <h2 class="mb-3 mt-0 text-[13px] font-semibold text-[#2B211A]">{{ $nama }} <span class="ml-1.5 font-normal text-[#B9A897]">{{ $isi->count() }}</span></h2>
+                    <div class="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
                         @foreach ($isi as $m)
-                            @php $jumlah = (int) ($keranjang[$m->id]['qty'] ?? 0); @endphp
-                            <button type="button" wire:key="menu-{{ $m->id }}" wire:click="tambah({{ $m->id }})" @click="$dispatch('kasir-tambah', { id: {{ $m->id }} })" @disabled($m->habis())
-                                    @class(['relative flex min-h-[86px] flex-col rounded-md border bg-cream-50 p-3 text-left shadow-wt-xs transition',
-                                        'cursor-not-allowed border-cream-300 opacity-50' => $m->habis(),
-                                        'border-clay-500 ring-1 ring-clay-500' => $jumlah > 0,
-                                        'border-cream-300 hover:-translate-y-px hover:border-cream-400 hover:shadow-wt-md' => ! $m->habis() && ! $jumlah])>
-                                <span class="text-[13px] font-semibold leading-snug">{{ $m->name }}</span>
-                                <span class="mt-auto flex items-end justify-between gap-2 pt-2">
-                                    @if ($m->habis())
-                                        <span class="font-display text-[11px] font-bold uppercase tracking-[.1em] text-status-dirty">Habis</span>
-                                    @elseif ($m->price === null)
-                                        <span class="text-[12px] text-ink-500">Harga sesuai ukuran</span>
+                            @php
+                                $jumlah = (int) ($keranjang[$m->id]['qty'] ?? 0);
+                                $habis = $m->habis();
+                                $foto = $m->fotoUrl();
+                            @endphp
+                            {{-- Kartu tanpa bingkai: foto persegi, nama, harga --}}
+                            <div wire:key="menu-{{ $m->id }}" class="min-w-0" data-menu-kasir @if ($habis) data-habis @endif>
+                                <div class="relative">
+                                <button type="button" @if (! $habis) wire:click="tambah({{ $m->id }})" @click="$dispatch('kasir-tambah', { id: {{ $m->id }}, ukuran: {{ $m->price === null ? 'true' : 'false' }} })" @endif
+                                        @disabled($habis) aria-label="{{ $habis ? $m->name.', habis' : 'Tambah '.$m->name }}"
+                                        @class(['relative block aspect-square w-full overflow-hidden rounded-2xl border-0 p-0', 'cursor-not-allowed' => $habis])
+                                        @if (! $foto) style="background: {{ $warnaKategori($m->menu_group) }}" @endif>
+                                    @if ($foto)
+                                        <img src="{{ $foto }}" alt="" loading="lazy" @class(['h-full w-full object-cover', 'opacity-50 grayscale' => $habis])>
                                     @else
-                                        <span class="text-[13px] font-semibold tabular-nums text-clay-600">{{ $rp($m->price) }}</span>
+                                        <span @class(['flex h-full w-full items-center justify-center text-2xl font-semibold text-[rgba(43,33,26,.35)]', 'opacity-50' => $habis]) aria-hidden="true">{{ Str::upper(Str::substr($m->name, 0, 1)) }}</span>
                                     @endif
+                                </button>
+                                @if ($habis)
+                                    <span class="pointer-events-none absolute left-2 top-2 rounded-full bg-[#2B211A] px-2 py-0.5 text-[10px] font-semibold uppercase text-white">Habis</span>
+                                @elseif ($m->direkomendasikan())
+                                    <span class="pointer-events-none absolute left-2 top-2 flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-[#9C5D3B]" data-lencana-chef>
+                                        <x-tamu.ikon nama="topi-chef-isi" ukuran="11" />CHEF
+                                    </span>
+                                @endif
+                                @if (! $habis)
+                                    {{-- Area sentuh 44px lewat ::before tak terlihat; tombol tampil 28px --}}
                                     @if ($jumlah)
-                                        <span class="flex h-6 min-w-6 items-center justify-center rounded-full bg-clay-500 px-1.5 text-[11px] font-bold text-cream-50">{{ $jumlah }}</span>
+                                        <div class="absolute bottom-2 right-2 flex h-7 items-center gap-1.5 rounded-full bg-[#2B211A] px-1.5 text-[13px] font-semibold text-white" data-pil-jumlah>
+                                            <button type="button" wire:click.stop="kurang({{ $m->id }})" class="relative flex h-7 w-5 items-center justify-center border-0 bg-transparent p-0 leading-none text-white before:absolute before:-inset-x-3 before:-inset-y-2 before:content-['']" aria-label="Kurangi {{ $m->name }}">−</button>
+                                            <span class="tabular-nums" aria-live="polite">{{ $jumlah }}</span>
+                                            <button type="button" wire:click.stop="tambah({{ $m->id }})" @click="$dispatch('kasir-tambah', { id: {{ $m->id }} })" class="relative flex h-7 w-5 items-center justify-center border-0 bg-transparent p-0 leading-none text-white before:absolute before:-inset-x-3 before:-inset-y-2 before:content-['']" aria-label="Tambah {{ $m->name }}">+</button>
+                                        </div>
+                                    @else
+                                        <button type="button" wire:click.stop="tambah({{ $m->id }})" @click="$dispatch('kasir-tambah', { id: {{ $m->id }}, ukuran: {{ $m->price === null ? 'true' : 'false' }} })"
+                                                class="absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-full border-0 bg-white p-0 text-base leading-none text-[#2B211A] shadow-[0_2px_8px_rgba(0,0,0,.1)] before:absolute before:-inset-2 before:content-['']" aria-label="Tambah {{ $m->name }}">+</button>
                                     @endif
-                                </span>
-                            </button>
+                                @endif
+                                </div>
+                                <p @class(['mb-0 mt-2.5 text-[13.5px] font-medium leading-snug', 'text-[#C2B4A6]' => $habis, 'text-[#2B211A]' => ! $habis])>{{ $m->name }}</p>
+                                <p @class(['m-0 text-[13px] tabular-nums', 'text-[#C2B4A6]' => $habis, 'text-[#9C7A5E]' => ! $habis])>{{ $m->price === null ? 'Pilih ukuran' : $rp($m->price) }}</p>
+                            </div>
                         @endforeach
                     </div>
                 </section>
             @empty
-                <div class="wt-card px-6 py-12 text-center text-sm text-ink-500">Menu tidak ditemukan.</div>
+                <p class="py-12 text-center text-sm text-[#A08C7A]">Menu tidak ditemukan.</p>
             @endforelse
         </div>
 
-        {{-- Keranjang dan pemesan, seperti panel pesanan Resto tamu. Layar lebar: menempel di bawah header dengan tinggi tetap,
-             isi bergulir sendiri, Total dan tombol simpan selalu terlihat. Di bawah lg: lembar bawah (bottom sheet); saat tertutup
-             hanya ringkasan (jumlah menu + total) dan tombol simpan yang menempel di bawah layar. --}}
-        <div x-show="lembar" x-cloak @click="lembar = false" x-transition.opacity class="fixed inset-0 z-[45] bg-[rgba(62,42,28,.40)] lg:hidden"></div>
+        {{-- Panel Pesanan. Layar lebar: menempel di bawah header, isi bergulir sendiri, Total dan tombol selalu terlihat.
+             Di bawah lg: panel bawah tetap; tertutup hanya jumlah porsi, Total, dan tombol Simpan; ketuk untuk membuka daftar lengkap. --}}
+        <div x-show="lembar" x-cloak @click="lembar = false" x-transition.opacity class="fixed inset-0 z-[45] bg-[rgba(43,33,26,.35)] lg:hidden"></div>
         <form wire:submit="simpan" novalidate data-panel-kasir x-data="{ incar: null }"
-              @kasir-tambah.window="incar = $event.detail.id" @keydown.escape.window="lembar = false"
+              @kasir-tambah.window="incar = $event.detail.id; if ($event.detail.ukuran) lembar = true" @keydown.escape.window="lembar = false"
               :class="lembar && 'max-lg:max-h-[88dvh]'"
-              class="wt-card flex flex-col shadow-wt-xs max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 max-lg:rounded-b-none max-lg:border-x-0 max-lg:border-b-0 max-lg:pb-[env(safe-area-inset-bottom)] max-lg:shadow-[0_-12px_32px_-12px_rgba(62,42,28,.35)] lg:sticky lg:top-[calc(var(--kepala,80px)_+_1.5rem)] lg:h-[calc(100dvh_-_var(--kepala,80px)_-_3rem)] lg:overflow-hidden">
-            <div class="flex flex-none items-center gap-2 border-b border-cream-300 px-5 py-3.5" :class="!lembar && 'max-lg:hidden'">
-                <h2 class="m-0 flex-1 font-display text-[13px] font-bold uppercase tracking-[.06em]">Pesanan</h2>
-                <span class="text-[12px] text-ink-500">{{ count($keranjang) }} menu</span>
-                <button type="button" @click="lembar = false" class="-mr-2 flex h-11 w-11 flex-none items-center justify-center rounded border-0 bg-transparent text-brown-800 lg:hidden" aria-label="Tutup pesanan"><x-staf.ikon nama="tutup" ukuran="18" /></button>
+              class="flex min-w-0 flex-col overflow-x-hidden border border-[#EEE6DA] bg-white max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 max-lg:rounded-t-3xl max-lg:border-x-0 max-lg:border-b-0 max-lg:pb-[env(safe-area-inset-bottom)] max-lg:shadow-[0_-10px_30px_-12px_rgba(43,33,26,.25)] lg:sticky lg:top-[calc(var(--kepala,80px)+1rem)] lg:max-h-[calc(100dvh-var(--kepala,80px)-2rem)] lg:self-start lg:rounded-3xl">
+            <div class="flex flex-none items-center justify-between gap-3 px-6 pt-6 max-lg:px-5 max-lg:pt-5" :class="!lembar && 'max-lg:hidden'">
+                <h2 class="m-0 text-lg font-semibold text-[#2B211A]">Pesanan</h2>
+                <span class="flex items-center gap-1">
+                    <span class="text-[13px] text-[#A08C7A]" data-jumlah-porsi>{{ $porsi }} porsi</span>
+                    <button type="button" @click="lembar = false" class="-mr-2 flex h-11 w-11 flex-none items-center justify-center rounded-full border-0 bg-transparent text-[#2B211A] lg:hidden" aria-label="Tutup pesanan"><x-staf.ikon nama="tutup" ukuran="18" /></button>
+                </span>
             </div>
 
-            <div class="flex flex-col gap-4 px-5 py-4 max-lg:min-h-0 max-lg:flex-1 max-lg:overflow-y-auto max-lg:overscroll-contain lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain" :class="!lembar && 'max-lg:hidden'" data-isi-panel>
-                {{-- Galat validasi baru: gulir ke isian pertama yang bermasalah --}}
-                @if ($errors->hasAny(['kamar', 'nama', 'hp', 'penyajian', 'tagih', 'metode', 'catatan']) || $galatKeranjang->isNotEmpty())
+            <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-contain px-6 pb-2 max-lg:px-5 lg:overflow-y-auto" :class="!lembar && 'max-lg:hidden'" data-isi-panel>
+                {{-- Galat validasi baru: buka panel dan gulir ke isian pertama yang bermasalah --}}
+                @if ($errors->hasAny(['kamar', 'nama', 'hp', 'penyajian', 'tagih', 'metode', 'catatan', 'meja', 'jumlah', 'diterima', 'bankPengirim', 'namaPengirim', 'referensi', 'mesinEdc', 'digitKartu', 'approval']) || $galatKeranjang->isNotEmpty())
                     <span hidden wire:key="galat-{{ md5(json_encode($errors->getMessages())) }}"
-                          x-init="lembar = true; $nextTick(() => $el.parentElement.querySelector('.is-invalid, [data-galat], [role=alert]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))"></span>
+                          x-init="lembar = true; $nextTick(() => $el.parentElement.querySelector('[aria-invalid=true], [data-galat], [role=alert]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))"></span>
                 @endif
-                {{-- Isi keranjang --}}
-                @if (! $keranjang)
-                    <p class="m-0 rounded-md border border-dashed border-cream-400 px-4 py-6 text-center text-[13px] text-ink-500">Klik menu di kiri untuk menambahkan.</p>
+
+                {{-- Pemesan: segmented control --}}
+                <div class="mt-4 grid grid-cols-2 rounded-full bg-[#F5F0E8] p-1 text-[13px]" role="tablist" aria-label="Pemesan">
+                    @foreach (['kamar' => 'Tamu menginap', 'luar' => 'Tamu luar'] as $v => $l)
+                        <button type="button" wire:click="$set('jenis', '{{ $v }}')" role="tab" aria-selected="{{ $jenis === $v ? 'true' : 'false' }}"
+                                @class(['min-h-9 rounded-full border-0 py-1.5', 'bg-white font-semibold text-[#2B211A] shadow-sm' => $jenis === $v, 'bg-transparent text-[#8C7764] hover:text-[#2B211A]' => $jenis !== $v])>{{ $l }}</button>
+                    @endforeach
+                </div>
+
+                @if ($jenis === 'kamar')
+                    {{-- Kamar: kartu kamar terpilih; klik membuka daftar kamar terisi --}}
+                    <div class="relative mt-2.5" x-data="{ daftar: false }" @click.outside="daftar = false" @keydown.escape.stop="daftar = false" data-pilih-kamar>
+                        <button type="button" @click="daftar = !daftar" :aria-expanded="daftar" aria-haspopup="listbox"
+                                @class(['flex w-full items-center gap-3 rounded-2xl border bg-white px-3 py-2.5 text-left',
+                                    'border-[#EEE6DA]' => $kamarDipilih, 'border-dashed border-[#D9CCBB]' => ! $kamarDipilih, '!border-status-dirty' => $errors->has('kamar')])
+                                @if ($errors->has('kamar')) aria-invalid="true" @endif>
+                            @if ($kamarDipilih)
+                                <span class="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-lg bg-[#F5F0E8] text-xs font-semibold tabular-nums">{{ $kamarDipilih['nomor'] }}</span>
+                                <span class="min-w-0 flex-1">
+                                    <span class="block truncate text-[13.5px] text-[#2B211A]">{{ $kamarDipilih['nama'] }}</span>
+                                    <span class="block truncate text-xs text-[#A08C7A]">{{ $kamarDipilih['tipe'] }} · s.d. {{ $kamarDipilih['keluar'] }}</span>
+                                </span>
+                            @else
+                                <span class="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-lg bg-[#F5F0E8] text-[#A08C7A]"><x-staf.ikon nama="kamar" ukuran="16" /></span>
+                                <span class="min-w-0 flex-1 text-[13.5px] text-[#8C7764]">{{ $kamarTerisi->isEmpty() ? 'Tidak ada kamar terisi' : 'Pilih kamar tamu' }}</span>
+                            @endif
+                            <x-staf.ikon nama="panah" ukuran="16" class="flex-none text-[#A08C7A] transition-transform" ::class="daftar && 'rotate-180'" />
+                        </button>
+                        <ul x-show="daftar" x-cloak x-transition.opacity role="listbox" aria-label="Kamar terisi"
+                            class="absolute inset-x-0 top-[calc(100%+6px)] z-30 m-0 max-h-72 list-none overflow-y-auto rounded-2xl border border-[#EEE6DA] bg-white p-1.5 shadow-[0_12px_32px_rgba(43,33,26,.12)]">
+                            @forelse ($kamarTerisi as $id => $k)
+                                <li wire:key="opsi-kamar-{{ $id }}">
+                                    <button type="button" role="option" aria-selected="{{ (string) $id === $kamar ? 'true' : 'false' }}" wire:click="$set('kamar', '{{ $id }}')" @click="daftar = false"
+                                            @class(['flex w-full items-center gap-3 rounded-xl border-0 px-2.5 py-2 text-left', 'bg-[#F5F0E8]' => (string) $id === $kamar, 'bg-transparent hover:bg-[#FAF7F2]' => (string) $id !== $kamar])>
+                                        <span class="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-lg bg-[#F5F0E8] text-xs font-semibold tabular-nums">{{ $k['nomor'] }}</span>
+                                        <span class="min-w-0 flex-1">
+                                            <span class="block truncate text-[13.5px] text-[#2B211A]">{{ $k['nama'] }}</span>
+                                            <span class="block truncate text-xs text-[#A08C7A]">{{ $k['tipe'] }} · s.d. {{ $k['keluar'] }} · {{ $k['kode'] }}</span>
+                                        </span>
+                                    </button>
+                                </li>
+                            @empty
+                                <li class="px-3 py-4 text-center text-[13px] text-[#A08C7A]">Tidak ada kamar yang sedang ditempati.</li>
+                            @endforelse
+                        </ul>
+                        @error('kamar')<p class="m-0 mt-1.5 text-xs font-medium text-status-dirty" data-galat data-error>{{ $message }}</p>@enderror
+                    </div>
                 @else
-                    <ul class="m-0 flex list-none flex-col gap-3 p-0">
+                    <div class="mt-2.5 grid gap-2">
+                        <label class="block">
+                            <span class="sr-only">Nama tamu</span>
+                            <input type="text" wire:model="nama" @input="isi.nama = $event.target.value" placeholder="Nama tamu" @if ($errors->has('nama')) aria-invalid="true" @endif
+                                   @class(['w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-[#2B211A] placeholder-[#A08C7A] outline-none focus:border-[#2B211A]', 'border-status-dirty' => $errors->has('nama'), 'border-[#EEE6DA]' => ! $errors->has('nama')])>
+                            @error('nama')<span class="mt-1 block text-xs font-medium text-status-dirty" data-galat data-error>{{ $message }}</span>@enderror
+                        </label>
+                        <label class="block">
+                            <span class="sr-only">Nomor WhatsApp</span>
+                            <input type="tel" wire:model="hp" @input="isi.hp = $event.target.value" placeholder="Nomor WhatsApp (08xxxxxxxxxx)" @if ($errors->has('hp')) aria-invalid="true" @endif
+                                   @class(['w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-[#2B211A] placeholder-[#A08C7A] outline-none focus:border-[#2B211A]', 'border-status-dirty' => $errors->has('hp'), 'border-[#EEE6DA]' => ! $errors->has('hp')])>
+                            @error('hp')<span class="mt-1 block text-xs font-medium text-status-dirty" data-galat data-error>{{ $message }}</span>@enderror
+                        </label>
+                    </div>
+                @endif
+
+                {{-- Daftar item --}}
+                @if (! $keranjang)
+                    <p class="m-0 mt-3 py-8 text-center text-[13px] text-[#A08C7A]">Klik menu untuk menambahkan</p>
+                @else
+                    {{-- overflow-x-hidden: area sentuh tak terlihat tombol − / + tidak membuat daftar bisa digeser ke samping;
+                         -mx/px-2.5 memberi ruang agar area sentuh 44px di tepi tidak terpotong --}}
+                    <ul class="-mx-2.5 m-0 mt-3 max-h-[40vh] list-none overflow-y-auto overflow-x-hidden overscroll-contain px-2.5 py-0 max-lg:max-h-none" data-daftar-item>
                         @foreach ($keranjang as $id => $b)
-                            @php $m = $dipilih[$id] ?? null; @endphp
+                            @php
+                                $m = $dipilih[$id] ?? null;
+                                $hargaSatuan = $m?->price !== null ? (float) $m?->price : (float) str_replace(['.', ' '], '', (string) ($b['harga'] ?? ''));
+                                $catatanItem = trim((string) ($b['catatan'] ?? ''));
+                            @endphp
                             @continue(! $m)
-                            <li wire:key="krj-{{ $id }}" class="scroll-my-3 rounded-md border border-cream-300 bg-cream-100/60 p-3">
+                            <li wire:key="krj-{{ $id }}" x-data="{ catatan: false }" class="border-t border-[#F3EDE4] py-3 first:border-t-0" data-item-keranjang>
+                                {{-- Menu yang baru ditambah digulir ke dalam pandangan; menu sesuai ukuran langsung ke isian harganya --}}
                                 <span hidden wire:key="krj-{{ $id }}-{{ (int) $b['qty'] }}"
-                                      x-init="if (incar === {{ $id }}) { incar = null; const isi = $el.closest('[data-isi-panel]'); if (getComputedStyle(isi).overflowY === 'auto') $el.parentElement.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }"></span>
-                                <div class="flex items-start gap-2">
+                                      x-init="if (incar === {{ $id }}) { incar = null; $el.parentElement.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); $el.parentElement.querySelector('[data-isi-harga]:placeholder-shown')?.focus({ preventScroll: true }) }"></span>
+                                <div class="flex min-w-0 items-center gap-2.5">
+                                    @if ($m->fotoUrl())
+                                        <img src="{{ $m->fotoUrl() }}" alt="" class="h-10 w-10 flex-none shrink-0 rounded-lg object-cover">
+                                    @else
+                                        <span class="h-10 w-10 flex-none shrink-0 rounded-lg" style="background: {{ $warnaKategori($m->menu_group) }}" aria-hidden="true"></span>
+                                    @endif
                                     <div class="min-w-0 flex-1">
-                                        <div class="text-[13px] font-semibold">{{ $m->name }}</div>
-                                        <div class="text-[12px] tabular-nums text-ink-500">{{ $m->price !== null ? $rp($m->price).' / porsi' : 'Harga sesuai ukuran' }}</div>
+                                        <div class="truncate text-[13.5px] text-[#2B211A]" title="{{ $m->name }}">{{ $m->name }}</div>
+                                        {{-- Satu baris: subtotal · catatan (atau "+ Catatan"), dipotong titik-titik bila panjang --}}
+                                        <div class="truncate text-xs text-[#A08C7A]">
+                                            <span class="tabular-nums">{{ $hargaSatuan > 0 ? $rp($hargaSatuan * (int) $b['qty']) : 'Harga belum diisi' }}</span>
+                                            ·
+                                            @if ($catatanItem !== '')
+                                                <button type="button" @click="catatan = !catatan" class="inline border-0 bg-transparent p-0 text-left text-xs text-[#A08C7A] hover:text-[#2B211A]" title="Ubah catatan: {{ $catatanItem }}">{{ $catatanItem }}</button>
+                                            @else
+                                                <button type="button" @click="catatan = !catatan" class="inline border-0 bg-transparent p-0 text-xs text-[#9C5D3B] hover:underline">+ Catatan</button>
+                                            @endif
+                                        </div>
                                     </div>
-                                    <input type="number" min="1" max="20" wire:model.live.debounce.400ms="keranjang.{{ $id }}.qty" aria-label="Jumlah {{ $m->name }}"
-                                           @class(['wt-input h-9 w-16 text-center tabular-nums', 'is-invalid' => $errors->has("keranjang.$id.qty")])>
-                                    <button type="button" wire:click="hapus({{ $id }})" class="flex h-9 w-9 pointer-coarse:h-11 pointer-coarse:w-11 flex-none items-center justify-center rounded border border-cream-300 bg-transparent text-ink-500 hover:text-status-dirty" aria-label="Hapus {{ $m->name }}"><x-staf.ikon nama="tutup" ukuran="14" /></button>
+                                    <div class="flex flex-none items-center gap-2">
+                                        <button type="button" wire:click="kurang({{ $id }})" class="relative flex h-6 w-6 items-center justify-center rounded-full border border-[#E6DCCD] bg-white p-0 text-sm leading-none text-[#2B211A] before:absolute before:-inset-2.5 before:content-[''] hover:border-[#2B211A]" aria-label="{{ (int) $b['qty'] === 1 ? 'Hapus' : 'Kurangi' }} {{ $m->name }}">−</button>
+                                        <span class="w-5 text-center text-[13px] font-semibold tabular-nums" data-qty>{{ (int) $b['qty'] }}</span>
+                                        <button type="button" wire:click="tambah({{ $id }})" @disabled((int) $b['qty'] >= 20) class="relative flex h-6 w-6 items-center justify-center rounded-full border border-[#E6DCCD] bg-white p-0 text-sm leading-none text-[#2B211A] before:absolute before:-inset-2.5 before:content-[''] hover:border-[#2B211A] disabled:opacity-40" aria-label="Tambah {{ $m->name }}">+</button>
+                                    </div>
                                 </div>
                                 @if ($m->price === null)
-                                    <input type="text" inputmode="numeric" wire:model.live.debounce.400ms="keranjang.{{ $id }}.harga" placeholder="Harga per porsi, misalnya 85000" aria-label="Harga {{ $m->name }}"
-                                           @class(['wt-input mt-2 h-9 tabular-nums', 'is-invalid' => $errors->has("keranjang.$id.harga")])>
+                                    <input type="text" inputmode="numeric" wire:model.live.debounce.400ms="keranjang.{{ $id }}.harga" placeholder="Harga per porsi sesuai ukuran, misalnya 85000" aria-label="Harga {{ $m->name }}" data-isi-harga
+                                           @if ($errors->has("keranjang.$id.harga")) aria-invalid="true" @endif
+                                           @class(['mt-2 block w-full min-w-0 rounded-xl border bg-white px-3 py-2 text-[13px] tabular-nums outline-none placeholder-[#A08C7A] focus:border-[#2B211A]', 'border-status-dirty' => $errors->has("keranjang.$id.harga"), 'border-[#EEE6DA]' => ! $errors->has("keranjang.$id.harga")])>
                                 @endif
-                                <input type="text" wire:model="keranjang.{{ $id }}.catatan" maxlength="150" placeholder="Catatan, misalnya tidak pedas" aria-label="Catatan {{ $m->name }}"
-                                       @class(['wt-input mt-2 h-9 text-[13px]', 'is-invalid' => $errors->has("keranjang.$id.catatan")])>
+                                <input type="text" x-show="catatan" x-cloak x-effect="catatan && $nextTick(() => $el.focus())" @keydown.enter.prevent="catatan = false; $el.blur()"
+                                       wire:model.live.blur="keranjang.{{ $id }}.catatan" maxlength="150" placeholder="Catatan, misalnya tidak pedas" aria-label="Catatan {{ $m->name }}"
+                                       class="mt-2 block w-full min-w-0 rounded-xl border border-[#EEE6DA] bg-white px-3 py-2 text-[13px] outline-none placeholder-[#A08C7A] focus:border-[#2B211A]">
                             </li>
                         @endforeach
                     </ul>
                 @endif
                 @foreach ($galatKeranjang as $pesan)
-                    <p class="m-0 text-[13px] font-medium text-status-dirty" role="alert">{{ $pesan }}</p>
+                    <p class="m-0 mt-2 text-[13px] font-medium text-status-dirty" role="alert">{{ $pesan }}</p>
                 @endforeach
 
-                {{-- Pemesan --}}
-                <div class="flex flex-col gap-3 border-t border-cream-300 pt-4">
-                    <div class="wt-geser inline-flex max-w-full self-start rounded-lg border border-cream-300 bg-cream-50 p-0.5" role="tablist" aria-label="Pemesan">
-                        @foreach (['kamar' => 'Tamu menginap', 'luar' => 'Tamu luar'] as $v => $l)
-                            <button type="button" wire:click="$set('jenis', '{{ $v }}')" role="tab" aria-selected="{{ $jenis === $v ? 'true' : 'false' }}"
-                                    @class(['h-8 rounded-md border-0 px-3.5 text-[13px] font-semibold', 'bg-brown-800 text-cream-50' => $jenis === $v, 'bg-transparent text-ink-500' => $jenis !== $v])>{{ $l }}</button>
+                {{-- Opsi pesanan: tombol pil kecil --}}
+                <div class="mt-4 flex flex-col gap-3 border-t border-[#F3EDE4] pt-4" data-opsi-pesanan>
+                    {{-- Satu baris: 3 kolom untuk tamu menginap, 2 kolom untuk tamu luar (tanpa Antar ke kamar) --}}
+                    <div role="radiogroup" aria-label="Penyajian" @class(['grid gap-2', 'grid-cols-3' => count($pilihanSaji) === 3, 'grid-cols-2' => count($pilihanSaji) === 2]) data-pilih-penyajian>
+                        @foreach ($pilihanSaji as $v => $l)
+                            <label @class(['flex min-h-9 min-w-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-full border px-0.5 py-1.5 text-center text-[13px] transition-colors', $pilAktif => $penyajian === $v, $pilPasif => $penyajian !== $v])>
+                                <input type="radio" wire:model.live="penyajian" value="{{ $v }}" class="sr-only">{{ $l }}
+                            </label>
                         @endforeach
                     </div>
-                    @if ($jenis === 'kamar')
-                        <x-staf.isian nama="kamar" label="Kamar" tag="div">
-                            <x-staf.pilih model="$wire.kamar" label="Kamar" :galat="$errors->has('kamar') ? 'true' : null" :pilihan="['' => $kamarTerisi->isEmpty() ? 'Tidak ada kamar terisi' : 'Pilih kamar terisi'] + $kamarTerisi->all()" />
-                        </x-staf.isian>
-                    @else
-                        <x-staf.isian nama="nama" label="Nama tamu"><input type="text" wire:model="nama" @class(['wt-input', 'is-invalid' => $errors->has('nama')])></x-staf.isian>
-                        <x-staf.isian nama="hp" label="Nomor WhatsApp"><input type="tel" wire:model="hp" placeholder="08xxxxxxxxxx" @class(['wt-input', 'is-invalid' => $errors->has('hp')])></x-staf.isian>
+                    @error('penyajian')<p class="m-0 text-xs font-medium text-status-dirty" data-galat data-error>{{ $message }}</p>@enderror
+                    @if ($penyajian === 'dine_in')
+                        {{-- Nomor meja (opsional), disimpan di awal catatan pesanan: "Meja 5 · ..." --}}
+                        <input type="text" wire:model="meja" maxlength="{{ \App\Models\ServiceOrder::MAKS_MEJA }}" placeholder="Nomor meja" aria-label="Nomor meja (opsional)" autocomplete="off"
+                               class="w-full rounded-xl border border-[#EEE6DA] bg-white px-3 py-2 text-[13px] outline-none placeholder-[#A08C7A] focus:border-[#2B211A]" data-isian-meja>
+                        @error('meja')<p class="m-0 text-xs font-medium text-status-dirty" data-galat data-error>{{ $message }}</p>@enderror
                     @endif
-
-                    <x-staf.isian nama="penyajian" label="Penyajian" tag="div">
-                        <div @class(['grid gap-1.5', 'grid-cols-3' => count($pilihanSaji) === 3, 'grid-cols-2' => count($pilihanSaji) === 2])>
-                            @foreach ($pilihanSaji as $v => $l)
-                                <label @class(['flex h-9 cursor-pointer items-center justify-center whitespace-nowrap rounded-full border px-2 text-[13px] font-semibold',
-                                    'border-brown-800 bg-brown-800 text-cream-50' => $penyajian === $v, 'border-cream-300 bg-cream-50 text-ink-500 hover:text-ink-900' => $penyajian !== $v])>
-                                    <input type="radio" wire:model.live="penyajian" value="{{ $v }}" class="sr-only">{{ $l }}
-                                </label>
-                            @endforeach
-                        </div>
-                    </x-staf.isian>
-
-                    @if ($jenis === 'kamar')
-                        <x-staf.isian nama="tagih" label="Pembayaran" tag="div">
-                            <div class="flex flex-wrap gap-4 text-[13px]">
-                                <label class="flex items-center gap-2"><input type="radio" wire:model.live="tagih" value="kamar" class="accent-brown-800"> Masuk tagihan kamar</label>
-                                <label class="flex items-center gap-2"><input type="radio" wire:model.live="tagih" value="sekarang" class="accent-brown-800"> Bayar sekarang</label>
-                            </div>
-                        </x-staf.isian>
-                    @endif
-                    @if ($bayarSekarang)
-                        <x-staf.isian nama="metode" label="Metode pembayaran" tag="div">
-                            <div class="grid grid-cols-2 gap-1.5">
-                                @foreach ($metodeKasir as $v => $l)
-                                    <label @class(['flex h-9 cursor-pointer items-center justify-center rounded border text-[13px] font-semibold',
-                                        'border-clay-500 bg-[rgba(181,113,74,.1)] text-clay-600' => $metode === $v, 'border-cream-300 bg-cream-50 text-ink-500 hover:text-ink-900' => $metode !== $v])>
-                                        <input type="radio" wire:model.live="metode" value="{{ $v }}" class="sr-only">{{ $l }}
-                                    </label>
-                                @endforeach
-                            </div>
-                        </x-staf.isian>
-                    @endif
-                    <x-staf.isian nama="catatan" label="Catatan pesanan (opsional)"><input type="text" wire:model="catatan" maxlength="255" placeholder="Contoh: meja 4" class="wt-input"></x-staf.isian>
+                    <div x-data="{ buka: @js($catatan !== '') }">
+                        <button type="button" x-show="!buka" @click="buka = true; $nextTick(() => $refs.catatanPesanan.focus())" class="border-0 bg-transparent p-0 text-xs text-[#9C5D3B] hover:underline">+ Catatan pesanan</button>
+                        <input type="text" x-ref="catatanPesanan" x-show="buka" x-cloak wire:model="catatan" maxlength="255" placeholder="Catatan pesanan, misalnya tanpa sambal" aria-label="Catatan pesanan"
+                               class="w-full rounded-xl border border-[#EEE6DA] bg-white px-3 py-2 text-[13px] outline-none placeholder-[#A08C7A] focus:border-[#2B211A]">
+                    </div>
                 </div>
             </div>
 
-            {{-- Kaki seperti drawer Resto: Total dan tombol penuh --}}
-            <div class="sticky bottom-0 z-10 flex-none rounded-b-[inherit] border-t border-cream-300 bg-cream-50 px-5 py-4 shadow-[0_-8px_18px_-12px_rgba(62,42,28,.28)] max-lg:border-t-0 max-lg:py-3 max-lg:shadow-none lg:static" :class="lembar && 'max-lg:!border-t'">
-                <div class="mb-3 flex items-baseline justify-between gap-3">
-                    {{-- Di bawah lg: ketuk untuk membuka atau menutup lembar pesanan --}}
-                    <button type="button" @click="lembar = !lembar" :aria-expanded="lembar" class="-ml-1 flex min-h-11 items-center gap-1.5 rounded border-0 bg-transparent px-1 text-left text-sm font-semibold text-olive-600 lg:hidden" data-buka-pesanan>
-                        <span x-text="lembar ? 'Sembunyikan' : 'Lihat pesanan'">Lihat pesanan</span> · {{ count($keranjang) }} menu
+            {{-- Kaki: pembayaran, Total, tombol simpan; selalu terlihat (juga saat panel bawah tertutup) --}}
+            <div class="flex-none border-t border-[#F3EDE4] px-6 pb-6 pt-4 max-lg:px-5 max-lg:pb-4 max-lg:pt-3" :class="!lembar && 'max-lg:border-t-0'">
+                <div class="flex flex-col gap-2" :class="!lembar && 'max-lg:hidden'">
+                    @if ($jenis === 'kamar')
+                        <div role="radiogroup" aria-label="Pembayaran" class="grid grid-cols-2 gap-1.5" data-pilih-tagih>
+                            @foreach (['kamar' => 'Tagihan kamar', 'sekarang' => 'Bayar sekarang'] as $v => $l)
+                                <label @class([$pil, 'cursor-pointer justify-center', $pilAktif => $tagih === $v, $pilPasif => $tagih !== $v])>
+                                    <input type="radio" wire:model.live="tagih" value="{{ $v }}" class="sr-only">{{ $l }}
+                                </label>
+                            @endforeach
+                        </div>
+                    @endif
+                    @if ($bayarSekarang && $bayarId === null)
+                        {{-- Isian bersama meja check-out (IsianBayar), selalu sebesar total; tanpa form karena sudah di dalam form simpan --}}
+                        <div data-pilih-metode>
+                            @include('livewire.staf.partials.isian-bayar', ['sisa' => $subtotal, 'metodeBoleh' => $metodeKasir, 'ringkasan' => false, 'nominal' => false, 'tanpaForm' => true])
+                        </div>
+                    @elseif ($bayarSekarang)
+                        <p class="m-0 text-xs text-[#A08C7A]">Selesaikan penerimaan pembayaran di bawah dulu.</p>
+                    @endif
+                    @error('tagih')<p class="m-0 text-xs font-medium text-status-dirty" data-galat data-error>{{ $message }}</p>@enderror
+                </div>
+                <div class="mt-4 flex items-baseline justify-between gap-3 max-lg:mt-0" :class="lembar && 'max-lg:mt-4'">
+                    {{-- Di bawah lg: ketuk untuk membuka atau menutup daftar lengkap --}}
+                    <button type="button" @click="lembar = !lembar" :aria-expanded="lembar" class="-ml-1 flex min-h-11 items-center gap-1.5 rounded-full border-0 bg-transparent px-1 text-left text-sm text-[#2B211A] lg:hidden" data-buka-pesanan>
+                        <span x-text="lembar ? 'Sembunyikan' : 'Lihat pesanan'">Lihat pesanan</span><span class="text-[#A08C7A]">· {{ $porsi }} porsi</span>
                         <x-staf.ikon nama="panah" ukuran="14" class="transition-transform" ::class="!lembar && 'rotate-180'" />
                     </button>
-                    <span class="text-sm text-ink-500 max-lg:hidden">Total</span>
-                    <span class="font-display text-xl font-extrabold tabular-nums">{{ $rp($subtotal) }}</span>
+                    <span class="text-sm text-[#2B211A] max-lg:hidden">Total</span>
+                    <span class="text-2xl font-semibold tabular-nums text-[#2B211A]" data-total-kasir>{{ $rp($subtotal) }}</span>
                 </div>
-                <button type="submit" wire:loading.attr="disabled" wire:target="simpan" @disabled(! $keranjang)
-                        class="h-12 w-full rounded border-0 bg-clay-500 font-display text-[13px] font-bold uppercase tracking-[.08em] text-cream-50 hover:bg-clay-600 disabled:opacity-50">
-                    Simpan pesanan{{ $bayarSekarang ? ' · '.$metodeKasir[$metode] : '' }}
-                </button>
+                {{-- Kunci berganti bersama alasan dari server, jadi Alpine membaca ulang alasannya --}}
+                <div wire:key="tombol-simpan-{{ md5($alasanServer.$jenis) }}" class="mt-3"
+                     x-data="{ server: @js($alasanServer), luar: @js($jenis === 'luar'), get alasan() { return this.server || (this.luar && (!isi.nama.trim() || !isi.hp.trim()) ? 'Isi nama dan nomor WhatsApp tamu' : ''); } }">
+                    <button type="submit" wire:loading.attr="disabled" wire:target="simpan" :disabled="alasan !== ''"
+                            @disabled($alasanServer !== '' || ($jenis === 'luar' && (trim($nama) === '' || trim($hp) === '')))
+                            class="w-full rounded-2xl border-0 bg-[#2B211A] py-3.5 text-sm font-semibold normal-case text-white hover:bg-[#3D3026] disabled:cursor-not-allowed disabled:opacity-40" data-tombol-simpan-kasir>
+                        <span wire:loading.remove wire:target="simpan">Simpan pesanan{{ $bayarSekarang ? ' · '.$metodeKasir[$metode] : '' }}</span><span wire:loading wire:target="simpan">Menyimpan…</span>
+                    </button>
+                    <p class="m-0 mt-1.5 text-center text-xs text-[#A08C7A]" x-show="alasan" x-text="alasan" data-alasan-kasir>{{ $alasanServer ?: ($jenis === 'luar' && (trim($nama) === '' || trim($hp) === '') ? 'Isi nama dan nomor WhatsApp tamu' : '') }}</p>
+                </div>
             </div>
         </form>
     </div>
 
-    @if ($terakhir)
-        <div class="mt-5 flex flex-wrap items-center gap-3 rounded-md border border-[rgba(92,158,103,.4)] bg-[rgba(92,158,103,.08)] px-4 py-3 text-[13px]" role="status">
-            <span class="font-semibold">{{ $terakhir['kode'] }} masuk dapur.</span>
-            <span class="text-ink-500">Kirim status pesanan ke tamu:</span>
-            <a href="{{ $terakhir['url'] }}" target="_blank" rel="noopener">Halaman status</a>
-            @if ($terakhir['wa'])<a href="{{ $terakhir['wa'] }}" target="_blank" rel="noopener" class="wt-btn-sm h-8 hover:no-underline">Kirim lewat WhatsApp</a>@endif
-            <button type="button" wire:click="tutupTerakhir" class="ml-auto border-0 bg-transparent p-0 text-ink-500" aria-label="Tutup">✕</button>
-        </div>
-    @endif
-
-    {{-- Belum dibayar: tamu yang memesan online atau di kasir lalu membayar di tempat --}}
-    <section class="wt-card mt-5 p-4" aria-labelledby="judul-belum-bayar">
-        <h2 id="judul-belum-bayar" class="m-0 font-display text-[13px] font-bold uppercase tracking-[.06em]">Belum dibayar ({{ $belumDibayar->count() }})</h2>
-        <p class="mb-0 mt-1 text-xs text-ink-500">Pesanan bayar sekarang yang belum lunas dalam 24 jam terakhir. Setelah dibayar, pesanan masuk dapur.</p>
-        @if ($belumDibayar->isEmpty())
-            <p class="mb-0 mt-3 text-[13px] text-ink-500">Tidak ada.</p>
-        @else
-            <ul class="m-0 mt-3 flex list-none flex-col p-0 text-[13px]">
-                @foreach ($belumDibayar as $x)
-                    <li wire:key="belum-{{ $x->id }}" class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-cream-300 py-2.5 first:border-t-0">
-                        <span class="font-semibold tabular-nums">{{ $x->order_code }}</span>
-                        <span class="text-ink-500">{{ $x->customer?->full_name }} · {{ PM::ringkasMenu($x) }} · {{ $x->order_date->format('H.i') }}</span>
-                        <span class="ml-auto font-semibold tabular-nums">{{ $rp($x->invoice?->total_amount) }}</span>
-                        @if ($bayarId === $x->id)
-                            <form wire:submit="terimaBayar" class="flex w-full flex-wrap items-center gap-2" novalidate>
-                                @foreach ($metodeKasir as $v => $l)
-                                    <label @class(['flex h-9 cursor-pointer items-center rounded border px-3 text-[13px] font-semibold',
-                                        'border-clay-500 bg-[rgba(181,113,74,.1)] text-clay-600' => $metodeBayar === $v, 'border-cream-300 bg-cream-50 text-ink-500' => $metodeBayar !== $v])>
-                                        <input type="radio" wire:model.live="metodeBayar" value="{{ $v }}" class="sr-only">{{ $l }}
-                                    </label>
-                                @endforeach
-                                <button type="submit" class="h-9 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Terima {{ $rp($x->invoice?->total_amount) }}</button>
-                                <button type="button" wire:click="batalBayar" class="wt-btn-sm h-9">Batal</button>
-                                @error('metodeBayar')<span class="text-[12px] text-status-dirty">{{ $message }}</span>@enderror
-                                @error('status')<span class="text-[12px] text-status-dirty">{{ $message }}</span>@enderror
-                            </form>
-                        @else
-                            <button type="button" wire:click="mulaiBayar({{ $x->id }})" class="wt-btn-sm h-8">Terima pembayaran</button>
-                        @endif
-                    </li>
-                @endforeach
-            </ul>
+    {{-- Bagian lain di bawah grid menu --}}
+    <div class="mt-8 flex flex-col gap-4 lg:mr-[392px]">
+        @if ($terakhir)
+            <div class="flex flex-wrap items-center gap-3 rounded-2xl border border-[#EEE6DA] bg-white px-5 py-4 text-[13px]" role="status" data-pesanan-terakhir>
+                <span class="font-semibold">{{ $terakhir['kode'] }} {{ ($terakhir['dibayar'] ?? false) ? 'dibayar, masuk dapur.' : 'masuk dapur.' }}</span>
+                @can('view-fnb')<a href="{{ $terakhir['struk'] }}" target="_blank" rel="noopener" class="{{ $pil }} {{ $pilPasif }} bg-transparent hover:no-underline" data-cetak-struk>Cetak struk</a>@endcan
+                @if ($terakhir['url'])
+                    <span class="text-[#A08C7A]">Kirim status pesanan ke tamu:</span>
+                    <a href="{{ $terakhir['url'] }}" target="_blank" rel="noopener" class="text-[#9C5D3B]">Halaman status</a>
+                @endif
+                @if ($terakhir['wa'])<a href="{{ $terakhir['wa'] }}" target="_blank" rel="noopener" class="{{ $pil }} {{ $pilAktif }} hover:no-underline">Kirim lewat WhatsApp</a>@endif
+                <button type="button" wire:click="tutupTerakhir" class="ml-auto flex h-9 w-9 items-center justify-center rounded-full border-0 bg-transparent p-0 text-[#A08C7A] hover:text-[#2B211A]" aria-label="Tutup"><x-staf.ikon nama="tutup" ukuran="16" /></button>
+            </div>
         @endif
-    </section>
+
+        {{-- Menunggu pembayaran: pesanan bayar sekarang yang belum lunas (24 jam terakhir); setelah dibayar masuk dapur.
+             Tidak ditampilkan bila kosong. --}}
+        @if ($belumDibayar->isNotEmpty())
+            <section class="rounded-2xl border border-[#EEE6DA] bg-white p-5" aria-labelledby="judul-belum-bayar" data-menunggu-bayar>
+                <h2 id="judul-belum-bayar" class="m-0 text-[15px] font-semibold">Menunggu pembayaran <span class="ml-1 font-normal text-[#B9A897]">{{ $belumDibayar->count() }}</span></h2>
+                <p class="m-0 mt-0.5 text-[12px] text-[#A08C7A]" data-catatan-masuk-dapur>Pesanan masuk dapur setelah pembayaran diterima.</p>
+                <ul class="m-0 mt-3 flex list-none flex-col p-0 text-[13px]">
+                    @foreach ($belumDibayar as $x)
+                        <li wire:key="belum-{{ $x->id }}" class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[#F3EDE4] py-3 first:border-t-0">
+                            <span class="font-semibold tabular-nums">{{ $x->order_code }}</span>
+                            <span class="text-[#A08C7A]">{{ $x->customer?->full_name }} · {{ PM::ringkasMenu($x) }} · {{ JadwalResto::terjadwal($x) ? 'Terjadwal '.JadwalResto::label($x->order_date) : $x->order_date->format('H.i') }}</span>
+                            <span class="ml-auto font-semibold tabular-nums">{{ $rp($x->invoice?->total_amount) }}</span>
+                            @if ($bayarId === $x->id)
+                                {{-- Isian bersama meja check-out (IsianBayar), selalu sebesar tagihan pesanan --}}
+                                <div class="w-full max-w-[520px]" data-terima-bayar>
+                                    @include('livewire.staf.partials.isian-bayar', ['sisa' => (float) $x->invoice?->sisa(), 'aksi' => 'terimaBayar', 'tombol' => 'Terima '.$rp($x->invoice?->total_amount),
+                                        'metodeBoleh' => $metodeKasir, 'ringkasan' => false, 'nominal' => false, 'batal' => 'batalBayar'])
+                                    @error('status')<span class="text-[12px] text-status-dirty" data-error>{{ $message }}</span>@enderror
+                                </div>
+                            @else
+                                <button type="button" wire:click="mulaiBayar({{ $x->id }})" class="{{ $pil }} {{ $pilPasif }} bg-transparent">Terima pembayaran</button>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+            </section>
+        @endif
+
+        {{-- Terjadwal: pesan nanti dan pra-pesan yang belum waktunya; masuk papan pesanan 30 menit sebelumnya --}}
+        @if ($terjadwal->isNotEmpty())
+            <section class="rounded-2xl border border-[#EEE6DA] bg-white p-5" aria-labelledby="judul-terjadwal-kasir" data-kolom-terjadwal>
+                <h2 id="judul-terjadwal-kasir" class="m-0 text-[15px] font-semibold">Terjadwal <span class="ml-1 font-normal text-[#B9A897]">({{ $terjadwal->count() }})</span></h2>
+                <ul class="m-0 mt-2 flex list-none flex-col p-0 text-[13px]">
+                    @foreach ($terjadwal as $x)
+                        <li wire:key="jadwal-{{ $x->id }}" class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[#F3EDE4] py-2.5 first:border-t-0">
+                            <span class="font-semibold tabular-nums">{{ JadwalResto::label($x->order_date) }}</span>
+                            <span class="font-semibold tabular-nums">{{ $x->order_code }}</span>
+                            <span class="text-[#A08C7A]">{{ PM::jenis($x) }} · {{ PM::ringkasMenu($x) }}</span>
+                            @if ($x->reservationRoom?->reservation && $x->reservationRoom->reservation->status !== 'checked_in')
+                                <span class="rounded-full bg-[rgba(232,172,69,.2)] px-2 py-0.5 text-[11px] font-semibold text-[#8A5E10]">Pra-pesan · belum check-in</span>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+            </section>
+        @endif
+    </div>
 </div>

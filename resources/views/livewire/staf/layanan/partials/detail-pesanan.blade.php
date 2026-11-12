@@ -11,7 +11,7 @@
     $masukDapur = $o->payment_mode === 'charge_to_room' || $o->sudahDibayar();
     $waktu = array_filter([
         ['Dipesan', $o->order_date],
-        $lunas ? ['Lunas · '.(Payment::METHODS[$lunas->method] ?? $lunas->method), $lunas->paid_at] : null,
+        $lunas ? ['Lunas · '.($lunas->labelMetode()), $lunas->paid_at] : null,
         $masukDapur && $o->status !== 'cancelled' ? ['Masuk dapur', PM::mulaiAntre($o)] : null,
         in_array($o->status, ['in_progress', 'ready', 'delivered', 'cancelled'], true) ? ['Terakhir: '.PM::STATUS[$o->status], $o->updated_at] : null,
     ]);
@@ -24,7 +24,11 @@
                 <div class="text-[11px] font-semibold uppercase tracking-[.14em] text-clay-600">Pesanan makanan</div>
                 <div id="psn-judul" class="mt-1 flex flex-wrap items-center gap-2.5">
                     <span class="font-display text-[19px] font-extrabold uppercase tracking-[.03em] tabular-nums">{{ $o->order_code }}</span>
-                    <span class="wt-lencana {{ GayaPesanan::TAHAP[$o->status] ?? '' }}">{{ PM::STATUS[$o->status] ?? $o->status }}</span>
+                    @if ($o->status === 'pending' && ! $masukDapur)
+                        <span class="wt-lencana bg-cream-200 text-ink-500" data-lencana-menunggu-bayar>Menunggu pembayaran</span>
+                    @else
+                        <span class="wt-lencana {{ GayaPesanan::TAHAP[$o->status] ?? '' }}">{{ PM::STATUS[$o->status] ?? $o->status }}</span>
+                    @endif
                     <span class="wt-lencana {{ GayaPesanan::BAYAR[$kunciBayar] }}">{{ $labelBayar }}</span>
                 </div>
             </div>
@@ -42,12 +46,16 @@
                 <div class="bg-cream-100 px-4 py-3">
                     <dt class="text-[11px] font-semibold uppercase tracking-[.1em] text-ink-500">Penyajian</dt>
                     <dd class="m-0 mt-1 font-semibold text-ink-900">{{ ServiceOrder::SERVING[$o->serving_type] ?? $o->serving_type }}</dd>
+                    @if ($meja = $o->nomorMeja())
+                        <dd class="m-0 mt-1 inline-block rounded-md bg-brown-800 px-2.5 py-0.5 font-display text-[17px] font-extrabold tabular-nums text-cream-50" data-nomor-meja>Meja {{ $meja }}</dd>
+                    @endif
                     <dd class="m-0 mt-0.5 text-ink-500">{{ $o->reservation_room_id ? 'Kamar '.($o->reservationRoom?->room?->room_number ?? '—') : 'Tamu luar' }}</dd>
                 </div>
                 <div class="bg-cream-100 px-4 py-3">
                     <dt class="text-[11px] font-semibold uppercase tracking-[.1em] text-ink-500">Pembayaran</dt>
                     <dd class="m-0 mt-1 font-semibold text-ink-900">{{ $labelBayar }}</dd>
-                    @if ($lunas)<dd class="m-0 mt-0.5 text-ink-500">{{ Payment::METHODS[$lunas->method] ?? $lunas->method }}</dd>@endif
+                    @if ($lunas)<dd class="m-0 mt-0.5 text-ink-500">{{ $lunas->labelMetode() }}</dd>@endif
+                    @if ($lunas && ($detailBayar = \App\Services\Keuangan\DetailBayar::ringkas($lunas)))<dd class="m-0 mt-0.5 text-[12px] text-ink-500" data-detail-bayar>{{ $detailBayar }}</dd>@endif
                 </div>
             </dl>
 
@@ -76,10 +84,10 @@
                 </div>
             </div>
 
-            @if ($o->note)
+            @if ($catatanPesanan = $o->catatanTanpaMeja())
                 <div class="mt-4 rounded-md border-l-[3px] border-status-maintenance bg-[rgba(232,172,69,.1)] px-3.5 py-2.5 text-[13px]">
                     <span class="text-[11px] font-semibold uppercase tracking-[.1em] text-[#8A5E10]">Catatan pesanan</span>
-                    <div class="mt-1 whitespace-pre-line text-ink-900">{{ $o->note }}</div>
+                    <div class="mt-1 whitespace-pre-line text-ink-900">{{ $catatanPesanan }}</div>
                 </div>
             @endif
 
@@ -102,7 +110,7 @@
             @if ($bernota ?? null)
                 <p class="m-0 mt-4 rounded bg-cream-200 px-3 py-2 text-[13px] text-ink-500" data-bernota>{{ $bernota }}</p>
             @endif
-            @error('status')<p class="m-0 mt-4 text-[13px] text-status-dirty" role="alert">{{ $message }}</p>@enderror
+            @error('status')<p class="m-0 mt-4 text-[13px] text-status-dirty" role="alert" data-error>{{ $message }}</p>@enderror
 
             @if ($formBatal)
                 <form wire:submit="batalkan" class="mt-4 flex flex-col gap-3 rounded border border-cream-300 bg-cream-100 p-4" novalidate>
@@ -117,7 +125,7 @@
             @endif
         </div>
 
-        @if (($aksiDapur ?? false) || $waSiap || ($bolehBatal && ! $formBatal) || $o->access_token)
+        {{-- Kaki: aksi dapur, cetak struk dan tiket dapur, WhatsApp, halaman tamu, pembatalan --}}
             <div class="flex flex-none flex-wrap items-center gap-2 border-t border-cream-300 bg-cream-100 px-6 py-3.5">
                 @if ($aksiDapur ?? false)
                     @if ($o->status === 'pending' && $masukDapur)
@@ -128,6 +136,11 @@
                         <button type="button" wire:click="serahkan({{ $o->id }})" class="h-10 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Serahkan</button>
                     @endif
                 @endif
+                @can('view-fnb')
+                    {{-- Struk 58 mm dan tiket dapur (tanpa harga), dialog cetak terbuka otomatis --}}
+                    <a href="{{ route('staf.fnb.cetak', ['pesanan' => $o->id, 'jenis' => 'struk']) }}" target="_blank" rel="noopener" class="wt-btn-sm h-10 hover:no-underline" data-cetak-struk>Cetak struk</a>
+                    <a href="{{ route('staf.fnb.cetak', ['pesanan' => $o->id, 'jenis' => 'dapur']) }}" target="_blank" rel="noopener" class="wt-btn-sm h-10 hover:no-underline" data-cetak-dapur>Cetak tiket dapur</a>
+                @endcan
                 @if ($waSiap)
                     <a href="{{ $waSiap }}" target="_blank" rel="noopener" class="wt-btn-sm h-10 hover:no-underline">Kirim ulang WhatsApp</a>
                 @endif
@@ -141,6 +154,5 @@
                     <button type="button" wire:click="bukaBatal" class="wt-btn-sm ml-auto h-10 !text-status-dirty">Batalkan</button>
                 @endif
             </div>
-        @endif
     </div>
 </div>

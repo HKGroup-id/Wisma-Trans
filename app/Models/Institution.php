@@ -63,6 +63,22 @@ class Institution extends Model
         return 'periode '.$mulai.' – '.$p['akhir']->translatedFormat('j M Y').', diterbitkan '.$p['terbit']->translatedFormat('j M');
     }
 
+    /**
+     * Keterangan penagihan untuk tamu (kartu Sisa tagihan di halaman reservasi). Bayar di muka: null (dibayar di resepsionis
+     * seperti tamu perorangan). $perPeriode: jatuh tempo setelah check-out yang menginap lebih dari 30 malam.
+     */
+    public function deskripsiSkema(?string $skema = null, bool $perPeriode = false): ?string
+    {
+        $skema ??= $this->default_billing_scheme;
+
+        return match ($skema) {
+            'due_after_checkout' => 'Ditagihkan ke instansi, jatuh tempo '.($this->due_days ? $this->due_days.' hari ' : '').'setelah check-out.'
+                .($perPeriode ? ' Ditagih setiap 30 malam selama menginap.' : ''),
+            'monthly_fixed_date' => 'Ditagihkan ke instansi melalui tagihan bulanan'.($this->billing_day ? ' setiap tanggal '.$this->billing_day : '').'.',
+            default => null,
+        };
+    }
+
     /** Misalnya "Tagihan bulanan, tiap tanggal 25" atau "Jatuh tempo 14 hari setelah check-out". */
     public function ringkasSkema(?string $skema = null): string
     {

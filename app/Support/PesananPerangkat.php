@@ -45,6 +45,27 @@ final class PesananPerangkat
         return collect(self::entri())->contains(fn ($e) => str_starts_with($e, $jenis.'|'.$kode.'|'));
     }
 
+    /**
+     * Token akses pesanan yang tersimpan di cookie peramban ini (jenis 'kamar' atau 'layanan'), hanya bila masih sama dengan
+     * access_token pesanan di basis data (hash_equals, seperti daftar()); null bila tidak ada, lihat saja, atau sudah berubah.
+     * Dipakai Cek Pesanan untuk langsung membuka halaman penuh di perangkat yang dipakai saat memesan.
+     */
+    public static function tokenBerlaku(string $jenis, string $kode): ?string
+    {
+        $entri = collect(self::entri())->first(fn ($e) => str_starts_with($e, $jenis.'|'.$kode.'|'));
+        $token = $entri ? explode('|', $entri, 3)[2] : '';
+        if ($token === '') {
+            return null;
+        }
+        $asli = match ($jenis) {
+            'kamar' => Reservation::where('reservation_code', $kode)->value('access_token'),
+            'layanan' => ServiceOrder::where('order_code', $kode)->value('access_token'),
+            default => null,
+        };
+
+        return $asli && hash_equals((string) $asli, $token) ? $token : null;
+    }
+
     public static function aula(HallBooking $b): void
     {
         self::catat('aula', $b->booking_code, null);

@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Staf\Housekeeping;
 
+use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Models\HousekeepingTask;
 use App\Models\StaffAvailability;
 use App\Services\SmartCleaning\BatasBebanStaf;
@@ -15,23 +16,20 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
- * Ketersediaan staf Housekeeping per tanggal (sampai 7 hari ke depan; tanggal lewat hanya dilihat): hadir, batas beban, catatan.
- * Tugas rangkap hanya tampilan, dibaca dari peran staf (user_roles). Batas kosong, atau sama dengan batas otomatisnya,
- * disimpan NULL dan berarti batas otomatis (BatasBebanStaf): multi-role atau HK murni, angkanya dari settings.
- * Karena NULL, perubahan settings ikut berlaku untuk semua tanggal. Staf tanpa baris dianggap hadir.
+ * Ketersediaan staf Housekeeping per tanggal (sampai 7 hari ke depan; tanggal lewat hanya dilihat): hadir dan catatan.
+ * Tugas rangkap dan batas beban hanya tampilan: batas selalu otomatis (BatasBebanStaf, HK murni atau multi-role dari
+ * peran staf, angkanya dari settings). Saat disimpan max_workload ditulis NULL. Staf tanpa baris dianggap hadir.
  */
 class KetersediaanStaf extends Component
 {
+    use DengarDenyut;
+
     public const HARI_KE_DEPAN = 7;
-
-    public const BATAS_MIN = 0.5;
-
-    public const BATAS_MAKS = 20;
 
     #[Url(except: '')]
     public string $tanggal = '';
 
-    /** id staf => [hadir, batas, catatan] */
+    /** id staf => [hadir, catatan] */
     public array $baris = [];
 
     public function mount(): void
@@ -70,7 +68,6 @@ class KetersediaanStaf extends Component
 
             return [$u->id => [
                 'hadir' => $k ? (bool) $k->is_available : true,
-                'batas' => $k?->max_workload !== null ? PembagianTugasService::angka($k->max_workload) : '',
                 'catatan' => (string) $k?->note,
             ]];
         })->all();
@@ -85,25 +82,11 @@ class KetersediaanStaf extends Component
             return;
         }
         $staf = PembagianTugasService::stafHousekeeping()->keyBy('id');
-        foreach ($this->baris as $id => $b) {
-            // "4,5" dari isian dibaca 4.5
-            $this->baris[$id]['batas'] = str_replace(',', '.', trim((string) ($b['batas'] ?? '')));
-            // Staf tidak hadir: batas beban tidak berlaku, catatan tetap
-            if (! ($b['hadir'] ?? true)) {
-                $this->baris[$id]['batas'] = '';
-            }
-        }
-        $batas = self::BATAS_MIN.' sampai '.self::BATAS_MAKS;
         $this->validate([
             'baris' => ['array'],
             'baris.*.hadir' => ['boolean'],
-            'baris.*.batas' => ['nullable', 'numeric', 'min:'.self::BATAS_MIN, 'max:'.self::BATAS_MAKS, 'multiple_of:0.5'],
             'baris.*.catatan' => ['nullable', 'string', 'max:255'],
         ], [
-            'baris.*.batas.numeric' => 'Isi angka, misalnya 2 atau 2,5.',
-            'baris.*.batas.min' => 'Batas beban '.str_replace('.', ',', $batas).' poin.',
-            'baris.*.batas.max' => 'Batas beban '.str_replace('.', ',', $batas).' poin.',
-            'baris.*.batas.multiple_of' => 'Isi kelipatan 0,5, misalnya 2 atau 2,5.',
             'baris.*.catatan.max' => 'Maksimal 255 karakter.',
         ]);
 
@@ -114,8 +97,8 @@ class KetersediaanStaf extends Component
                 }
                 StaffAvailability::updateOrCreate(['user_id' => $id, 'work_date' => $this->tanggal], [
                     'is_available' => (bool) $b['hadir'],
-                    // Kosong, atau sama dengan batas otomatisnya, = NULL: batas otomatis dibaca saat pembagian tugas
-                    'max_workload' => $b['hadir'] && filled($b['batas']) ? BatasBebanStaf::untukDisimpan($staf[$id], (float) $b['batas']) : null,
+                    // Batas selalu otomatis (BatasBebanStaf); nilai manual lama ikut dikosongkan
+                    'max_workload' => null,
                     'note' => filled($b['catatan']) ? trim($b['catatan']) : null,
                 ]);
             }
@@ -123,6 +106,11 @@ class KetersediaanStaf extends Component
 
         $this->muat();
         $this->dispatch('toast', teks: 'Ketersediaan staf '.Carbon::parse($this->tanggal)->translatedFormat('j M Y').' disimpan.');
+    }
+
+    protected function areaDenyut(): array
+    {
+        return ['housekeeping'];
     }
 
     public function render(): View
@@ -138,7 +126,7 @@ class KetersediaanStaf extends Component
 
         return view('livewire.staf.housekeeping.ketersediaan-staf', [
             'staf' => $staf,
-            // Batas otomatis untuk teks bantuan, placeholder, dan badge per baris (angkanya dari settings)
+            // Batas otomatis untuk tooltip judul kolom dan kolom Batas beban (angkanya dari settings)
             'otomatis' => collect(BatasBebanStaf::SETTING)->map(fn ($k, $jenis) => PembagianTugasService::angka(BatasBebanStaf::otomatis($jenis))),
             'batasStaf' => $staf->mapWithKeys(fn ($u) => [$u->id => BatasBebanStaf::otomatisUntuk($u)]),
             // Tugas rangkap = peran operasional lain dari user_roles; HK murni "—"

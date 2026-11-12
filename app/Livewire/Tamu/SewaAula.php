@@ -2,18 +2,22 @@
 
 namespace App\Livewire\Tamu;
 
+use App\Livewire\Concerns\JebakanBot;
 use App\Models\Hall;
 use App\Rules\EmailWajar;
 use App\Rules\NomorHp;
 use App\Services\Layanan\AulaService;
 use App\Services\Notifikasi\NotifikasiLayanan;
+use App\Services\Notifikasi\NotifikasiManager;
+use App\Support\BatasPublik;
 use App\Support\Pelanggan;
 use App\Support\PersonName;
 use App\Support\PesananPerangkat;
 use App\Support\Phone;
+use App\Support\Rapikan;
+use App\Support\TokenSekali;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -27,6 +31,8 @@ use Throwable;
  */
 class SewaAula extends Component
 {
+    use JebakanBot;
+
     public string $aula = '';
 
     public string $tanggal = '';
@@ -56,8 +62,13 @@ class SewaAula extends Component
     #[Locked]
     public ?string $terkirim = null;
 
+    /** Token sekali pakai formulir ini (TokenSekali): kiriman ganda hanya membuat satu pesanan. */
+    #[Locked]
+    public string $tokenKirim = '';
+
     public function mount(): void
     {
+        $this->tokenKirim = TokenSekali::buat('sewa-aula');
         $this->aula = (string) Hall::where('is_active', true)->orderBy('id')->value('id');
         // Penanggung jawab acara belum tentu pemilik akun: data kontaknya diisi sendiri, tidak diambil dari akun
     }
@@ -75,18 +86,27 @@ class SewaAula extends Component
         return $mulai && $selesai ? [$mulai, $selesai] : null;
     }
 
+    /** Selesai satu pengajuan: formulir untuk jadwal lain memakai token baru. */
+    public function ajukanLagi(): void
+    {
+        $this->terkirim = null;
+        $this->tokenKirim = TokenSekali::buat('sewa-aula');
+    }
+
     public function kirim(AulaService $layanan, NotifikasiLayanan $notifikasi): void
     {
-        $kunci = 'ajukan-aula:'.request()->ip();
-        if (RateLimiter::tooManyAttempts($kunci, 5)) {
-            $this->addError('nama', 'Terlalu banyak pengajuan. Coba lagi beberapa menit lagi.');
+        // Kiriman ulang dengan token yang sama: tampilkan pengajuan yang sudah terkirim
+        if ($ada = TokenSekali::hasil($this->tokenKirim)) {
+            $this->terkirim = $ada['kode'];
 
             return;
         }
-
         $this->nama = PersonName::normalize($this->nama);
         $this->hp = Phone::normalizeInput($this->hp);
         $this->email = Str::lower(trim($this->email));
+        $this->keperluan = Rapikan::teks($this->keperluan);
+        $this->instansi = Rapikan::teks($this->instansi);
+        $this->catatan = Rapikan::teks($this->catatan);
         $this->validate([
             'aula' => ['required', Rule::exists('halls', 'id')->where('is_active', true)],
             'tanggal' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
@@ -125,16 +145,24 @@ class SewaAula extends Component
 
             return;
         }
-        RateLimiter::hit($kunci, 600);
+        // Penangkal bot dan batas percobaan per nomor WhatsApp dan per IP
+        $this->periksaJebakan('sewa-aula');
+        BatasPublik::periksa('sewa-aula', $this->hp);
 
-        $penyewa = Pelanggan::dariIsian(['name' => $this->nama, 'phone' => $this->hp, 'email' => $this->email ?: null], Auth::user(), 'hp');
-        $catatan = collect([$this->instansi !== '' ? 'Instansi: '.trim($this->instansi) : null, trim($this->catatan) ?: null])->filter()->join("\n");
-        $b = $layanan->ajukan($penyewa, Hall::findOrFail((int) $this->aula), $mulai, $selesai, (int) $this->peserta, trim($this->keperluan), $catatan ?: null);
-        $notifikasi->aula($b);
-        // Tamu tanpa akun: masuk ke tab "Pesanan terakhir" di Cek Pesanan
-        PesananPerangkat::aula($b);
+        $hasil = TokenSekali::jalankan($this->tokenKirim, 60, function () use ($layanan, $notifikasi, $mulai, $selesai) {
+            $penyewa = Pelanggan::dariIsian(['name' => $this->nama, 'phone' => $this->hp, 'email' => $this->email ?: null], Auth::user(), 'hp');
+            $catatan = collect([$this->instansi !== '' ? 'Instansi: '.trim($this->instansi) : null, trim($this->catatan) ?: null])->filter()->join("\n");
+            $b = $layanan->ajukan($penyewa, Hall::findOrFail((int) $this->aula), $mulai, $selesai, (int) $this->peserta, trim($this->keperluan), $catatan ?: null);
+            $notifikasi->aula($b);
+            // BPMN 4.2.1: Manager diberi tahu pengajuan baru
+            app(NotifikasiManager::class)->pengajuanAula($b);
+            // Tamu tanpa akun: masuk ke tab "Pesanan terakhir" di Cek Pesanan
+            PesananPerangkat::aula($b);
 
-        $this->terkirim = $b->booking_code;
+            return ['kode' => $b->booking_code, 'url' => route('cek')];
+        });
+
+        $this->terkirim = $hasil['kode'];
         $this->reset('tanggal', 'tanggalSelesai', 'peserta', 'keperluan', 'catatan');
     }
 

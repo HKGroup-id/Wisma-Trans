@@ -4,8 +4,9 @@ namespace App\Livewire\Tamu\Concerns;
 
 use App\Models\Room;
 use App\Models\RoomType;
-use App\Models\Setting;
 use App\Services\Kamar\KetersediaanKamar;
+use App\Services\Reservasi\DetailMenginap;
+use App\Services\Reservasi\ReservasiService;
 use App\Services\Reservasi\TambahanKamar;
 use App\Support\PencarianInap;
 use Illuminate\Support\Collection;
@@ -149,14 +150,20 @@ trait PencarianKamar
         return $this->memoSisa[$kunci];
     }
 
-    /** Ketentuan dari pengaturan sistem, ditampilkan apa adanya kepada tamu. */
+    /**
+     * Ketentuan dari pengaturan sistem lewat helper yang sama dengan alur pemesanan: jam check-in/out dan early check-in,
+     * uang muka (persen dan batas bayar ReservasiService::batasBayarUangMuka), serta batas batal H-n pukul jam check-in.
+     */
     protected function ketentuan(): array
     {
         return [
-            'checkIn' => str_replace(':', '.', (string) Setting::get('check_in_time', '14:00')),
-            'checkOut' => str_replace(':', '.', (string) Setting::get('check_out_time', '12:00')),
-            'dpPersen' => (int) Setting::get('dp_min_percent', 50),
-            'dpJam' => (int) Setting::get('dp_due_hours', 24),
+            'checkIn' => ReservasiService::jamCheckIn(),
+            'checkOut' => DetailMenginap::jamKeluar(),
+            'early' => ReservasiService::jamEarlyCheckIn(),
+            'dpPersen' => ReservasiService::persenUangMuka(),
+            'dpJam' => ReservasiService::jamBatasBayar(),
+            'batalHari' => ReservasiService::hariMinimalBatal() + 1,
+            'persenKembali' => ReservasiService::persenPengembalian(),
         ];
     }
 }

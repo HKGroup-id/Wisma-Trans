@@ -48,7 +48,6 @@ class DetailKamar extends Component
         return view('livewire.tamu.detail-kamar', [
             'cari' => $cari,
             'tipe' => $tipe,
-            'jumlahTamu' => $this->jumlahTamu(),
             'sisaTipe' => $sisaTipe,
             // Tipe lain: yang masih tersedia di tanggal yang sama didahulukan, lalu termurah
             'lain' => $semua->where('id', '!=', $tipe->id)

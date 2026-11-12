@@ -23,9 +23,9 @@
         </label>
         @if ($periode === 'rentang')
             <div class="flex items-center gap-1.5 max-sm:w-full">
-                <input type="date" wire:model.live="dari" class="wt-input w-full min-w-0 flex-1 sm:w-[150px] sm:flex-none" aria-label="Dari">
+                <x-input-tanggal wire:model.live="dari" :value="$dari" kosong label="Dari" class="w-full min-w-0 flex-1 sm:w-[170px] sm:flex-none" />
                 <span class="text-ink-500">–</span>
-                <input type="date" wire:model.live="sampai" class="wt-input w-full min-w-0 flex-1 sm:w-[150px] sm:flex-none" aria-label="Sampai">
+                <x-input-tanggal wire:model.live="sampai" :value="$sampai" kosong label="Sampai" class="w-full min-w-0 flex-1 sm:w-[170px] sm:flex-none" />
             </div>
         @endif
         <button type="button" wire:click="mulaiTambah" class="ml-auto flex h-10 items-center gap-2 rounded border-0 bg-brown-800 px-4 font-display text-xs font-bold text-cream-50 hover:bg-brown-900">
@@ -129,7 +129,7 @@
                                 <div class="wt-field-label">Gabungkan {{ $i->name }} ke…</div>
                                 <button type="button" wire:click="tutupGabung" class="wt-btn-sm h-8">Batal</button>
                             </div>
-                            @error('tujuan')<p class="mb-2 mt-0 rounded bg-[rgba(212,81,74,.08)] px-3 py-2 text-[13px] text-status-dirty" role="alert">{{ $message }}</p>@enderror
+                            @error('tujuan')<p class="mb-2 mt-0 rounded bg-[rgba(212,81,74,.08)] px-3 py-2 text-[13px] text-status-dirty" role="alert" data-error>{{ $message }}</p>@enderror
                             @if ($tujuan)
                                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded bg-cream-50 px-3 py-2 text-[13px]">
                                     <span>Tujuan: <strong>{{ $tujuan->name }}</strong></span>
@@ -181,7 +181,7 @@
                             <div class="wt-field-label">Narahubung</div>
                             @unless ($tambahNarahubung)<button type="button" wire:click="mulaiNarahubung" class="wt-btn-sm h-8">Tambah narahubung</button>@endunless
                         </div>
-                        @error('narahubung')<p class="mb-2 mt-0 rounded bg-[rgba(212,81,74,.08)] px-3 py-2 text-[13px] text-status-dirty" role="alert">{{ $message }}</p>@enderror
+                        @error('narahubung')<p class="mb-2 mt-0 rounded bg-[rgba(212,81,74,.08)] px-3 py-2 text-[13px] text-status-dirty" role="alert" data-error>{{ $message }}</p>@enderror
 
                         @if ($tambahNarahubung)
                             <form wire:submit="simpanNarahubung" class="mb-3 grid gap-3 rounded border border-cream-300 p-4 sm:grid-cols-3" novalidate>

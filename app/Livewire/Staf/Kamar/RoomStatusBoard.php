@@ -3,20 +3,22 @@
 namespace App\Livewire\Staf\Kamar;
 
 use App\Enums\RoomStatus;
+use App\Livewire\Staf\Concerns\DengarDenyut;
+use App\Models\HousekeepingTask;
 use App\Models\MaintenanceRequest;
+use App\Models\ReservationRoom;
 use App\Models\Room;
 use App\Models\RoomType;
 use App\Services\Kamar\KetersediaanKamar;
 use App\Services\Kamar\RoomStatusService;
 use App\Services\Maintenance\MaintenanceService;
-use App\Services\SmartCleaning\TugasHousekeepingService;
+use App\Services\SmartCleaning\PembagianTugasService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
@@ -24,9 +26,12 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
- * Papan Status Kamar untuk Manager, Front Office, dan Housekeeping (Admin hanya mengelola data master).
- * Manager hanya melihat. Pilihan status mengikuti RoomStatus::allowedTransitions() dan peran pengguna;
- * RoomStatusService memeriksanya lagi saat menyimpan.
+ * Papan Status Kamar untuk Manager, Front Office, dan Housekeeping (Admin hanya mengelola data master): tampilan pemantauan.
+ * Status kamar berubah dari prosesnya (check-in, check-out, pindah kamar, Tugas Saya, laporan kerusakan, penanganan
+ * maintenance) lewat RoomStatusService. Di papan hanya ada dua perubahan yang berasal dari permintaan: "Minta dibersihkan"
+ * (Terisi → Terisi perlu dibersihkan) dan "Tandai perlu dibersihkan ulang" (Siap → Kosong kotor, alasan wajib), keduanya
+ * langsung membuat tugas housekeeping. Detail kamar memuat tamu, reservasi berikutnya, tugas hari ini, laporan kerusakan,
+ * dan riwayat status, dengan tombol yang membuka halaman prosesnya. Manager hanya melihat.
  * Papan memuat ulang tiap 30 detik (dihentikan selama detail kamar terbuka).
  * Tampilan kalender (tombol Kalender di halaman ini, ?tampilan=kalender) menampilkan pemesanan per kamar selama 14 hari,
  * sisa kamar per tipe per malam (KetersediaanKamar), dan pemesanan yang belum punya nomor kamar. Manager/FO membuka
@@ -35,6 +40,8 @@ use Livewire\Component;
  */
 class RoomStatusBoard extends Component
 {
+    use DengarDenyut;
+
     #[Url(as: 'status', except: '')]
     public string $filter = '';
 
@@ -42,9 +49,10 @@ class RoomStatusBoard extends Component
     #[Locked]
     public ?int $selectedId = null;
 
-    public string $status = '';
+    /** Isian alasan "Tandai perlu dibersihkan ulang" (Housekeeping) terbuka. */
+    public bool $bukaUlang = false;
 
-    public string $note = '';
+    public string $alasanUlang = '';
 
     /** papan | kalender */
     #[Url(as: 'tampilan', except: 'papan')]
@@ -150,7 +158,7 @@ class RoomStatusBoard extends Component
                     default => 'selesai',
                 },
                 'tanggal' => $masuk->translatedFormat('j M').' – '.$keluar->translatedFormat('j M'),
-                'url' => $lihatTamu ? route('staf.reservasi', ['buka' => $r->reservation_id]) : null,
+                'url' => $lihatTamu ? route('staf.reservasi.detail', ['kode' => $r->reservation_code]) : null,
             ];
         });
 
@@ -195,23 +203,72 @@ class RoomStatusBoard extends Component
         ];
     }
 
-    public function open(int $id, RoomStatusService $service): void
+    public function open(int $id): void
     {
         Gate::authorize('view-rooms');
 
         $room = Room::active()->findOrFail($id);
         $this->resetValidation();
         $this->selectedId = $room->id;
-        // Dari "Sedang dibersihkan" langsung terpilih tujuan yang disarankan
-        $this->status = $service->suggestedTarget($room)?->value ?? '';
-        $this->note = '';
+        $this->bukaUlang = false;
+        $this->alasanUlang = '';
     }
 
     public function close(): void
     {
         $this->selectedId = null;
+        $this->bukaUlang = false;
         $this->tutupJalurCepat();
         $this->resetValidation();
+    }
+
+    private static function hk(): bool
+    {
+        return Auth::user()->loadMissing('roles')->roles->contains('code', 'housekeeping');
+    }
+
+    /**
+     * "Minta dibersihkan" (FO/HK): tamu yang menginap minta kamarnya dibersihkan. Terisi → Terisi perlu dibersihkan,
+     * lalu langsung ditugaskan ke staf Housekeeping (PembagianTugasService::tugaskanSatu).
+     */
+    public function mintaDibersihkan(RoomStatusService $service, PembagianTugasService $pembagian): void
+    {
+        Gate::authorize('change-room-status');
+        $room = Room::active()->findOrFail($this->selectedId);
+        if ($room->status !== RoomStatus::OccupiedClean) {
+            throw ValidationException::withMessages(['aksi' => 'Hanya kamar Terisi yang bisa diminta dibersihkan.']);
+        }
+        $service->change($room, RoomStatus::OccupiedDirty, 'Tamu minta kamar dibersihkan', Auth::user());
+        $this->selesaiKotor($room, $pembagian, 'Terisi perlu dibersihkan');
+    }
+
+    /** "Tandai perlu dibersihkan ulang" (Housekeeping): kamar Siap yang lama tidak dipakai atau kotor lagi; alasan wajib. */
+    public function bersihkanUlang(RoomStatusService $service, PembagianTugasService $pembagian): void
+    {
+        Gate::authorize('change-room-status');
+        abort_unless(self::hk(), 403);
+        $room = Room::active()->findOrFail($this->selectedId);
+        $this->validate(['alasanUlang' => ['required', 'string', 'min:3', 'max:200']], [
+            'alasanUlang.required' => 'Tulis alasannya, misalnya kamar lama tidak dipakai.',
+            'alasanUlang.min' => 'Alasan minimal 3 karakter.',
+            'alasanUlang.max' => 'Alasan maksimal 200 karakter.',
+        ]);
+        if ($room->status !== RoomStatus::Available) {
+            throw ValidationException::withMessages(['alasanUlang' => 'Hanya kamar Siap yang bisa ditandai perlu dibersihkan ulang.']);
+        }
+        $service->change($room, RoomStatus::VacantDirty, 'Perlu dibersihkan ulang: '.trim($this->alasanUlang), Auth::user());
+        $this->selesaiKotor($room, $pembagian, 'Kosong kotor');
+    }
+
+    private function selesaiKotor(Room $room, PembagianTugasService $pembagian, string $label): void
+    {
+        $tugas = $pembagian->tugaskanSatu($room->fresh(), Auth::user());
+        $petugas = $tugas?->assignees()->with('user')->get()->pluck('user.name')->filter()->join(', ');
+        $this->bukaUlang = false;
+        $this->alasanUlang = '';
+        $this->dispatch('toast', teks: "Kamar {$room->room_number} menjadi {$label}. ".($petugas
+            ? "Tugas housekeeping diberikan ke {$petugas}."
+            : 'Kamar masuk Prioritas Pembersihan; belum ada staf hadir yang bisa ditugaskan.'));
     }
 
     public function bukaJalurCepat(): void
@@ -257,42 +314,18 @@ class RoomStatusBoard extends Component
         $this->dispatch('toast', teks: $pesan);
     }
 
-    public function save(RoomStatusService $service, TugasHousekeepingService $tugas): void
+    protected function areaDenyut(): array
     {
-        Gate::authorize('change-room-status');
+        return ['kamar', 'reservasi'];
+    }
 
-        $room = Room::findOrFail($this->selectedId);
-        $this->validate([
-            'status' => ['required', Rule::enum(RoomStatus::class)],
-            'note' => ['nullable', 'string', 'max:255', 'required_if:status,'.RoomStatus::Maintenance->value],
-        ], [
-            'status.required' => 'Pilih status baru.',
-            'note.required_if' => 'Catatan wajib diisi untuk status Perbaikan.',
-            'note.max' => 'Catatan maksimal 255 karakter.',
-        ]);
-
-        $baru = RoomStatus::from($this->status);
-        if ($baru === $room->status) {
-            $this->addError('status', 'Pilih status yang berbeda dari status sekarang.');
-
-            return;
-        }
-
-        // Aturan perpindahan dan peran diperiksa di service; galatnya tampil di formulir.
-        // Kamar yang masih punya laporan kerusakan penahan tidak menjadi Siap, melainkan Perbaikan (pesan dari service).
-        $ditahan = $service->change($room, $baru, $this->note, Auth::user());
-        // Tugas housekeeping hari ini mengikuti status kamar yang sebenarnya (bisa ditahan menjadi Perbaikan)
-        $tugas->sinkron($room, $room->status, Auth::user());
-
-        $this->close();
-        $ditahan
-            ? $this->dispatch('toast', teks: $ditahan, peringatan: true)
-            : $this->dispatch('toast', teks: "Status kamar {$room->room_number} diubah menjadi {$baru->label()}.");
+    protected function sedangSibuk(): bool
+    {
+        return $this->selectedId !== null;
     }
 
     public function render(): View
     {
-        $service = app(RoomStatusService::class);
         $rooms = Room::active()->with('roomType')
             ->orderBy('floor')->orderByRaw('CHAR_LENGTH(room_number)')->orderBy('room_number')
             ->get();
@@ -301,6 +334,7 @@ class RoomStatusBoard extends Component
         $selected = $this->selectedId ? Room::with('roomType')->find($this->selectedId) : null;
         $user = Auth::user()->loadMissing('roles');
         $canChange = Gate::allows('change-room-status');
+        $lihatTamu = Gate::allows('view-reservations');
 
         // Kamar dengan laporan kerusakan penahan yang belum selesai (blocks_room), misalnya AC rusak saat tamu menginap
         $rusak = MaintenanceRequest::adaKolomMenahan()
@@ -315,12 +349,25 @@ class RoomStatusBoard extends Component
             'total' => $rooms->count(),
             'floors' => ($filter ? $rooms->where('status', $filter) : $rooms)->groupBy('floor'),
             'selected' => $selected,
-            'history' => $selected
-                ? $selected->statusLogs()->with('changedBy')->orderByDesc('changed_at')->orderByDesc('id')->limit(10)->get()
+            'history' => $history = $selected
+                ? $selected->statusLogs()->with('changedBy')->orderByDesc('changed_at')->orderByDesc('id')->limit(5)->get()
                 : collect(),
+            // Sejak kapan status sekarang (log terakhir dengan status itu)
+            'sejak' => $selected ? $history->first(fn ($l) => $l->status === $selected->status)?->changed_at : null,
             'canChange' => $canChange,
-            'options' => $selected && $canChange ? $selected->status->transitionsFor($user->roles->pluck('code')->all()) : [],
-            'suggested' => $selected ? $service->suggestedTarget($selected) : null,
+            'bolehFo' => Gate::allows('manage-reservations'),
+            'bolehHk' => $canChange && self::hk(),
+            'bolehPrioritas' => Gate::allows('view-cleaning-priority'),
+            'bolehLapor' => Gate::allows('report-damage') && $canChange,
+            'lihatTamu' => $lihatTamu,
+            // Tamu yang menempati (kamar terisi) dan reservasi berikutnya di kamar ini
+            'penghuni' => $selected ? ReservationRoom::with('reservation.customer')->where('room_id', $selected->id)->where('status', 'checked_in')->first() : null,
+            'berikutnya' => $selected ? ReservationRoom::with('reservation.customer')->where('room_id', $selected->id)->where('status', 'booked')
+                ->whereHas('reservation', fn ($q) => $q->whereIn('status', ['confirmed', 'waiting_approval']))
+                ->where('check_in_date', '>=', today()->toDateString())->orderBy('check_in_date')->first() : null,
+            // Tugas housekeeping hari ini (petugas dan status)
+            'tugasHariIni' => $selected ? HousekeepingTask::with('assignees.user')->where('room_id', $selected->id)
+                ->whereDate('task_date', today()->toDateString())->where('status', '!=', 'cancelled')->orderByDesc('id')->first() : null,
             'kalender' => $this->view === 'kalender' ? $this->calendar() : null,
             // FO membuat reservasi langsung dari sel kosong kalender (hari ini dan sesudahnya)
             'bolehPesan' => Gate::allows('manage-reservations'),
