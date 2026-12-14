@@ -71,12 +71,12 @@ class PesananSayaTest extends TestCase
             ->assertSee('Terkonfirmasi')
             ->assertSee('Batas uang muka lewat')
             ->assertSee('Menunggu uang muka')
-            ->assertSee('Cuci setrika 3 kg')
+            ->assertSee('Laundry kiloan · 3 kg')->assertDontSee('Cuci setrika 3 kg')
             ->assertSee('Rp36.000')
             ->assertSee('Sedang dicuci')
             ->assertSee('Ditagihkan ke kamar')
             ->assertSee('Aula Utama · Rapat dinas')
-            ->assertSee('Sel, 20 Okt 2026 · 08.00–12.00 WITA · 60 peserta')
+            ->assertSee('Sel, 20 Okt 2026 · acara 08.00–12.00 WITA · 60 peserta')
             ->assertSee('Menunggu konfirmasi')
             ->assertDontSee('?status=', false);
 

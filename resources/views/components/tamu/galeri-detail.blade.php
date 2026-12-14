@@ -1,7 +1,7 @@
 @props(['tipe'])
 {{-- Galeri halaman detail tipe kamar (tipe dengan foto; tanpa foto halaman memakai foto bangunan).
-     HP: satu foto 4/3 yang bisa digeser dengan penanda "1/13". Tablet (sm): tinggi 320px, satu foto besar dan dua kecil.
-     Desktop (lg): tinggi 400px, grid 2fr 1fr 1fr dua baris, satu foto besar dan empat kecil. Foto kecil terakhir diberi lapisan
+     HP: satu foto 4/3 yang bisa digeser dengan penanda "1/13". Tablet (sm): tinggi 340px, satu foto besar dan dua kecil.
+     Desktop (lg): tinggi 460px, grid 2fr 1fr 1fr dua baris, satu foto besar dan empat kecil. Foto kecil terakhir diberi tombol
      "Lihat semua foto (n)". Foto lebih sedikit: 1 besar + 2 kecil (3–4 foto), 1 besar + 1 kecil (2 foto), atau satu foto.
      Klik foto mana pun membuka galeri layar penuh mulai dari foto itu. --}}
 @php
@@ -39,7 +39,7 @@
     </div>
 
     {{-- Tablet dan desktop --}}
-    <div class="hidden h-[320px] gap-2 overflow-hidden rounded-xl sm:grid lg:h-[400px] {{ $grid }}">
+    <div class="hidden h-[340px] gap-2.5 overflow-hidden rounded-2xl sm:grid lg:h-[460px] {{ $grid }}">
         @foreach (array_slice($foto, 0, $lg) as $k => $url)
             @php
                 $akhirSm = $n > 1 && $k === $sm - 1;
@@ -52,7 +52,7 @@
                 <img src="{{ $url }}" alt="Foto {{ $tipe->name }} {{ $k + 1 }}" @if ($k) loading="lazy" @endif
                      class="h-full w-full object-cover motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-wt motion-safe:group-hover/foto:scale-[1.03]">
                 @if ($akhirSm || $akhirLg)
-                    <span @class(['absolute inset-0 items-center justify-center gap-2 bg-[rgba(40,27,18,.58)] px-3 text-center font-display text-xs font-bold uppercase tracking-[.12em] text-cream-50 transition-colors group-hover/foto:bg-[rgba(40,27,18,.68)]',
+                    <span @class(['absolute bottom-3 right-3 items-center gap-2 rounded-lg bg-white px-3.5 py-2 text-[13px] font-semibold text-ink-900 shadow-wt-md transition-colors group-hover/foto:bg-cream-50',
                         'flex' => $akhirSm && $akhirLg,
                         'flex lg:hidden' => $akhirSm && ! $akhirLg,
                         'hidden lg:flex' => $akhirLg && ! $akhirSm]) data-lihat-semua-foto>

@@ -27,7 +27,7 @@
         // Batas bayar online (JadwalResto::batasBayar): menit pesan sekarang, menit maksimal pesan nanti, jarak sebelum jam siap
         'bayar' => ['sekarang' => \App\Services\Layanan\JadwalResto::menitBayarSekarang(), 'nanti' => \App\Services\Layanan\JadwalResto::menitBayarNanti(),
             'siapkan' => \App\Services\Layanan\JadwalResto::MENIT_SIAPKAN, 'kini' => now()->getTimestampMs(), 'zona' => now()->format('P')],
-        'urlToken' => route('resto.token'), 'urlLupakanToken' => route('resto.token.lupakan'), 'tamu' => auth()->guest()]))"
+        'urlToken' => route('resto.token'), 'urlVerifikasiHp' => route('resto.verifikasi-hp'), 'urlLupakanToken' => route('resto.token.lupakan'), 'tamu' => auth()->guest()]))"
      x-effect="document.body.style.overflow = (panel || foto) ? 'hidden' : ''"
      @tawar-akun-buka.window="tawarAkun = true" @tawar-akun-tutup.window="tawarAkun = false" @tanpa-akun.window="lanjutTanpaAkun($event.detail.varian)">
 
@@ -99,19 +99,27 @@
         </div>
     </section>
 
-    {{-- Menu terlaris: 5 menu dengan jumlah terjual terbanyak sepanjang waktu (Service::terlarisIds, tanpa batas periode) --}}
-    @if ($terlaris->isNotEmpty())
-        <section class="bg-cream-50 py-14 sm:py-16">
+    {{--
+        a) Rekomendasi untuk Anda (RekomendasiMenu): hanya untuk tamu yang dikenali dan pernah memesan, kartu tanpa peringkat
+           dan tanpa label. b) Menu terlaris: 5 menu dengan jumlah terjual terbanyak sepanjang waktu (Service::terlarisIds,
+           tanpa batas periode), selalu tampil untuk semua pengunjung. Lalu semua menu.
+    --}}
+    @foreach ([
+        ['kunci' => 'rekomendasi', 'menu' => $rekomendasi, 'peringkat' => false, 'eyebrow' => 'Pilihan untuk Anda', 'judul' => 'Rekomendasi untuk Anda', 'sub' => 'Menu favorit Anda dan pilihan serupa yang mungkin Anda suka.'],
+        ['kunci' => 'terlaris', 'menu' => $terlaris, 'peringkat' => true, 'eyebrow' => 'Paling sering dipesan', 'judul' => 'Menu terlaris', 'sub' => 'Lima menu yang paling banyak dipesan tamu.'],
+    ] as $bagian)
+        @if ($bagian['menu']->isNotEmpty())
+        <section @class(['py-14 sm:py-16', 'bg-cream-100' => $bagian['kunci'] === 'terlaris' && $rekomendasi->isNotEmpty(), 'bg-cream-50' => ! ($bagian['kunci'] === 'terlaris' && $rekomendasi->isNotEmpty())]) data-bagian-menu="{{ $bagian['kunci'] }}">
             <div class="wt-container">
                 <div class="mb-8 flex flex-wrap items-end justify-between gap-3">
                     <div>
-                        <div class="font-display text-[11px] font-semibold uppercase tracking-[.28em] text-clay-500">Paling sering dipesan</div>
-                        <h2 class="mb-0 mt-2 font-display text-[26px] font-extrabold uppercase leading-tight tracking-[.04em] sm:text-[30px]">Menu terlaris</h2>
-                        <p class="mb-0 mt-1.5 text-[13px] text-ink-500" data-keterangan-terlaris>Lima menu yang paling banyak dipesan tamu.</p>
+                        <div class="font-display text-[11px] font-semibold uppercase tracking-[.28em] text-clay-500">{{ $bagian['eyebrow'] }}</div>
+                        <h2 class="mb-0 mt-2 font-display text-[26px] font-extrabold uppercase leading-tight tracking-[.04em] sm:text-[30px]">{{ $bagian['judul'] }}</h2>
+                        <p class="mb-0 mt-1.5 text-[13px] text-ink-500" data-keterangan-{{ $bagian['kunci'] }}>{{ $bagian['sub'] }}</p>
                     </div>
                 </div>
                 <div class="-mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-3 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-5 sm:overflow-visible sm:px-0 lg:grid-cols-5">
-                    @foreach ($terlaris as $i => $m)
+                    @foreach ($bagian['menu'] as $i => $m)
                         <article @class(['group flex w-[210px] flex-none snap-start flex-col overflow-hidden rounded-xl border border-cream-300 bg-cream-50 transition duration-300 hover:-translate-y-1 hover:border-cream-400 hover:shadow-wt-md sm:w-auto', 'opacity-60' => $m->habis()])>
                             <div class="relative aspect-[4/3] overflow-hidden bg-[linear-gradient(150deg,#F4EADB,#E6D3B3)]">
                                 @if ($foto = $m->fotoUrl())
@@ -124,12 +132,14 @@
                                         <x-resto.ikon :minum="in_array($m->menu_group, $minuman)" ukuran="36" />
                                     </div>
                                 @endif
-                                <span class="absolute left-3 top-3 flex h-7 min-w-7 items-center justify-center rounded-full bg-brown-800 px-2 font-display text-[11px] font-bold text-sand-300 shadow-wt-xs">#{{ $i + 1 }}</span>
+                                @if ($bagian['peringkat'])
+                                    <span class="absolute left-3 top-3 flex h-7 min-w-7 items-center justify-center rounded-full bg-brown-800 px-2 font-display text-[11px] font-bold text-sand-300 shadow-wt-xs">#{{ $i + 1 }}</span>
+                                @endif
                             </div>
                             <div class="flex flex-1 flex-col p-4">
                                 <div class="flex items-center gap-1.5 font-display text-[10px] font-semibold uppercase tracking-[.18em] text-ink-500">
                                     {{ $m->menu_group }}
-                                    @if ($m->direkomendasikan())<x-resto.lencana-chef ringkas />@endif
+                                    @if ($bagian['peringkat'] && $m->direkomendasikan())<x-resto.lencana-chef ringkas />@endif
                                 </div>
                                 <h3 class="mb-0 mt-1 text-[15px] font-semibold leading-snug">{{ $m->name }}</h3>
                                 @if ($m->description)
@@ -145,7 +155,8 @@
                 </div>
             </div>
         </section>
-    @endif
+        @endif
+    @endforeach
 
     {{-- Tab kelompok (menempel saat digulir) dan pencarian --}}
     <div class="sticky top-[72px] z-30 border-y border-cream-300 bg-[rgba(246,243,233,.96)] backdrop-blur">
@@ -448,10 +459,10 @@
                         {{-- Belum ada reservasi aktif: isian token reservasi --}}
                         <template x-if="!reservasiList.length">
                             <form @submit.prevent="cekToken()" novalidate data-isian-token>
-                                <label class="wt-field-label mb-1.5 block" for="token-reservasi">Token reservasi</label>
+                                <label class="wt-field-label mb-1.5 block" for="token-reservasi">Token reservasi <x-tanda-wajib /></label>
                                 <div class="flex gap-2">
                                     <input id="token-reservasi" type="text" x-model="tokenIsian" @input="tokenGalat = null" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false"
-                                           placeholder="Misalnya H3ET-867W" class="wt-input h-11 min-w-0 flex-1 uppercase tracking-[.08em] placeholder:normal-case placeholder:tracking-normal"
+                                           placeholder="Misalnya H3ET-867W" aria-required="true" class="wt-input h-11 min-w-0 flex-1 uppercase tracking-[.08em] placeholder:normal-case placeholder:tracking-normal"
                                            :class="tokenGalat && 'is-invalid'">
                                     <button type="submit" :disabled="!!cekProses" class="h-11 flex-none rounded border-0 bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900 disabled:opacity-70"
                                             x-text="cekProses ? 'Memeriksa…' : 'Cek'">Cek</button>
@@ -485,7 +496,20 @@
                                     </div>
                                     <button type="button" x-show="dariSesi" @click="gantiToken()" class="flex-none border-0 bg-transparent p-0 text-xs font-semibold text-clay-600 hover:underline" data-ganti-token>Ganti token</button>
                                 </div>
-                                <div class="mt-3" role="radiogroup" aria-label="Kamar" data-pilih-kamar>
+                                {{-- Lewat token: konfirmasi nomor WhatsApp pemesan sekali (AksesReservasi::verifikasiHp) --}}
+                                <template x-if="res.perluHp">
+                                    <form @submit.prevent="verifikasiHp()" class="mt-3" novalidate data-verifikasi-hp>
+                                        <label class="wt-field-label mb-1.5 block" for="hp-pemesan">{{ \App\Services\Reservasi\AksesReservasi::MINTA_HP }} <x-tanda-wajib /></label>
+                                        <div class="flex gap-2">
+                                            <input id="hp-pemesan" type="tel" inputmode="tel" x-model="hpIsian" @input="hpGalat = null" maxlength="20" autocomplete="tel" placeholder="08xxxxxxxxxx"
+                                                   aria-required="true" class="wt-input min-w-0 flex-1" :class="hpGalat && 'is-invalid'">
+                                            <button type="submit" :disabled="!!hpProses" class="h-10 flex-none rounded-lg border-0 bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900 disabled:opacity-60">Konfirmasi</button>
+                                        </div>
+                                        <span x-show="hpGalat" x-text="hpGalat" x-cloak class="mt-1.5 block text-xs font-medium text-status-dirty" role="alert" data-galat-hp></span>
+                                        <p class="mb-0 mt-1.5 text-xs text-ink-500" x-show="res.petunjukHp">Nomor pemesan: <span class="tabular-nums" x-text="res.petunjukHp"></span></p>
+                                    </form>
+                                </template>
+                                <div x-show="!res.perluHp" class="mt-3" role="radiogroup" aria-label="Kamar" data-pilih-kamar>
                                     <span class="wt-field-label mb-1.5 block">Kamar</span>
                                     <div class="flex flex-col gap-1.5">
                                         <template x-for="k in kamarList" :key="k.id">
@@ -554,11 +578,11 @@
 
                 <div>
                     <div class="mb-2 flex items-baseline justify-between gap-3">
-                        <span class="wt-field-label">Penyajian</span>
+                        <span class="wt-field-label">Penyajian <x-tanda-wajib /></span>
                         <span x-show="galat.serving_type" x-text="galat.serving_type" x-cloak class="text-[11px] font-medium text-status-dirty"></span>
                     </div>
                     {{-- Daftar pilihan berikon; Antar ke kamar hanya untuk tamu menginap --}}
-                    <div class="flex flex-col divide-y divide-cream-300 overflow-hidden rounded-lg border" data-cara-menikmati
+                    <div class="flex flex-col divide-y divide-cream-300 overflow-hidden rounded-lg border" role="radiogroup" aria-label="Penyajian" aria-required="true" data-cara-menikmati
                          :class="galat.serving_type ? 'border-status-dirty' : 'border-cream-300'">
                         @foreach ([
                             ['room_service', 'Antar ke kamar', 'Diantar staf ke kamar Anda', '<path d="M4 21V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16"/><path d="M2 21h20"/><path d="M15 12h.01"/>'],
@@ -624,9 +648,10 @@
                     </div>
                     {{-- Kotak waktu: seluruh kotak membuka lembar pilih --}}
                     <div x-show="waktu === 'nanti'" @unless ($nantiAwal) x-cloak @endunless class="mt-3" data-pilih-jadwal>
-                        <span id="label-waktu-disiapkan" class="wt-field-label mb-1.5 block">Waktu disiapkan</span>
+                        <span id="label-waktu-disiapkan" class="wt-field-label mb-1.5 block">Waktu disiapkan <span x-show="prapesan" x-cloak><x-tanda-wajib /></span></span>
                         <button type="button" x-ref="kotakWaktu" @click="bukaLembar()" :disabled="!jadwalAktif.length" aria-haspopup="dialog"
                                 aria-labelledby="label-waktu-disiapkan teks-waktu-disiapkan" aria-describedby="galat-jadwal" :aria-invalid="(!!galat.jadwal).toString()"
+                                :aria-required="prapesan ? 'true' : null"
                                 class="flex min-h-14 w-full items-center gap-3 rounded-[10px] border bg-white px-3.5 py-2 text-left transition hover:border-brown-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clay-500 disabled:cursor-not-allowed disabled:opacity-60"
                                 :class="galat.jadwal ? 'border-status-dirty' : 'border-cream-400'" data-kotak-waktu>
                             <span id="teks-waktu-disiapkan" class="min-w-0 flex-1">
@@ -671,9 +696,9 @@
                     ['email', 'Email (opsional)', 'email', 'email', 'Untuk bukti pembayaran'],
                 ] as [$f, $label, $type, $auto, $ph])
                     <label class="block" x-show="jenis === 'luar'">
-                        <span class="wt-field-label mb-1.5 block">{{ $label }}</span>
+                        <span class="wt-field-label mb-1.5 block">{{ $label }}@if (in_array($f, ['name', 'phone'], true)) <x-tanda-wajib />@endif</span>
                         <input type="{{ $type }}" x-model="isi.{{ $f }}" @input="delete galat.{{ $f }}" autocomplete="{{ $auto }}" placeholder="{{ $ph }}"
-                               data-isian="{{ $f }}" class="wt-input h-11 text-[15px]" :class="galat.{{ $f }} && 'is-invalid'">
+                               data-isian="{{ $f }}" @if (in_array($f, ['name', 'phone'], true)) aria-required="true" @endif class="wt-input h-11 text-[15px]" :class="galat.{{ $f }} && 'is-invalid'">
                         {{-- Pesan galat di bawah kolom agar tampil utuh --}}
                         <span x-show="galat.{{ $f }}" x-text="galat.{{ $f }}" x-cloak class="mt-1.5 flex text-xs font-medium leading-snug text-status-dirty" role="alert"></span>
                         @if ($f === 'email')<span class="mt-1.5 block text-xs leading-snug text-ink-500" data-bantuan-email>Bukti pemesanan dan nota dikirim ke email ini.</span>@endif
@@ -688,11 +713,11 @@
                 {{-- Metode bayar: nomor VA atau QRIS langsung dibuat bersama pesanan --}}
                 <fieldset x-show="perluBayar" class="m-0 mt-1 min-w-0 border-0 p-0">
                     <legend class="mb-2 flex w-full items-baseline justify-between gap-3 p-0">
-                        <span class="wt-field-label">Metode pembayaran</span>
+                        <span class="wt-field-label">Metode pembayaran <x-tanda-wajib /></span>
                         <span x-show="galat.metode" x-text="galat.metode" x-cloak class="text-[11px] font-medium text-status-dirty"></span>
                     </legend>
                     {{-- Accordion bersama; pilihan (dan pilihan tersimpan yang masih aktif) masuk ke isi.metode --}}
-                    <div class="rounded-lg" :class="galat.metode && 'ring-1 ring-status-dirty'" data-isian="metode">
+                    <div class="rounded-lg" :class="galat.metode && 'ring-1 ring-status-dirty'" data-isian="metode" aria-required="true">
                         <x-pilih-metode-bayar id="metode-resto" :kecuali="\App\Services\Keuangan\PembayaranMidtrans::kecualiMakanan()" @metode-dipilih="isi.metode = $event.detail; delete galat.metode" />
                     </div>
                     <p class="mb-0 mt-2 text-xs leading-relaxed text-ink-500">Nomor pembayaran langsung tampil setelah pesanan dibuat.</p>
@@ -712,7 +737,9 @@
             </div>
             <button type="button" x-show="langkah === 1" @click="lanjut()"
                     class="h-12 w-full rounded border-0 bg-clay-500 font-display text-[13px] font-bold uppercase tracking-[.08em] text-cream-50 hover:bg-clay-600">Lanjut</button>
-            <button type="button" x-show="langkah === 2" x-cloak @click="bayar()" :disabled="proses"
+            {{-- Bayar sekarang wajib masuk (WajibMasukBayar); tagih ke kamar tetap tanpa akun. Keranjang tersimpan di peramban. --}}
+            <x-masuk-bayar x-show="langkah === 2 && wajibMasuk" x-cloak :kembali="route('menu', ['lanjut' => 1])" />
+            <button type="button" x-show="langkah === 2 && !wajibMasuk" x-cloak @click="bayar()" :disabled="proses"
                     class="h-12 w-full rounded border-0 bg-clay-500 font-display text-[13px] font-bold uppercase tracking-[.08em] text-cream-50 hover:bg-clay-600 disabled:cursor-wait disabled:opacity-70"
                     x-text="proses ? 'Membuat pesanan…' : (perluBayar ? 'Bayar ' : 'Pesan · ') + rupiah(total)"></button>
         </div>
@@ -914,6 +941,9 @@
             tagih: 'kamar',
             tokenIsian: '',
             tokenGalat: null,
+            hpIsian: '',
+            hpGalat: null,
+            hpProses: false,
             cekProses: false,
             get res() { return this.reservasiList.find((r) => r.kode === this.reservasiKode) ?? null; },
             get prapesan() { return this.jenis === 'menginap' && this.res?.tahap === 'prapesan'; },
@@ -922,6 +952,9 @@
             get dariSesi() { return !!this.res?.sesi; },
             get kamarDipilih() { return this.kamarList.find((k) => k.id === this.kamarId) ?? null; },
             get perluBayar() { return this.jenis === 'luar' || this.tagih === 'sekarang'; },
+            // Belum masuk (atau sesi masuk habis, jawaban 401) dan pesanan dibayar sekarang
+            perluMasuk: !!cfg.tamu,
+            get wajibMasuk() { return this.perluMasuk && this.perluBayar; },
             pilihJenis(j) {
                 this.jenis = j;
                 delete this.galat.kamar;
@@ -965,6 +998,27 @@
                     this.tokenGalat = 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
                 }
                 this.cekProses = false;
+            },
+            // Konfirmasi nomor WhatsApp pemesan (sekali per reservasi per sesi)
+            async verifikasiHp() {
+                if (this.hpProses || !this.res) return;
+                if (!this.hpIsian.trim()) { this.hpGalat = 'Isi nomor WhatsApp pemesan.'; return; }
+                this.hpProses = true;
+                try {
+                    const [res, data] = await this.kirimJson(cfg.urlVerifikasiHp, { kode: this.res.kode, hp: this.hpIsian });
+                    if (res.ok) {
+                        this.reservasiList = data.reservasi;
+                        this.hpIsian = '';
+                        this.pilihReservasi(data.kode);
+                    } else if (res.status === 419) {
+                        this.hpGalat = 'Sesi Anda sudah berakhir. Muat ulang halaman, lalu coba lagi.';
+                    } else {
+                        this.hpGalat = data.pesan || 'Nomor tidak cocok dengan data reservasi.';
+                    }
+                } catch {
+                    this.hpGalat = 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
+                }
+                this.hpProses = false;
             },
             // Ganti token: lupakan reservasi di session; reservasi milik akun yang masuk tetap tersedia
             async gantiToken() {
@@ -1038,6 +1092,11 @@
             tutupPanel() { if (!this.proses) { this.simpanCatatan(); this.lembar = false; this.panel = false; } },
             lanjut() {
                 this.simpanCatatan();
+                if (this.jenis === 'menginap' && this.res?.perluHp) {
+                    this.galat = { ...this.galat, kamar: 'Konfirmasi nomor WhatsApp pemesan dulu.' };
+                    this.$nextTick(() => this.$refs.panel.querySelector('[data-verifikasi-hp] input')?.focus());
+                    return;
+                }
                 if (this.jenis === 'menginap' && !this.kamarDipilih) {
                     // Tamu menginap tanpa reservasi: tawarkan masuk supaya reservasinya tampil sendiri
                     if (cfg.tamu && !this.reservasiList.length) return this.$dispatch('tawar-akun', { varian: 'kamar' });
@@ -1074,7 +1133,7 @@
             },
 
             async bayar() {
-                if (this.proses) return;
+                if (this.proses || this.wajibMasuk) return;
                 const g = {};
                 if (this.jenis === 'luar') {
                     const nama = this.isi.name.trim();
@@ -1140,6 +1199,9 @@
                         this.keranjang = k;
                         this.langkah = 1;
                         gagal(data.pesan);
+                    } else if (res.status === 401) {
+                        this.perluMasuk = true;
+                        gagal(data.pesan || 'Masuk atau daftar dulu untuk membayar.');
                     } else if (res.status === 419) {
                         gagal('Halaman sudah terlalu lama dibuka. Muat ulang halaman lalu coba lagi.');
                     } else if (res.status === 429) {

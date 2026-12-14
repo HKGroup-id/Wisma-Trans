@@ -114,7 +114,7 @@ class ProfilTest extends TestCase
         foreach (['admin' => true, 'manager' => true, 'fo' => false, 'fnb' => false, 'hk' => false] as $peran => $situs) {
             $r = $this->actingAs($this->akun($peran))->get(route('staf.dashboard'))->assertOk()
                 ->assertDontSee('Ciutkan</span>', false)->assertSee('data-tombol-menu', false)
-                ->assertSee('data-sidebar-keluar', false)->assertSee('Apakah Anda yakin ingin keluar?');
+                ->assertSee('data-sidebar-keluar', false)->assertSee('Apakah Anda yakin ingin keluar dari akun Anda?');
             $situs ? $r->assertSee('data-sidebar-situs', false)->assertSee('Lihat situs tamu')->assertSee('target="_blank" rel="noopener"', false)
                 : $r->assertDontSee('data-sidebar-situs', false)->assertDontSee('Lihat situs tamu');
         }

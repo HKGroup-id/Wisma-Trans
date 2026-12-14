@@ -12,6 +12,7 @@ use App\Services\Keuangan\PembayaranMidtrans;
 use App\Services\Keuangan\PengembalianDana;
 use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Services\Realtime\StatusTamu;
+use App\Services\Reservasi\AksesReservasi;
 use App\Services\Reservasi\BuktiInstansi;
 use App\Services\Reservasi\FolioService;
 use App\Services\Reservasi\PesanBagikan;
@@ -19,20 +20,23 @@ use App\Services\Reservasi\ReservasiService;
 use App\Services\Reservasi\RincianPembatalan;
 use App\Services\Reservasi\SisaTagihanTamu;
 use App\Support\IzinCekPesanan;
+use App\Support\KartuQrReservasi;
 use App\Support\Pelanggan;
 use App\Support\PencarianInap;
-use App\Support\PesananPerangkat;
+use App\Support\QrReservasi;
 use App\Support\TokenAkses;
+use App\Support\WajibMasukBayar;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Throwable;
 
@@ -51,9 +55,51 @@ class ReservasiTamuController extends Controller
 
     public function __construct(private PembayaranMidtrans $midtrans, private ReservasiService $reservasi, private SisaTagihanTamu $sisaTagihan) {}
 
-    public function show(Request $request, string $kode): View
+    public function show(Request $request, string $kode): View|RedirectResponse
     {
-        return $this->tampilkan($this->segarkan($this->dariTautan($request, $kode)), false);
+        $r = $this->dariTautan($request, $kode);
+
+        return $this->alihkanStaf($request, $r) ?? $this->tampilkan($this->segarkan($r), false);
+    }
+
+    /**
+     * Unduh kartu reservasi (App\Support\KartuQrReservasi): akses sama dengan halaman reservasi (token di tautan atau
+     * akun pemilik), dan hanya selama QR boleh tampil (terkonfirmasi, menginap, atau selesai). Selain itu 404.
+     */
+    public function kartuQr(Request $request, string $kode, KartuQrReservasi $kartu): Response
+    {
+        $r = $this->dariTautan($request, $kode);
+        abort_unless(QrReservasi::boleh($r), 404);
+
+        return response($kartu->png($r), 200, [
+            'Content-Type' => 'image/png',
+            'Content-Disposition' => 'attachment; filename="'.KartuQrReservasi::namaBerkas($r).'"',
+            'Cache-Control' => 'no-store, private, max-age=0',
+        ]);
+    }
+
+    /**
+     * URL QR reservasi (App\Support\QrReservasi) dibuka staf yang boleh melihat reservasi, dengan token yang cocok:
+     * terkonfirmasi ke halaman Check-in dengan reservasi itu terbuka (token yang cocok berlaku sebagai kode bukti instansi),
+     * menginap ke detail reservasi staf. Status lain, pemilik reservasi, dan tamu tetap melihat halaman reservasi tamu.
+     * Token salah sudah ditolak dariTautan (404).
+     */
+    private function alihkanStaf(Request $request, Reservation $r): ?RedirectResponse
+    {
+        $user = $request->user();
+        $token = TokenAkses::rapikan((string) $request->input('t'));
+        if (! $user || $token === '' || ! hash_equals((string) $r->access_token, $token) || $r->customer?->user_id === $user->id
+            || ! Gate::forUser($user)->allows('view-reservations')) {
+            return null;
+        }
+        if ($r->status === 'confirmed') {
+            session(['checkin.bukti' => $r->id]);
+
+            return redirect()->route('staf.check-in', Gate::forUser($user)->allows('manage-reservations')
+                ? ['proses' => $r->reservation_code] : ['cari' => $r->reservation_code]);
+        }
+
+        return $r->status === 'checked_in' ? redirect()->route('staf.reservasi.detail', ['kode' => $r->reservation_code]) : null;
     }
 
     /** Halaman hanya-lihat dari Cek Pesanan; pemanggil (CekPesananLihatController) sudah memeriksa izin session. */
@@ -76,12 +122,6 @@ class ReservasiTamuController extends Controller
      */
     private function tampilkan(Reservation $r, bool $hanyaLihat, bool $dibagikan = false): View
     {
-        // Tamu tanpa akun: masuk ke tab "Pesanan terakhir" di Cek Pesanan (lihat saja tanpa token).
-        // Penerima tautan bagikan bukan pemesan, jadi reservasinya tidak dicatat di perangkatnya.
-        if (! $dibagikan) {
-            PesananPerangkat::reservasi($r, $hanyaLihat);
-        }
-
         return view('tamu.reservasi-status', [
             'r' => $r,
             'title' => 'Reservasi '.$r->reservation_code,
@@ -93,7 +133,7 @@ class ReservasiTamuController extends Controller
                 ? URL::signedRoute('reservasi.lihat', ['kode' => $r->reservation_code]) : null,
             // Isi pesan menu Bagikan: versi WhatsApp dan teks biasa (tanpa token dan tautan layanan)
             'pesanBagikan' => $urlBagikan ? PesanBagikan::susun($r, $urlBagikan) : null,
-            'tagihan' => ! $dibagikan && $r->status === 'pending_payment' ? $this->midtrans->tagihanAktif($r) : null,
+            'tagihan' => ! $dibagikan && ($r->status === 'pending_payment' || ReservasiService::kekuranganUangMuka($r) > 0) ? $this->midtrans->tagihanAktif($r) : null,
             // Selama menginap tamu melihat tagihan berjalan, termasuk layanan yang ditagihkan ke kamar
             'folio' => $r->status === 'checked_in' ? app(FolioService::class)->rincian($r) : null,
             // Kartu Sisa tagihan (informasi; dilunasi saat check-out di resepsionis), tidak untuk tautan bagikan
@@ -102,9 +142,13 @@ class ReservasiTamuController extends Controller
             'periode' => ! $dibagikan && $r->institution_id ? app(FolioService::class)->daftarPeriode($r) : collect(),
             'token' => $hanyaLihat ? null : $r->access_token,
             // Kotak Ubah tanggal tampil selama belum check-in; formulirnya hanya bila tamu masih boleh mengubah sendiri
-            'bolehUbah' => $bolehUbah = ($ubahDasar = $r->status === 'confirmed' && $r->kamarBerlaku()->every(fn ($k) => $k->status === 'booked')) && ! $hanyaLihat,
+            // Reservasi instansi aturan baru: perubahan hanya lewat pengelola (Manager), PIC tidak melihat tombol Ubah tanggal
+            'bolehUbah' => $bolehUbah = ($ubahDasar = $r->status === 'confirmed' && ! ReservasiService::aturanInstansiBaru($r) && $r->kamarBerlaku()->every(fn ($k) => $k->status === 'booked')) && ! $hanyaLihat,
             'ubahSendiri' => $bolehUbah && $this->reservasi->tamuBolehUbahTanggal($r),
             'bolehBatal' => ! $hanyaLihat && $this->bolehBatal($r),
+            // Lewat token: batal, ubah tanggal, dan rekening menunggu konfirmasi nomor WhatsApp pemesan (bukan akun pemilik)
+            'perluHp' => ! $hanyaLihat && ! $dibagikan && app(AksesReservasi::class)->perluVerifikasiHp($r, auth()->user()),
+            'petunjukHp' => AksesReservasi::petunjukHp($r),
             // Lihat saja dari Cek Pesanan: kartu Ubah tanggal dan Batalkan tetap tampil, aksinya diganti petunjuk tautan kelola
             'lihatUbah' => $hanyaLihat && ! $dibagikan && $ubahDasar,
             'lihatBatal' => $hanyaLihat && ! $dibagikan && $this->bolehBatal($r),
@@ -152,13 +196,18 @@ class ReservasiTamuController extends Controller
     public function bayar(Request $request, string $kode): JsonResponse
     {
         $r = $this->dariTautan($request, $kode, izinLihat: true);
+        // Wajib masuk dengan akun tamu pemesan sebelum tagihan dibuat (WajibMasukBayar)
+        if ($tolak = WajibMasukBayar::tolakJson($r->customer, $r->urlStatus())) {
+            return $tolak;
+        }
         $metode = $request->validate(['metode' => PembayaranMidtrans::aturan()], [
             'metode.required' => 'Pilih metode pembayaran.',
             'metode.in' => PembayaranMidtrans::PESAN_NONAKTIF,
         ])['metode'];
         $r = $this->segarkan($r);
 
-        if ($r->status !== 'pending_payment') {
+        // Kekurangan uang muka setelah perubahan reservasi instansi: dibayar lewat alur yang sama
+        if ($r->status !== 'pending_payment' && ReservasiService::kekuranganUangMuka($r) <= 0) {
             return response()->json(['pesan' => $r->status === 'cancelled'
                 ? 'Batas waktu bayar uang muka sudah lewat dan reservasi dibatalkan.'
                 : 'Uang muka reservasi ini sudah dibayar.'], 409);
@@ -167,6 +216,7 @@ class ReservasiTamuController extends Controller
             return response()->json(['pesan' => 'Pembayaran online belum tersedia. Hubungi resepsionis.'], 503);
         }
 
+        WajibMasukBayar::catatPembayarTanpaAkun($r, $metode);
         try {
             return response()->json(['tagihan' => $this->midtrans->buatTagihan($r, $metode)]);
         } catch (Throwable $e) {
@@ -191,6 +241,11 @@ class ReservasiTamuController extends Controller
             $this->midtrans->sinkronkan($r);
             $r->refresh();
             $this->reservasi->batalkanBilaKedaluwarsa($r);
+        } elseif (ReservasiService::kekuranganUangMuka($r) > 0) {
+            $this->midtrans->sinkronkan($r);
+            $r->refresh();
+
+            return response()->json(['dibayar' => ReservasiService::kekuranganUangMuka($r) <= 0, 'batal' => false]);
         }
 
         return response()->json(['dibayar' => $r->status !== 'pending_payment' && $r->status !== 'cancelled', 'batal' => $r->status === 'cancelled']);
@@ -238,9 +293,25 @@ class ReservasiTamuController extends Controller
         return Pelanggan::samarkanEmail($email);
     }
 
+    /**
+     * Konfirmasi nomor WhatsApp pemesan (AksesReservasi::verifikasiHp, batas 5 salah per 15 menit) sebelum batal, ubah
+     * tanggal, atau rekening pengembalian lewat token. Tautan/QR bisa terlihat orang lain; akun pemilik tidak ditanya.
+     * Cocok: tersimpan di session; salah: kembali dengan galat "hp".
+     */
+    public function konfirmasiHp(Request $request, string $kode, AksesReservasi $akses): RedirectResponse
+    {
+        $r = $this->dariTautan($request, $kode);
+        $akses->verifikasiHp($r, AksesReservasi::teks($request->input('hp')), $request->user());
+
+        return redirect($r->urlStatus())->with('status', 'Nomor WhatsApp terkonfirmasi.');
+    }
+
     public function batal(Request $request, string $kode): RedirectResponse
     {
         $r = $this->segarkan($this->dariTautan($request, $kode));
+        if ($tolak = $this->perluHp($request, $r)) {
+            return $tolak;
+        }
         $alasan = trim($request->validate(['alasan' => ['required', 'string', 'max:200']],
             ['alasan.required' => 'Isi alasan pembatalan.', 'alasan.max' => 'Alasan pembatalan maksimal 200 karakter.'])['alasan']);
 
@@ -262,21 +333,12 @@ class ReservasiTamuController extends Controller
     public function rekening(Request $request, string $kode): RedirectResponse
     {
         $r = $this->dariTautan($request, $kode);
+        if ($tolak = $this->perluHp($request, $r)) {
+            return $tolak;
+        }
         // Spasi, titik, dan tanda hubung dari nomor yang disalin dari m-banking diabaikan
         $request->merge(['nomor_rekening' => preg_replace('/[\s.\-]/', '', (string) $request->input('nomor_rekening'))]);
-        $data = $request->validate([
-            'bank' => ['required', Rule::in(PengembalianDana::BANK)],
-            'nomor_rekening' => ['required', 'regex:/^\d{6,20}$/'],
-            'nama_rekening' => ['required', 'string', 'min:3', 'max:60', "regex:/^[\pL\s.,'-]+$/u"],
-        ], [
-            'bank.*' => 'Pilih bank tujuan.',
-            'nomor_rekening.required' => 'Isi nomor rekening.',
-            'nomor_rekening.regex' => 'Nomor rekening hanya angka, 6–20 digit.',
-            'nama_rekening.required' => 'Isi nama pemilik rekening.',
-            'nama_rekening.min' => 'Minimal 3 huruf.',
-            'nama_rekening.max' => 'Maksimal 60 karakter.',
-            'nama_rekening.regex' => 'Nama hanya boleh berisi huruf.',
-        ]);
+        $data = $request->validate(...PengembalianDana::aturanRekening());
         if (! PengembalianDana::menungguRekening($r)) {
             return redirect($r->urlStatus())->with('error', 'Pengembalian dana ini sudah diproses.');
         }
@@ -289,6 +351,9 @@ class ReservasiTamuController extends Controller
     public function ubahTanggal(Request $request, string $kode): RedirectResponse
     {
         $r = $this->dariTautan($request, $kode);
+        if ($tolak = $this->perluHp($request, $r)) {
+            return $tolak;
+        }
         $data = $request->validate([
             'masuk' => ['required', 'date_format:Y-m-d'],
             'keluar' => ['required', 'date_format:Y-m-d'],
@@ -313,6 +378,14 @@ class ReservasiTamuController extends Controller
             'confirmed' => $r->kamarBerlaku()->every(fn ($k) => $k->status === 'booked'),
             default => false,
         };
+    }
+
+    /** Lewat token dan nomor WhatsApp pemesan belum dikonfirmasi di session ini: kembali ke halaman reservasi. */
+    private function perluHp(Request $request, Reservation $r): ?RedirectResponse
+    {
+        return app(AksesReservasi::class)->perluVerifikasiHp($r, $request->user())
+            ? redirect($r->urlStatus().'#konfirmasi-hp')->with('error', AksesReservasi::PERLU_HP_KELOLA)
+            : null;
     }
 
     /** Status pembayaran terbaru dari Midtrans, lalu batalkan bila batas bayar sudah lewat. */

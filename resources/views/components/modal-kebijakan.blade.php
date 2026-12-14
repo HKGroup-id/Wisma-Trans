@@ -42,14 +42,14 @@
             @if ($ubah['sudah'])
                 <li>Tanggal pesanan ini sudah diubah satu kali. Perubahan berikutnya melalui Front Office di {{ $k['telepon'] }}.</li>
             @elseif ($ubah['lewat'])
-                <li>Batas perubahan tanggal oleh tamu ({{ $ubah['waktu'] }}) sudah lewat. Perubahan tanggal melalui Front Office di {{ $k['telepon'] }}.</li>
+                <li>Batas perubahan tanggal ({{ $ubah['waktu'] }}) sudah lewat. Tanggal pesanan tidak dapat diubah lagi.</li>
             @else
                 <li>Perubahan tanggal dapat dilakukan satu kali, paling lambat <strong>{{ $ubah['waktu'] }}</strong>.</li>
                 <li>Tanggal baru paling lama {{ $ubah['maksHari'] }} hari dari tanggal check-in awal.</li>
                 {{-- ReservasiService::ubahReservasi: tipe yang sama tetap memakai harga saat memesan; nota disusun ulang, sisanya dibayar saat check-out --}}
                 <li>Jumlah malam tidak boleh berkurang. Harga kamar per malam tetap seperti saat memesan; bila jumlah malam bertambah, tambahannya masuk ke sisa tagihan yang dibayar saat check-out.</li>
             @endif
-            <li>Perubahan tipe kamar atau jumlah tamu dilakukan melalui Front Office.</li>
+            <li>Perubahan tipe kamar dilakukan melalui Front Office.</li>
             @unless ($ubah['sudah'] || $ubah['lewat'])
                 <li>Cara mengubah: buka halaman status reservasi dari tautan di email atau WhatsApp, lalu pilih Ubah tanggal.</li>
             @endunless

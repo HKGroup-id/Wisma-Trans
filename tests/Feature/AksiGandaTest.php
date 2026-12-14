@@ -72,6 +72,7 @@ class AksiGandaTest extends TestCase
 
     public function test_AG01_pesan_dua_kali_dengan_token_yang_sama_hanya_satu_reservasi_dan_satu_nota(): void
     {
+        $this->pastikanTamuMasuk();
         $lw = Livewire::withQueryParams(['masuk' => '2026-10-20', 'keluar' => '2026-10-22', 'tamu' => '2-0'])->test(PesanKamar::class, ['kode' => 'std'])
             ->set('nama', 'Rizky Pratama')->set('hp', '081299110022')->set('metode', 'bca_va');
 
@@ -92,6 +93,7 @@ class AksiGandaTest extends TestCase
         $this->assertSame(1, Invoice::where('reservation_id', $r->id)->where('invoice_type', 'stay')->count());
 
         // Halaman yang dibuka lagi memakai token baru: pesanan baru tetap bisa dibuat
+        $this->pastikanTamuMasuk();
         $this->assertNotSame($lw->get('tokenPesan'), Livewire::withQueryParams(['masuk' => '2026-10-20', 'keluar' => '2026-10-22', 'tamu' => '2-0'])
             ->test(PesanKamar::class, ['kode' => 'std'])->get('tokenPesan'));
     }
@@ -101,10 +103,12 @@ class AksiGandaTest extends TestCase
         $html = $this->get(route('instansi'))->assertOk()->getContent();
         preg_match('/name="_sekali" value="([^"]+)"/', $html, $m);
         $this->assertNotEmpty($m[1] ?? null);
-        $isi = ['_sekali' => $m[1], 'instansi' => 'PT PLN UP3 Palopo', 'name' => 'Fajar Nugroho', 'phone' => '081277001122',
+        $isi = ['_sekali' => $m[1], 'instansi' => 'PT PLN UP3 Palopo', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081277001122',
             'masuk' => '2026-10-20', 'keluar' => '2026-10-22', 'jumlah' => 2, 'peserta' => 4];
 
+        $this->masukSebagaiPic();
         $pertama = $this->post(route('instansi.store'), $isi)->assertRedirect();
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), $isi)->assertRedirect($pertama->headers->get('Location'));
         $this->assertSame(1, Reservation::count());
     }

@@ -14,6 +14,7 @@ class Customer extends Model
     protected $fillable = [
         'user_id', 'institution_id', 'full_name', 'phone', 'email',
         'gender', 'date_of_birth', 'is_active',
+        'pic_confirmed_at', 'pic_confirmed_by', 'pic_confirmed_institution_id', 'pic_confirmation_note',
     ];
 
     protected function casts(): array
@@ -21,7 +22,22 @@ class Customer extends Model
         return [
             'date_of_birth' => 'date',
             'is_active' => 'boolean',
+            'pic_confirmed_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Penanggung jawab sudah dikonfirmasi Manager sebagai pegawai instansi $i (database/sql/struktur.sql).
+     * Konfirmasi hanya berlaku untuk instansi yang dikonfirmasi; PIC yang pindah instansi perlu dikonfirmasi lagi.
+     */
+    public function picDikonfirmasiUntuk(?Institution $i): bool
+    {
+        return $i !== null && $this->pic_confirmed_at !== null && (int) $this->pic_confirmed_institution_id === (int) $i->id;
+    }
+
+    public function picConfirmedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'pic_confirmed_by');
     }
 
     public function user(): BelongsTo

@@ -56,7 +56,7 @@ class FolioService
         return $r->institution_id ? ($r->service_billing_scheme ?: 'satu_nota') : 'satu_nota';
     }
 
-    /** Termin nota menginap: kredit untuk instansi selain bayar di muka. */
+    /** Termin nota menginap: kredit untuk instansi selain bayar langsung (upfront). */
     public static function terminMenginap(Reservation $r): string
     {
         return in_array(self::skemaTagih($r), ['due_after_checkout', 'monthly_fixed_date'], true) ? 'credit' : 'immediate';
@@ -71,6 +71,19 @@ class FolioService
     public function notaMenginap(Reservation $r): ?Invoice
     {
         return $r->invoices()->where('invoice_type', 'stay')->whereNull('period_start')->where('status', '!=', 'cancelled')->orderByDesc('id')->first();
+    }
+
+    /**
+     * Sisa biaya kamar yang harus lunas sebelum check-in (Reservation::wajibLunasSebelumCheckIn): total nota menginap
+     * utama dikurangi yang sudah dibayar. 0 bila aturan tidak berlaku atau sudah lunas.
+     */
+    public function belumLunasCheckIn(Reservation $r): float
+    {
+        if (! $r->wajibLunasSebelumCheckIn() || ! ($nota = $this->notaMenginap($r))) {
+            return 0.0;
+        }
+
+        return max(0.0, round((float) $nota->total_amount - (float) $nota->paid_amount));
     }
 
     /** Nota periode menginap panjang instansi (tagihan bulanan, atau per 30 malam untuk jatuh tempo setelah check-out), urut periode. */
@@ -102,6 +115,37 @@ class FolioService
             ->orderBy('order_date')->get();
     }
 
+    /**
+     * Laundry kamar yang keluar dan belum dikembalikan ke tamu (dicuci atau siap), untuk kotak peringatan check-out:
+     * status "Menunggu pembayaran"/"Sedang dicuci"/"Siap diantar", tagihan, dan boleh langsung ditandai diserahkan
+     * (siap dan sudah lunas atau ditagihkan ke kamar, aturan LaundryService::serahkan).
+     *
+     * @return array{id: int, kode: string, kamar: ?string, status: string, tagihan: float, bayar: string, serahkan: bool, url: string}
+     */
+    public static function laundryBelumKembali(ServiceOrder $o): array
+    {
+        $lunasAtauKamar = $o->payment_mode === 'charge_to_room' || $o->sudahDibayar();
+
+        return [
+            'id' => $o->id,
+            'kode' => $o->order_code,
+            'kamar' => $o->reservationRoom?->room?->room_number,
+            'status' => match (true) {
+                LaundryService::menungguBayar($o) => 'Menunggu pembayaran',
+                $o->status === 'ready' => 'Siap diantar',
+                default => 'Sedang dicuci',
+            },
+            'tagihan' => (float) $o->items->sum('subtotal'),
+            'bayar' => match (true) {
+                $o->payment_mode === 'charge_to_room' => 'tagihan kamar',
+                $o->sudahDibayar() => 'lunas',
+                default => 'belum dibayar',
+            },
+            'serahkan' => $o->status === 'ready' && $lunasAtauKamar,
+            'url' => route('staf.laundry', ['cari' => $o->order_code]),
+        ];
+    }
+
     /** "Makanan ORD/2026/10/0021 (2 item)" atau "Laundry ORD/2026/10/0022 (3,5 kg)". */
     public static function deskripsiPesanan(ServiceOrder $o): string
     {
@@ -111,11 +155,10 @@ class FolioService
     }
 
     /**
-     * Opsi: kamar = baris reservasi yang keluar (bawaan semua yang masih menginap); keluar_awal = 'dipakai'
-     * (tagih malam yang dipakai bila keluar sekarang) atau 'pesanan' (bawaan untuk tagihan sementara);
-     * bebas_terlambat = baris yang biaya terlambatnya dibebaskan.
+     * Opsi: kamar = baris reservasi yang keluar (bawaan semua yang masih menginap); bebas_terlambat = baris yang biaya
+     * terlambatnya dibebaskan. Check-out lebih awal tetap menagih semua malam yang dipesan (opsi lama keluar_awal diabaikan).
      *
-     * @param  array{kamar?: list<int>, keluar_awal?: string, bebas_terlambat?: list<int>}  $opsi
+     * @param  array{kamar?: list<int>, bebas_terlambat?: list<int>}  $opsi
      */
     public function rincian(Reservation $r, ?CarbonInterface $saat = null, array $opsi = []): array
     {
@@ -125,8 +168,6 @@ class FolioService
         $menginap = $r->rooms->where('status', 'checked_in');
         $keluar = $menginap->whereIn('id', $opsi['kamar'] ?? $menginap->pluck('id')->all());
         $akhir = $menginap->isNotEmpty() && $keluar->count() === $menginap->count();
-        // Tagihan sementara memakai tanggal pesanan; layar check-out memilih eksplisit (bawaannya "dipakai")
-        $dipakai = ($opsi['keluar_awal'] ?? 'pesanan') === 'dipakai';
         $bebas = $opsi['bebas_terlambat'] ?? [];
 
         $notaKamar = $this->notaMenginap($r);
@@ -134,23 +175,16 @@ class FolioService
         $notaLayanan = $layananTerpisah ? $this->notaLayanan($r) : null;
         $tujuanLayanan = $layananTerpisah ? 'service' : 'stay';
 
-        // Kamar: dihitung dari baris reservasi seperti NotaService::susunKamar; keluar lebih awal memotong malam yang tidak dipakai,
-        // dan malam yang sudah ditagih nota periode menginap panjang tidak ditagih lagi
+        // Kamar: dihitung dari baris reservasi seperti NotaService::susunKamar (sesuai malam yang dipesan, termasuk bila keluar
+        // lebih awal); malam yang sudah ditagih nota periode menginap panjang tidak ditagih lagi
         $awal = $this->awalBelumDitagih($r);
-        $kamar = $r->rooms->whereIn('status', ['booked', 'checked_in', 'checked_out', 'moved'])
-            ->map(function (ReservationRoom $b) use ($keluar, $dipakai, $hari, $awal) {
-                if ($dipakai && $keluar->contains('id', $b->id) && $hari->lt($b->check_out_date)) {
-                    $b = clone $b;
-                    $b->check_out_date = $hari->max($b->check_in_date->copy()->addDay())->copy();
-                }
-
-                return $awal ? NotaService::potong($b, $awal, null) : $b;
-            })
+        $kamar = $r->rooms->filter(fn (ReservationRoom $b) => $b->ditagih())
+            ->map(fn (ReservationRoom $b) => $awal ? NotaService::potong($b, $awal, null) : $b)
             ->filter(fn (?ReservationRoom $b) => $b && $b->malam() > 0)
             ->sortBy(fn (ReservationRoom $b) => [$b->check_in_date->toDateString(), $b->id])
             ->map(fn (ReservationRoom $b) => [
                 'baris' => $b->id,
-                'deskripsi' => $b->labelKamar().', '.$b->malam().' malam',
+                'deskripsi' => $b->labelKamar().', '.$b->malam().' malam'.($b->dilepas() ? ' (dilepas, tidak datang)' : ''),
                 'tanggal' => $b->check_in_date,
                 'jumlah' => $b->malam(),
                 'harga' => (float) $b->price_per_night,
@@ -161,7 +195,7 @@ class FolioService
 
         // Layanan yang sudah masuk nota, lalu pesanan tagihan kamar yang belum bernota
         $layanan = collect([$notaKamar, $notaLayanan])->filter()
-            ->flatMap(fn (Invoice $n) => $n->items()->whereIn('item_type', ['fnb', 'laundry', 'amenity', 'other'])->orderBy('id')->get()
+            ->flatMap(fn (Invoice $n) => $n->items()->whereIn('item_type', ['fnb', 'laundry', 'amenity', 'hall', 'other'])->orderBy('id')->get()
                 ->map(fn ($i) => [
                     'deskripsi' => $i->description, 'tanggal' => $i->service_date, 'jenis' => $i->item_type,
                     'subtotal' => (float) $i->subtotal, 'nota' => $n->invoice_type, 'baru' => false, 'perkiraan' => false,
@@ -200,13 +234,20 @@ class FolioService
 
         // Penghalang dan peringatan untuk kamar yang keluar (semua kamar bila ini check-out terakhir)
         $baris = $akhir ? $r->rooms->pluck('id') : $keluar->pluck('id');
-        $pesanan = ServiceOrder::with('items.service', 'invoice')->whereIn('reservation_room_id', $baris)->where('status', '!=', 'cancelled')->orderBy('order_date')->get();
+        $pesanan = ServiceOrder::with('items.service', 'invoice.payments', 'reservationRoom.room')->whereIn('reservation_room_id', $baris)->where('status', '!=', 'cancelled')->orderBy('order_date')->get();
         $penghalang = [];
         $peringatan = [];
+        $laundryBelum = [];
         foreach ($pesanan as $o) {
             $laundry = $o->jenisLayanan() === 'laundry';
             if ($laundry && $o->status === 'pending') {
                 $penghalang[] = "Laundry {$o->order_code} belum ditimbang";
+
+                continue;
+            }
+            // Laundry yang belum dikembalikan: satu kotak kuning di atas halaman check-out (bukan penghalang), tagihannya ikut di sana
+            if ($laundry && in_array($o->status, ['in_progress', 'ready'], true)) {
+                $laundryBelum[] = self::laundryBelumKembali($o);
 
                 continue;
             }
@@ -217,11 +258,14 @@ class FolioService
                     'tautan' => $laundry ? 'Buka laundry' : 'Buka kasir',
                 ];
             }
-            if ($laundry && in_array($o->status, ['in_progress', 'ready'], true)) {
-                $peringatan[] = ['teks' => "Laundry {$o->order_code} belum diserahkan ke tamu", 'url' => null, 'tautan' => null];
-            } elseif (! $laundry && $o->payment_mode === 'charge_to_room' && $o->status !== 'delivered') {
+            if (! $laundry && $o->payment_mode === 'charge_to_room' && $o->status !== 'delivered') {
                 $peringatan[] = ['teks' => "Makanan {$o->order_code} masih diproses dapur", 'url' => null, 'tautan' => null];
             }
+        }
+        // Datang sebagian: kamar yang belum check-in ditahan sampai FO menjalankan check-in susulan atau Lepas kamar
+        if ($akhir && ($tunggu = $r->rooms->where('status', 'booked'))->isNotEmpty()) {
+            $penghalang[] = $tunggu->map(fn (ReservationRoom $b) => ReservasiService::namaBaris($b))->join(', ')
+                .' belum check-in. Check-in susulan atau lepas kamar di Detail reservasi';
         }
         $sisaSegera = $segera->sum('sisa');
         if ($akhir && $sisaSegera > 0) {
@@ -240,6 +284,7 @@ class FolioService
             'lebih' => (float) $nota->sum('lebih'),
             'penghalang' => $penghalang,
             'peringatan' => $peringatan,
+            'laundry' => $laundryBelum,
             'akhir' => $akhir,
             'kredit' => $this->keteranganKredit($r, $hari),
             'periode' => $this->daftarPeriode($r),

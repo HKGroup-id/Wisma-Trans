@@ -3,6 +3,7 @@
     'nilai' => '',
     'galat' => false,
     'id' => 'pilih-bank',
+    'wajib' => false,
 ])
 {{--
     Pilihan bank tujuan pengembalian dana: tombol berlogo, panel dengan pencarian dan navigasi keyboard
@@ -10,11 +11,11 @@
 --}}
 <div {{ $attributes->merge(['class' => 'relative']) }} x-data="pilihBank(@js(['daftar' => \App\Services\Keuangan\PengembalianDana::daftarBank(), 'nilai' => $nilai]))"
      @click.outside="tutup(false)" data-pilih-bank>
-    <input type="hidden" name="{{ $name }}" :value="nilai" value="{{ $nilai }}">
+    <input type="hidden" name="{{ $name }}" :value="nilai" value="{{ $nilai }}" @if ($wajib) aria-required="true" @endif>
 
     <button type="button" x-ref="tombol" id="{{ $id }}-tombol" @click="buka ? tutup() : bukaPanel()"
             @keydown.arrow-down.prevent="bukaPanel()" @keydown.arrow-up.prevent="bukaPanel()"
-            aria-haspopup="listbox" :aria-expanded="buka.toString()" aria-expanded="false" aria-controls="{{ $id }}-daftar"
+            aria-haspopup="listbox" :aria-expanded="buka.toString()" aria-expanded="false" aria-controls="{{ $id }}-daftar" @if ($wajib) aria-required="true" @endif
             @class(['wt-input flex h-11 w-full items-center gap-2.5 text-left', 'is-invalid' => $galat])
             :class="buka && 'border-clay-500 shadow-[0_0_0_3px_rgba(181,113,74,.16)]'">
         <template x-if="terpilih">

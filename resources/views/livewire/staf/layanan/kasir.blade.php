@@ -130,7 +130,7 @@
               :class="lembar && 'max-lg:max-h-[88dvh]'"
               class="flex min-w-0 flex-col overflow-x-hidden border border-[#EEE6DA] bg-white max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-50 max-lg:rounded-t-3xl max-lg:border-x-0 max-lg:border-b-0 max-lg:pb-[env(safe-area-inset-bottom)] max-lg:shadow-[0_-10px_30px_-12px_rgba(43,33,26,.25)] lg:sticky lg:top-[calc(var(--kepala,80px)+1rem)] lg:max-h-[calc(100dvh-var(--kepala,80px)-2rem)] lg:self-start lg:rounded-3xl">
             <div class="flex flex-none items-center justify-between gap-3 px-6 pt-6 max-lg:px-5 max-lg:pt-5" :class="!lembar && 'max-lg:hidden'">
-                <h2 class="m-0 text-lg font-semibold text-[#2B211A]">Pesanan</h2>
+                <h2 class="m-0 text-lg font-semibold text-[#2B211A]">Pesanan <x-tanda-wajib /></h2>
                 <span class="flex items-center gap-1">
                     <span class="text-[13px] text-[#A08C7A]" data-jumlah-porsi>{{ $porsi }} porsi</span>
                     <button type="button" @click="lembar = false" class="-mr-2 flex h-11 w-11 flex-none items-center justify-center rounded-full border-0 bg-transparent text-[#2B211A] lg:hidden" aria-label="Tutup pesanan"><x-staf.ikon nama="tutup" ukuran="18" /></button>
@@ -155,7 +155,8 @@
                 @if ($jenis === 'kamar')
                     {{-- Kamar: kartu kamar terpilih; klik membuka daftar kamar terisi --}}
                     <div class="relative mt-2.5" x-data="{ daftar: false }" @click.outside="daftar = false" @keydown.escape.stop="daftar = false" data-pilih-kamar>
-                        <button type="button" @click="daftar = !daftar" :aria-expanded="daftar" aria-haspopup="listbox"
+                        <span class="mb-1.5 block text-[12px] font-medium text-[#2B211A]">Kamar <x-tanda-wajib /></span>
+                        <button type="button" @click="daftar = !daftar" :aria-expanded="daftar" aria-haspopup="listbox" aria-required="true"
                                 @class(['flex w-full items-center gap-3 rounded-2xl border bg-white px-3 py-2.5 text-left',
                                     'border-[#EEE6DA]' => $kamarDipilih, 'border-dashed border-[#D9CCBB]' => ! $kamarDipilih, '!border-status-dirty' => $errors->has('kamar')])
                                 @if ($errors->has('kamar')) aria-invalid="true" @endif>
@@ -193,14 +194,14 @@
                 @else
                     <div class="mt-2.5 grid gap-2">
                         <label class="block">
-                            <span class="sr-only">Nama tamu</span>
-                            <input type="text" wire:model="nama" @input="isi.nama = $event.target.value" placeholder="Nama tamu" @if ($errors->has('nama')) aria-invalid="true" @endif
+                            <span class="mb-1.5 block text-[12px] font-medium text-[#2B211A]">Nama tamu <x-tanda-wajib /></span>
+                            <input type="text" wire:model="nama" @input="isi.nama = $event.target.value" placeholder="Nama tamu" aria-required="true" @if ($errors->has('nama')) aria-invalid="true" @endif
                                    @class(['w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-[#2B211A] placeholder-[#A08C7A] outline-none focus:border-[#2B211A]', 'border-status-dirty' => $errors->has('nama'), 'border-[#EEE6DA]' => ! $errors->has('nama')])>
                             @error('nama')<span class="mt-1 block text-xs font-medium text-status-dirty" data-galat data-error>{{ $message }}</span>@enderror
                         </label>
                         <label class="block">
-                            <span class="sr-only">Nomor WhatsApp</span>
-                            <input type="tel" wire:model="hp" @input="isi.hp = $event.target.value" placeholder="Nomor WhatsApp (08xxxxxxxxxx)" @if ($errors->has('hp')) aria-invalid="true" @endif
+                            <span class="mb-1.5 block text-[12px] font-medium text-[#2B211A]">Nomor WhatsApp <x-tanda-wajib /></span>
+                            <input type="tel" wire:model="hp" @input="isi.hp = $event.target.value" placeholder="Nomor WhatsApp (08xxxxxxxxxx)" aria-required="true" @if ($errors->has('hp')) aria-invalid="true" @endif
                                    @class(['w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-[#2B211A] placeholder-[#A08C7A] outline-none focus:border-[#2B211A]', 'border-status-dirty' => $errors->has('hp'), 'border-[#EEE6DA]' => ! $errors->has('hp')])>
                             @error('hp')<span class="mt-1 block text-xs font-medium text-status-dirty" data-galat data-error>{{ $message }}</span>@enderror
                         </label>
@@ -269,7 +270,8 @@
                 {{-- Opsi pesanan: tombol pil kecil --}}
                 <div class="mt-4 flex flex-col gap-3 border-t border-[#F3EDE4] pt-4" data-opsi-pesanan>
                     {{-- Satu baris: 3 kolom untuk tamu menginap, 2 kolom untuk tamu luar (tanpa Antar ke kamar) --}}
-                    <div role="radiogroup" aria-label="Penyajian" @class(['grid gap-2', 'grid-cols-3' => count($pilihanSaji) === 3, 'grid-cols-2' => count($pilihanSaji) === 2]) data-pilih-penyajian>
+                    <div role="radiogroup" aria-label="Penyajian" aria-required="true" @class(['grid gap-2', 'grid-cols-3' => count($pilihanSaji) === 3, 'grid-cols-2' => count($pilihanSaji) === 2]) data-pilih-penyajian>
+                        <span class="sr-only">Penyajian <x-tanda-wajib /></span>
                         @foreach ($pilihanSaji as $v => $l)
                             <label @class(['flex min-h-9 min-w-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-full border px-0.5 py-1.5 text-center text-[13px] transition-colors', $pilAktif => $penyajian === $v, $pilPasif => $penyajian !== $v])>
                                 <input type="radio" wire:model.live="penyajian" value="{{ $v }}" class="sr-only">{{ $l }}
@@ -295,7 +297,7 @@
             <div class="flex-none border-t border-[#F3EDE4] px-6 pb-6 pt-4 max-lg:px-5 max-lg:pb-4 max-lg:pt-3" :class="!lembar && 'max-lg:border-t-0'">
                 <div class="flex flex-col gap-2" :class="!lembar && 'max-lg:hidden'">
                     @if ($jenis === 'kamar')
-                        <div role="radiogroup" aria-label="Pembayaran" class="grid grid-cols-2 gap-1.5" data-pilih-tagih>
+                        <div role="radiogroup" aria-label="Pembayaran" aria-required="true" class="grid grid-cols-2 gap-1.5" data-pilih-tagih>
                             @foreach (['kamar' => 'Tagihan kamar', 'sekarang' => 'Bayar sekarang'] as $v => $l)
                                 <label @class([$pil, 'cursor-pointer justify-center', $pilAktif => $tagih === $v, $pilPasif => $tagih !== $v])>
                                     <input type="radio" wire:model.live="tagih" value="{{ $v }}" class="sr-only">{{ $l }}

@@ -3,6 +3,7 @@
 namespace App\Livewire\Staf\Reservasi;
 
 use App\Enums\RoomStatus;
+use App\Livewire\Staf\Concerns\BayarWalkIn;
 use App\Livewire\Staf\Concerns\CatatDatangTerlambat;
 use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Models\Reservation;
@@ -11,14 +12,17 @@ use App\Models\Room;
 use App\Models\RoomType;
 use App\Rules\NomorHp;
 use App\Services\Kamar\KetersediaanKamar;
+use App\Services\Kamar\SaranKamar;
 use App\Services\Layanan\JadwalResto;
 use App\Services\Layanan\PesananMakananService;
 use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Services\Pelanggan\ProfilPelanggan;
 use App\Services\Reservasi\BuktiInstansi;
+use App\Services\Reservasi\FolioService;
 use App\Services\Reservasi\ReservasiService;
 use App\Support\IzinCekPesanan;
 use App\Support\Phone;
+use App\Support\QrReservasi;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
@@ -38,12 +42,21 @@ use Throwable;
  * Reservasi instansi hanya bisa check-in setelah kode bukti (turunan, bukan token akses) yang ditunjukkan tamu diverifikasi.
  * Proses check-in tampil sebagai halaman (bukan modal) di tempat daftar, dengan ?proses={kode} agar bisa dimuat ulang.
  * Setelah check-in, panel sukses menampilkan tautan layanan tamu (kirim ke WhatsApp tamu, salin) dan ringkasan pra-pesan.
- * "Tamu datang terlambat" mencatat perkiraan tiba; batas tidak datang ikut mundur (ReservasiService::batasTidakDatang).
+ * "Tamu datang terlambat" mencatat perkiraan tiba; batas tahan kamar mengikuti ReservasiService::batasTidakDatang.
+ * Datang sebagian: FO memilih kamar yang check-in sekarang ($ikut); sisanya tetap ditahan, tampil di daftar dengan lencana
+ * "n kamar belum check-in" (ReservasiService::kamarBelumCheckIn), lalu check-in susulan atau dilepas di Detail reservasi.
  */
 class CheckIn extends Component
 {
+    use BayarWalkIn;
     use CatatDatangTerlambat;
     use DengarDenyut;
+
+    /** Isian "Terima bayar" biaya kamar walk-in perorangan terbuka di panel check-in. */
+    public bool $bayarTerbuka = false;
+
+    /** Panel check-in terbuka untuk walk-in perorangan yang belum lunas: tombol Check-in nonaktif (diisi render). */
+    public bool $tahanBayar = false;
 
     #[Url(except: '')]
     public string $cari = '';
@@ -77,6 +90,9 @@ class CheckIn extends Component
 
     /** id baris reservasi => id kamar */
     public array $penempatan = [];
+
+    /** id baris reservasi => ikut check-in sekarang (datang sebagian: sisanya check-in susulan atau dilepas). */
+    public array $ikut = [];
 
     public bool $ktpDitahan = true;
 
@@ -115,6 +131,16 @@ class CheckIn extends Component
     /** Nomor WhatsApp tujuan tautan layanan (bawaan nomor pemesan; instansi kosong, diisi nomor staf yang menginap). */
     public string $hpKode = '';
 
+    /** Ganti kamar instansi yang sudah ditetapkan (baris yang panelnya terbuka), kamar pengganti, alasan, catatan. */
+    #[Locked]
+    public ?int $gantiBaris = null;
+
+    public string $kamarGanti = '';
+
+    public string $alasanGanti = '';
+
+    public string $catatanGanti = '';
+
     public function mount(): void
     {
         Gate::authorize('view-reservations');
@@ -147,8 +173,15 @@ class CheckIn extends Component
         // Muat ulang halaman proses check-in: ?proses=RSV-0281 membuka lagi halaman check-in reservasi itu
         $proses = mb_substr($this->proses, 0, 20);
         $this->proses = '';
-        if ($proses !== '' && Gate::allows('manage-reservations') && ($r = Reservation::where('reservation_code', $proses)->where('status', 'confirmed')->first())) {
+        if ($proses !== '' && Gate::allows('manage-reservations') && ($r = Reservation::where('reservation_code', $proses)->whereIn('status', ['confirmed', 'checked_in'])->first())
+            && ($r->status === 'confirmed' || ReservasiService::bolehCheckInSusulan($r))) {
             $this->open($r->id);
+            // Dari Reservasi Langsung dengan QRIS meja (?bayar=qris): panel bayar langsung menampilkan QRIS biaya kamar
+            if (request()->query('bayar') === 'qris' && $this->selectedId === $r->id && app(FolioService::class)->belumLunasCheckIn($r) > 0) {
+                $this->bayarTerbuka = true;
+                $this->metode = 'qris_meja';
+                $this->mulaiQrisWalkIn($r);
+            }
         }
 
         // Dari Reservasi Langsung yang langsung check-in: ?sukses=RSV-0280 membuka panel sukses reservasi itu
@@ -259,6 +292,11 @@ class CheckIn extends Component
         $this->resetValidation('cari');
         $this->cocokBukti = '';
         $kata = trim($this->cari);
+        if (QrReservasi::dariUrl($kata)) {
+            $this->dariQr($kata);
+
+            return;
+        }
         if (! preg_match('/^[A-Za-z0-9]{4}-?[A-Za-z0-9]{4}$/', $kata) || $this->pencarian($kata)->exists()) {
             return;
         }
@@ -284,6 +322,45 @@ class CheckIn extends Component
     }
 
     /**
+     * URL QR reservasi (dari tombol Pindai QR, pemindai barcode USB yang mengetik URL, atau tempelan): kode dan token diambil
+     * dari URL dan dicocokkan dengan hash_equals. Token yang cocok berlaku sebagai kode bukti instansi. Kolom cari langsung
+     * diganti kode reservasinya (token tidak tertinggal di alamat halaman), lalu reservasi dibuka bagi yang boleh check-in.
+     * Percobaan yang tidak cocok ikut batas percobaan kode bukti.
+     */
+    private function dariQr(string $teks): void
+    {
+        Gate::authorize('view-reservations');
+        $this->cari = '';
+        $kunci = $this->kunciPercobaan();
+        if (RateLimiter::tooManyAttempts($kunci, self::BATAS_PERCOBAAN)) {
+            $this->addError('cari', 'Terlalu banyak percobaan. Coba lagi dalam '.RateLimiter::availableIn($kunci).' detik.');
+
+            return;
+        }
+        $r = QrReservasi::cocokkan($teks);
+        if (! $r) {
+            RateLimiter::hit($kunci, 60);
+            $this->addError('cari', 'QR tidak dikenali atau tokennya tidak cocok. Ketik kode reservasi.');
+
+            return;
+        }
+        $this->cari = $r->reservation_code;
+        if ($r->status !== 'confirmed') {
+            $this->addError('cari', $r->status === 'checked_in'
+                ? "{$r->reservation_code} sudah check-in."
+                : "{$r->reservation_code} tidak menunggu check-in (".(Reservation::STATUS[$r->status] ?? $r->status).').');
+
+            return;
+        }
+        $this->terapkan($r);
+        $this->batalVerifikasi();
+        $this->saring = 'semua';
+        if (Gate::allows('manage-reservations')) {
+            $this->open($r->id);
+        }
+    }
+
+    /**
      * Reservasi terkonfirmasi yang belum check-in, semua tanggal (kata kunci: kode reservasi, nama, atau nomor HP minimal 4 angka).
      * $hanyaMenunggu: hanya yang tanggal masuknya sudah tiba (hari ini dan terlambat); yang mendatang dimuat terpisah (mendatang()).
      */
@@ -291,10 +368,15 @@ class CheckIn extends Component
     {
         $angka = preg_replace('/\D/', '', $kata);
 
-        return Reservation::query()->where('status', 'confirmed')
+        return Reservation::query()
+            ->where(fn ($q) => $q->where('status', 'confirmed')
+                // Datang sebagian: rombongan menginap yang masih punya kamar belum check-in (check-in susulan)
+                ->orWhere(fn ($q) => $q->where('status', 'checked_in')->whereHas('rooms', fn ($b) => $b->whereIn('status', ['checked_in', 'checked_out']))))
             ->whereHas('rooms', fn ($b) => $b->where('status', 'booked')->where('check_out_date', '>', today()->toDateString())
                 ->when($hanyaMenunggu, fn ($b) => $b->where('check_in_date', '<=', today()->toDateString())))
             ->when($kata !== '', fn ($q) => $q->where(fn ($q) => $q->where('reservation_code', 'like', "%{$kata}%")
+                // Nama tamu sesuai KTP (bila sudah dicatat) boleh berbeda dari nama pemesan
+                ->orWhere('id_card_holder_name', 'like', "%{$kata}%")
                 ->orWhereHas('customer', fn ($c) => $c->where('full_name', 'like', "%{$kata}%")
                     ->when(strlen($angka) >= 4, fn ($c) => $c->orWhere('phone', 'like', "%{$angka}%")))));
     }
@@ -302,14 +384,16 @@ class CheckIn extends Component
     public function open(int $id): void
     {
         Gate::authorize('manage-reservations');
-        $r = Reservation::with('rooms.room', 'customer')->where('status', 'confirmed')->findOrFail($id);
-        if ($r->perluBukti() && $this->buktiUntuk !== $r->id) {
+        $r = Reservation::with('rooms.room', 'customer')->whereIn('status', ['confirmed', 'checked_in'])->findOrFail($id);
+        $susulan = ReservasiService::bolehCheckInSusulan($r);
+        abort_if($r->status === 'checked_in' && ! $susulan, 404);
+        if (! $susulan && $r->perluBukti() && $this->buktiUntuk !== $r->id) {
             $this->tujuVerifikasi($r);
 
             return;
         }
         // Belum tanggal kedatangan: check-in ditolak dengan petunjuk ubah tanggal masuk ke hari ini
-        if (self::mendatang($r)) {
+        if (! $susulan && self::mendatang($r)) {
             $this->belumTanggalId = $r->id;
             $this->selectedId = null;
 
@@ -318,14 +402,25 @@ class CheckIn extends Component
         $this->belumTanggalId = null;
         $this->resetValidation();
         $this->selectedId = $r->id;
-        // Early check-in: kamar yang ditetapkan tetapi belum Siap dikosongkan supaya FO memilih kamar yang Siap
-        $early = self::early($r);
+        // Kamar yang disisihkan tetapi belum Siap dikosongkan supaya FO memilih kamar yang Siap (diisi usulan di bawah).
+        // Kamar instansi yang sudah ditetapkan tetap terisi; menggantinya lewat Ganti kamar (alasan wajib)
+        $instansi = $r->instansi();
         $this->penempatan = $r->rooms->where('status', 'booked')
-            ->mapWithKeys(fn ($b) => [$b->id => $early && $b->room?->status !== RoomStatus::Available ? '' : (string) ($b->room_id ?? '')])->all();
-        // Baris tanpa kamar langsung terisi usulan (kamar Siap); FO tetap bisa menggantinya
-        foreach ($this->opsiKamar($r)['usulan'] as $baris => $u) {
+            ->mapWithKeys(fn ($b) => [$b->id => ! $instansi && $b->room_id && $b->room?->status !== RoomStatus::Available ? '' : (string) ($b->room_id ?? '')])->all();
+        // Semua kamar yang tanggal masuknya sudah tiba ikut check-in; FO bisa melepas centang kamar yang tamunya belum tiba
+        $this->ikut = $r->rooms->where('status', 'booked')->mapWithKeys(fn ($b) => [$b->id => ! $b->check_in_date->gt(today())])->all();
+        $this->batalGanti();
+        // Baris tanpa kamar langsung terisi usulan (kamar Siap); FO tetap bisa menggantinya. Kamar langganan yang Siap dan
+        // bebas menjadi pilihan awal barisnya.
+        $opsi = $this->opsiKamar($r);
+        foreach ($opsi['usulan'] as $baris => $u) {
             if (($this->penempatan[$baris] ?? '') === '') {
                 $this->penempatan[$baris] = (string) $u['id'];
+            }
+        }
+        foreach ($opsi['langganan'] as $baris => $l) {
+            if ($l['tersedia']) {
+                $this->penempatan[$baris] = (string) $l['id'];
             }
         }
         $this->ktpDitahan = true;
@@ -333,23 +428,109 @@ class CheckIn extends Component
         $this->proses = $r->reservation_code;
     }
 
+    /** Tambahan label pilihan kamar langganan pelanggan. */
+    public const LABEL_LANGGANAN = 'Kamar langganan · sama seperti kunjungan lalu';
+
     /** Tamu tiba hari ini sebelum jam check-in normal, dalam masa early check-in. */
     private static function early(Reservation $r): bool
     {
         return ReservasiService::masaCheckIn() === 'early' && (bool) $r->masuk()?->isSameDay(today());
     }
 
+    /** Buka panel "Ganti kamar" untuk satu baris instansi yang kamarnya sudah ditetapkan. */
+    public function mulaiGanti(int $baris): void
+    {
+        Gate::authorize('manage-reservations');
+        $b = ReservationRoom::where('reservation_id', $this->selectedId)->where('status', 'booked')->whereNotNull('room_id')->findOrFail($baris);
+        $this->batalGanti();
+        $this->gantiBaris = $b->id;
+    }
+
+    public function batalGanti(): void
+    {
+        $this->gantiBaris = null;
+        $this->reset('kamarGanti', 'alasanGanti', 'catatanGanti');
+        $this->resetValidation(['kamarGanti', 'alasanGanti', 'catatanGanti']);
+    }
+
+    public function simpanGanti(ReservasiService $layanan): void
+    {
+        Gate::authorize('manage-reservations');
+        $b = ReservationRoom::where('reservation_id', $this->selectedId)->findOrFail($this->gantiBaris);
+        $this->validate(['kamarGanti' => 'required|integer', 'alasanGanti' => 'required|in:'.implode(',', array_keys(ReservasiService::ALASAN_GANTI_CHECKIN))],
+            ['kamarGanti.*' => 'Pilih kamar pengganti.', 'alasanGanti.*' => 'Pilih alasan penggantian kamar.']);
+        $lama = $b->room?->room_number;
+        $baru = $layanan->gantiKamarCheckIn($b, Room::findOrFail((int) $this->kamarGanti), $this->alasanGanti, $this->catatanGanti, Auth::user());
+        $this->penempatan[$b->id] = (string) $baru->room_id;
+        $this->batalGanti();
+        $this->dispatch('toast', teks: "Kamar diganti: {$lama} → {$baru->room->room_number}.");
+    }
+
+    /**
+     * Tukar penempatan: tamu umum tanpa kamar setipe yang Siap dan bebas mendapat kamar baris instansi yang belum
+     * check-in; baris instansi dipindah ke kamar pengganti yang ditampilkan sebelum dikonfirmasi (ReservasiService).
+     */
+    public function tukar(int $barisUmum, int $barisInstansi, ReservasiService $layanan): void
+    {
+        Gate::authorize('manage-reservations');
+        $umum = ReservationRoom::where('reservation_id', $this->selectedId)->findOrFail($barisUmum);
+        $calon = app(SaranKamar::class)->calonTukar($umum)->first(fn ($c) => $c['baris']->id === $barisInstansi);
+        if (! $calon) {
+            $this->addError('tukar', 'Kamar instansi itu sudah tidak bisa ditukar. Muat ulang daftar.');
+
+            return;
+        }
+        $hasil = $layanan->tukarPenempatan($umum, $calon['baris'], Auth::user(), $calon['pengganti']?->id);
+        $this->penempatan[$umum->id] = (string) $hasil['kamar']->id;
+        $this->dispatch('toast', teks: "Tamu ditempatkan di Kamar {$hasil['kamar']->room_number}; {$calon['baris']->reservation->reservation_code} dipindah ke Kamar {$hasil['pengganti']->room_number}.");
+    }
+
     public function close(): void
     {
+        $this->batalGanti();
         $this->selectedId = null;
         $this->proses = '';
+        $this->bayarTerbuka = false;
+        $this->qris = null;
         $this->resetValidation();
+    }
+
+    /** Tombol "Terima bayar": isian pelunasan biaya kamar walk-in (tunai, kartu, transfer, atau QRIS meja). */
+    public function bukaBayar(): void
+    {
+        Gate::authorize('manage-reservations');
+        $this->bayarTerbuka = true;
+        $this->kosongkanIsianBayar(null, 'cash');
+    }
+
+    public function tutupBayar(): void
+    {
+        $this->bayarTerbuka = false;
+        $this->qris = null;
+        $this->kosongkanIsianBayar();
+    }
+
+    /** Catat pelunasan biaya kamar (metode manual) atau tampilkan QRIS meja; tombol Check-in aktif setelah lunas. */
+    public function terimaBayar(): void
+    {
+        Gate::authorize('manage-reservations');
+        $r = Reservation::where('status', 'confirmed')->findOrFail($this->selectedId);
+        if ($this->metode === 'qris_meja') {
+            $this->mulaiQrisWalkIn($r);
+
+            return;
+        }
+        if ($bayar = $this->catatBayarWalkIn($r)) {
+            $this->dispatch('toast', teks: 'Pembayaran '.FolioService::rp($bayar->amount).' ('.(self::metodeWalkIn()[$bayar->method] ?? $bayar->method).') dicatat. Tamu bisa check-in.');
+        }
+        $this->tutupBayar();
     }
 
     public function mulaiTerlambat(int $id): void
     {
         Gate::authorize('manage-reservations');
-        $r = Reservation::where('status', 'confirmed')->findOrFail($id);
+        $r = Reservation::with('rooms')->whereIn('status', ['confirmed', 'checked_in'])->findOrFail($id);
+        abort_if($r->status === 'checked_in' && ! ReservasiService::bolehCheckInSusulan($r), 404);
         $this->selectedId = null;
         $this->terlambatId = $r->id;
         $this->isiTerlambat($r);
@@ -373,9 +554,12 @@ class CheckIn extends Component
     public function simpan(ReservasiService $layanan): void
     {
         Gate::authorize('manage-reservations');
-        $r = Reservation::findOrFail($this->selectedId);
+        $r = Reservation::with('rooms')->findOrFail($this->selectedId);
+        // Datang sebagian: hanya kamar yang dicentang; semua dicentang = semua kamar (perilaku biasa)
+        $menunggu = $r->rooms->where('status', 'booked')->pluck('id')->all();
+        $pilih = array_values(array_filter($menunggu, fn ($id) => (bool) ($this->ikut[$id] ?? true)));
         $layanan->checkIn($r, array_map('intval', array_filter($this->penempatan)), $this->ktpDitahan, $this->namaKtp, Auth::user(),
-            $this->buktiUntuk === $r->id ? $this->buktiSah : null);
+            $this->buktiUntuk === $r->id ? $this->buktiSah : null, count($pilih) === count($menunggu) ? null : $pilih);
         $this->close();
         if ($this->buktiUntuk === $r->id) {
             $this->buktiSah = '';
@@ -446,31 +630,51 @@ class CheckIn extends Component
     /**
      * Pilihan kamar per baris yang belum check-in: kamar Siap yang tidak dipakai reservasi lain, per tipe (kamar yang
      * sudah ditetapkan tetap ditawarkan; early check-in hanya kamar Siap), jenis kasur, status, kapasitas, dan usulan.
-     * Usulan per baris: kamar Siap berjenis kasur sama bila kamar yang ditetapkan belum Siap; kamar favorit tamu (CRM)
-     * bila bebas, Siap, dan tipenya sama (cukup di satu baris); atau kamar Siap pertama untuk baris yang belum punya kamar.
-     * Satu kamar tidak diusulkan untuk dua baris.
+     * Usulan per baris: kamar Siap berjenis kasur sama bila kamar yang ditetapkan belum Siap, atau kamar Siap pertama
+     * untuk baris yang belum punya kamar.
+     * Satu kamar tidak diusulkan untuk dua baris. Kamar langganan (kamar terakhir pelanggan, tipe dan kasur sama, Siap, bebas)
+     * menggantikan usulan dengan label LABEL_LANGGANAN; bila tidak tersedia hanya dicatat untuk keterangan.
      */
     private function opsiKamar(Reservation $r): array
     {
-        $o = ['pilihan' => [], 'usulan' => [], 'kasur' => [], 'mau' => [], 'kurang' => [], 'status' => [], 'nomor' => []];
+        $o = ['pilihan' => [], 'usulan' => [], 'kasur' => [], 'labelKasur' => [], 'mau' => [], 'kurang' => [], 'status' => [], 'nomor' => [], 'tetap' => [], 'ganti' => [], 'tukar' => [], 'langganan' => []];
         $early = self::early($r);
-        $profil = $r->customer ? app(ProfilPelanggan::class)->untuk($r->customer) : null;
-        $favorit = $profil['kamar']['favorit'] ?? null;
+        // Kamar langganan: kamar terakhir yang ditempati pelanggan pada kunjungan pribadi (ProfilPelanggan::untuk, kamar)
+        $langganan = $r->customer && ProfilPelanggan::pribadi($r) ? (app(ProfilPelanggan::class)->untuk($r->customer)['kamar'] ?? null) : null;
         $barisan = $r->rooms->where('status', 'booked');
+        $instansi = $r->instansi();
+        $saran = app(SaranKamar::class);
+        foreach ($barisan as $b) {
+            // Model campuran: kamar instansi sudah ditetapkan saat persetujuan, diganti hanya lewat Ganti kamar
+            if ($instansi && $b->room_id) {
+                $o['tetap'][$b->id] = true;
+                if ($this->gantiBaris === $b->id) {
+                    $o['ganti'][$b->id] = $saran->calonPengganti($b, today(), hanyaSiap: true)['setipe'];
+                }
+            } elseif (! $b->room_id) {
+                // Tamu umum (per tipe) tanpa kamar setipe Siap yang bebas untuk seluruh malam: tawarkan tukar dengan instansi
+                $o['tukar'][$b->id] = $saran->calonTukar($b);
+            }
+        }
         // Kamar Siap yang sudah ditetapkan ke salah satu baris tidak diusulkan untuk baris lain
         $dipakai = $barisan->filter(fn ($b) => $b->room?->status === RoomStatus::Available)->pluck('room_id')->all();
-        $adaFavorit = false;
         foreach ($barisan as $b) {
             // Jenis kasur pilihan tamu = jenis kasur kamar yang ditetapkan saat memesan; kamar berjenis sama didahulukan
             $mau = $b->room?->bed_type;
             $o['mau'][$b->id] = $mau;
+            // Perorangan (online dan walk-in) dengan acuan jenis kasur: hanya kamar Siap, dikelompokkan "Sesuai pesanan" dan
+            // "Jenis kasur berbeda" (boleh dipilih tanpa alasan, dicatat otomatis saat check-in)
+            $berkelompok = $mau && ! $instansi;
             $bebas = app(KetersediaanKamar::class)->kamarBebas($b->check_in_date, $b->check_out_date, [$b->room_type_id], $r->id)
                 // Early check-in hanya untuk kamar berstatus Siap; yang belum siap tidak ditawarkan
-                ->when($early, fn ($k) => $k->where('status', 'available'))
+                ->when($early || $berkelompok, fn ($k) => $k->where('status', 'available'))
                 ->sortBy(fn ($k) => [$mau && $k->bed_type !== $mau ? 1 : 0, $k->status === 'available' ? 0 : 1, strlen($k->room_number), $k->room_number]);
             $o['pilihan'][$b->id] = $bebas
                 ->mapWithKeys(fn ($k) => [$k->id => ['label' => 'Kamar '.$k->room_number.' · '.Room::labelKasur($k->bed_type).($k->status === 'available' ? '' : ' (belum siap)'),
-                    'warna' => $k->status === 'available' ? '#5C9E67' : '#D4514A']])
+                    'warna' => $k->status === 'available' ? '#5C9E67' : '#D4514A']
+                    + ($berkelompok ? ($k->bed_type === $mau
+                        ? ['grup' => 'Sesuai pesanan ('.Room::labelKasur($mau).')']
+                        : ['grup' => 'Jenis kasur berbeda', 'nada' => 'peringatan', 'warna' => '#E8AC45']) : [])])
                 ->all();
             $o['kasur'][$b->id] = $bebas->mapWithKeys(fn ($k) => [$k->id => $k->bed_type])->all();
             $o['nomor'][$b->id] = $bebas->mapWithKeys(fn ($k) => [$k->id => $k->room_number])->all();
@@ -484,22 +688,36 @@ class CheckIn extends Component
             })->all();
             // Kamar yang menampung lebih sedikit tamu daripada kasur pesanan (RoomType::kapasitasKasur)
             $o['kurang'][$b->id] = $mau ? $bebas->mapWithKeys(fn ($k) => [$k->id => $b->roomType->kurangDari($k->bed_type, $b->roomType->kapasitasKasur($mau))])->all() : [];
+            $o['labelKasur'][$b->id] = $bebas->mapWithKeys(fn ($k) => [$k->id => Room::labelKasur($k->bed_type)])->all();
 
             $siap = $bebas->where('status', 'available')->reject(fn ($k) => in_array((int) $k->id, $dipakai) && (int) $k->id !== (int) $b->room_id);
+            // Kamar langganan bertipe dan berkasur sama (satu baris saja): Siap dan bebas = pilihan awal berlencana; selain itu
+            // hanya keterangan "sedang dipakai", tanpa memaksa
+            if ($langganan && ! isset($o['tetap'][$b->id]) && (int) $langganan['tipe_id'] === (int) $b->room_type_id
+                && (! $mau || $langganan['kasur'] === $mau)) {
+                $ada = $siap->firstWhere('id', $langganan['id']);
+                $o['langganan'][$b->id] = ['id' => (int) $langganan['id'], 'nomor' => $langganan['nomor'], 'tersedia' => $ada !== null];
+                if ($ada) {
+                    $o['pilihan'][$b->id][$ada->id]['label'] .= ' · '.self::LABEL_LANGGANAN;
+                    $dipakai[] = (int) $ada->id;
+                    $langganan = null;
+
+                    continue;
+                }
+                $langganan = null;
+            }
             $belumSiap = ! $b->room || $b->room->status !== RoomStatus::Available;
-            $fav = ! $adaFavorit && $favorit && (int) $b->room_type_id === $favorit['tipe'] ? $siap->firstWhere('id', $favorit['id']) : null;
             $sama = $mau && $b->room && $belumSiap ? $siap->first(fn ($k) => $k->bed_type === $mau) : null;
             $usul = match (true) {
                 $sama !== null => ['id' => $sama->id, 'nomor' => $sama->room_number, 'alasan' => 'siap, jenis kasur sama dengan pesanan'],
-                $fav !== null => $favorit + ['alasan' => 'kamar favorit tamu'],
-                $belumSiap && ($k = $siap->first()) !== null => ['id' => $k->id, 'nomor' => $k->room_number, 'alasan' => 'siap, tipe sesuai pesanan'],
+                $belumSiap && ($k = $siap->first()) !== null => ['id' => $k->id, 'nomor' => $k->room_number,
+                    'alasan' => $mau && $k->bed_type !== $mau ? 'siap, jenis kasur berbeda dari pesanan' : 'siap, tipe sesuai pesanan'],
                 default => null,
             };
-            // Kamar yang sudah ditetapkan dan Siap tidak perlu usulan kecuali kamar favorit
-            if ($usul && (int) $usul['id'] !== (int) $b->room_id) {
+            // Kamar yang sudah ditetapkan dan Siap tidak perlu usulan; kamar instansi yang ditetapkan memakai Ganti kamar
+            if ($usul && (int) $usul['id'] !== (int) $b->room_id && ! isset($o['tetap'][$b->id])) {
                 $o['usulan'][$b->id] = $usul;
                 $dipakai[] = (int) $usul['id'];
-                $adaFavorit = $adaFavorit || ($fav !== null && (int) $usul['id'] === (int) $fav->id);
             }
         }
 
@@ -512,7 +730,7 @@ class CheckIn extends Component
         return match (true) {
             self::mendatang($x) => 3,
             self::terlambat($x) => 0,
-            $x->perluBukti() && $this->buktiUntuk !== $x->id => 1,
+            ! ReservasiService::bolehCheckInSusulan($x) && $x->perluBukti() && $this->buktiUntuk !== $x->id => 1,
             default => 2,
         };
     }
@@ -604,7 +822,8 @@ class CheckIn extends Component
     public function render(KetersediaanKamar $ketersediaan): View
     {
         $kata = trim($this->cari);
-        $muatRelasi = ['customer', 'institution', 'request', 'rooms.roomType', 'rooms.room', 'rooms.tambahan', 'stayInvoice', 'logs'];
+        // stayInvoice.payments untuk ringkasan pembayaran (RingkasanPembayaran) tanpa query per kartu
+        $muatRelasi = ['customer', 'institution', 'request', 'rooms.roomType', 'rooms.room', 'rooms.tambahan', 'stayInvoice.payments', 'logs'];
         $saring = isset(self::SARINGAN[$this->saring]) ? $this->saring : 'hari-ini';
         $jumlahMendatang = $kata !== '' ? 0 : (clone $this->kueriMendatang())->count();
         $adaLagi = false;
@@ -626,7 +845,7 @@ class CheckIn extends Component
         $cocok = [
             'hari-ini' => fn ($x) => ! self::terlambat($x),
             'terlambat' => fn ($x) => self::terlambat($x),
-            'instansi' => fn ($x) => $x->perluBukti() && $this->buktiUntuk !== $x->id,
+            'instansi' => fn ($x) => ! ReservasiService::bolehCheckInSusulan($x) && $x->perluBukti() && $this->buktiUntuk !== $x->id,
             'semua' => fn ($x) => true,
         ];
         if ($kata === '' && $saring !== 'mendatang') {
@@ -635,13 +854,16 @@ class CheckIn extends Component
         $malamIni = $daftar->filter(fn ($x) => self::mendatang($x))->mapWithKeys(fn ($x) => [$x->id => $this->kamarMalamIni($x, $ketersediaan)]);
         $belum = $this->belumTanggalId ? Reservation::where('status', 'confirmed')->find($this->belumTanggalId) : null;
 
-        $r = $this->selectedId ? Reservation::with('rooms.roomType', 'rooms.room', 'customer', 'institution', 'request', 'logs', 'stayInvoice')->find($this->selectedId) : null;
-        $opsi = $r ? $this->opsiKamar($r) : ['pilihan' => [], 'usulan' => [], 'kasur' => [], 'mau' => [], 'kurang' => [], 'status' => [], 'nomor' => []];
+        $r = $this->selectedId ? Reservation::with('rooms.roomType', 'rooms.room', 'customer', 'institution', 'request', 'logs', 'stayInvoice.payments')->find($this->selectedId) : null;
+        $opsi = $r ? $this->opsiKamar($r) : ['pilihan' => [], 'usulan' => [], 'kasur' => [], 'labelKasur' => [], 'mau' => [], 'kurang' => [], 'status' => [], 'nomor' => [], 'tetap' => [], 'ganti' => [], 'tukar' => [], 'langganan' => []];
         $early = $r && self::early($r);
+        // Walk-in perorangan: biaya kamar wajib lunas sebelum check-in (Reservation::wajibLunasSebelumCheckIn)
+        $belumLunas = $r ? app(FolioService::class)->belumLunasCheckIn($r) : 0.0;
+        $this->tahanBayar = $belumLunas > 0;
 
         return view('livewire.staf.reservasi.check-in', [
             'daftar' => $daftar,
-            'jumlah' => $kata !== '' ? [] : collect($cocok)->map(fn ($f) => $menunggu->filter($f)->count())->all() + ['mendatang' => $jumlahMendatang],
+            'jumlahTab' => $kata !== '' ? [] : collect($cocok)->map(fn ($f) => $menunggu->filter($f)->count())->all() + ['mendatang' => $jumlahMendatang],
             'adaLagi' => $adaLagi,
             'saringAktif' => $saring,
             'sedangCari' => $kata !== '',
@@ -653,16 +875,33 @@ class CheckIn extends Component
             'r' => $r,
             'pilihanKamar' => $opsi['pilihan'],
             'usulan' => $opsi['usulan'],
+            'langganan' => $opsi['langganan'],
+            // Kartu profil CRM pemesan (kunjungan pribadi): segmen, label kunjungan, terakhir menginap
+            'profilPemesan' => $r && $r->customer && ProfilPelanggan::pribadi($r) ? [
+                'profil' => $p = app(ProfilPelanggan::class)->untuk($r->customer),
+                'label' => ProfilPelanggan::labelKunjungan(app(ProfilPelanggan::class)->kunjunganKe($r), $p['kunjungan']['rombongan'] > 0),
+                'tautan' => Gate::allows('view-customers') ? route('staf.pelanggan', ['lihat' => $r->customer_id]) : null,
+            ] : null,
             'kasurKamar' => $opsi['kasur'],
+            'labelKasurKamar' => $opsi['labelKasur'],
             'mauKasur' => $opsi['mau'],
             'kurangMuat' => $opsi['kurang'],
             'statusKamar' => $opsi['status'],
             'nomorKamar' => $opsi['nomor'],
+            // Kamar instansi yang ditetapkan (Ganti kamar), calon penggantinya, dan tawaran tukar penempatan tamu umum
+            'kamarTetap' => $opsi['tetap'],
+            'calonGanti' => $opsi['ganti'],
+            'calonTukar' => $opsi['tukar'],
+            'alasanGantiPilihan' => ReservasiService::ALASAN_GANTI_CHECKIN,
             'bolehKelola' => Gate::allows('manage-reservations'),
             // Banner hanya antara early_check_in_from dan check_in_time
             'masaEarly' => ReservasiService::masaCheckIn() === 'early',
             'early' => $early,
+            'belumLunas' => $belumLunas,
+            'metodeWalkIn' => self::metodeWalkIn(),
             'malamDitahan' => $r ? ReservasiService::teksMalamDitahan($r) : null,
+            // Check-in susulan (datang sebagian): KTP sudah dicatat saat kamar pertama check-in
+            'susulan' => $r && ReservasiService::bolehCheckInSusulan($r),
             'rt' => $this->terlambatId ? Reservation::with('rooms', 'customer', 'logs')->find($this->terlambatId) : null,
             'jamCheckIn' => ReservasiService::jamCheckIn(),
             'namaTipe' => RoomType::pluck('name', 'id'),

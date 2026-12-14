@@ -24,6 +24,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route;
@@ -95,11 +96,21 @@ class PelunasanResepsionisTest extends TestCase
     }
 
     /** Reservasi instansi Kamar 107 Rp300.000/malam, disetujui lalu check-in dengan bukti (waktu uji sudah lewat 14.00 tanggal masuk). */
-    private function instansi(Institution $i, string $masuk = '2026-10-06', string $keluar = '2026-10-08'): Reservation
+    private function instansi(Institution $i, string $masuk = '2026-10-06', string $keluar = '2026-10-08', int $malamDp = 1): Reservation
     {
+        // Uang muka 1 malam (bawaan instansi 7 malam = lunas di muka untuk menginap singkat) supaya skenario sisa tagihan tetap ada
+        DB::table('settings')->updateOrInsert(['setting_key' => 'dp_instansi_nights'], ['value' => (string) $malamDp, 'type' => 'integer']);
+        cache()->forget('settings.all');
         $layanan = app(ReservasiService::class);
         $r = $layanan->ajukanInstansi($i->primaryContact, $i, CarbonImmutable::parse($masuk), CarbonImmutable::parse($keluar), 1, 'Pemeliharaan jaringan', null);
+        // Skema kredit: instansi terverifikasi dan pengajuan bersurat (Institution::bolehKredit)
+        $i->update(['verified_at' => now()]);
+        $this->picOtomatisDikonfirmasi($i);
+        $this->lampirkanSurat($r);
+        $r->load('request');
         $layanan->setujui($r, $i, [['room_id' => $this->kamar('107')->id, 'price' => 300000]], null, 'satu_nota', null, $this->akun('manager'));
+        // Semua reservasi instansi membayar uang muka setelah disetujui
+        $this->bayarUangMukaInstansi($r);
         $r = $r->fresh();
         $layanan->checkIn($r, [], false, null, $this->akun('fo'), $r->kodeBuktiMentah());
 
@@ -222,7 +233,8 @@ class PelunasanResepsionisTest extends TestCase
 
         $nota = $r->fresh()->stayInvoice;
         $this->assertSame('checked_out', $r->fresh()->status);
-        $this->assertSame(['credit', today()->addDays(14)->toDateString(), 600000.0, 0.0],
+        // Uang muka instansi (1 malam) dibayar setelah disetujui; sisanya piutang
+        $this->assertSame(['credit', today()->addDays(14)->toDateString(), 600000.0, 300000.0],
             [$nota->payment_term, $nota->due_date->toDateString(), (float) $nota->total_amount, (float) $nota->paid_amount]);
 
         // Nota PDF kredit: keterangan penagihan dan jatuh tempo, bukan ajakan membayar di resepsionis
@@ -275,7 +287,8 @@ class PelunasanResepsionisTest extends TestCase
     {
         Carbon::setTestNow('2027-01-01 15:00:00');
         $i = $this->lembaga(['default_billing_scheme' => 'due_after_checkout', 'due_days' => 14]);
-        $r = $this->instansi($i, '2027-01-01', '2027-03-15');
+        // Uang muka 36 malam pertama supaya uang muka menutup penuh nota periode pertama
+        $r = $this->instansi($i, '2027-01-01', '2027-03-15', 36);
         $malam = 31 + 28 + 14;
         $this->assertTrue(PiutangService::ditagihPerPeriode($r));
         $this->get($r->urlStatus())->assertOk()->assertSee('Ditagihkan ke instansi, jatuh tempo 14 hari setelah check-out. Ditagih setiap 30 malam selama menginap.');
@@ -292,7 +305,8 @@ class PelunasanResepsionisTest extends TestCase
         $periode = app(FolioService::class)->notaPeriode($r);
         $this->assertCount(1, $periode);
         $n1 = $periode->first();
-        $this->assertSame(['credit', '2027-01-01', '2027-01-30', '2027-01-31', '2027-02-14', 9000000.0, 30.0, 'issued'],
+        // Uang muka (36 malam = Rp10.800.000) menutup nota periode pertama: lunas (UangMukaPeriodeTest)
+        $this->assertSame(['credit', '2027-01-01', '2027-01-30', '2027-01-31', '2027-02-14', 9000000.0, 30.0, 'paid'],
             [$n1->payment_term, $n1->period_start->toDateString(), $n1->period_end->toDateString(), $n1->issue_date->toDateString(),
                 $n1->due_date->toDateString(), (float) $n1->total_amount, (float) $n1->items()->sole()->quantity, $n1->status]);
         $this->assertSame('Menginap '.$r->reservation_code.' malam ke-1–30 (1 Jan – 30 Jan 2027)', $n1->note);
@@ -316,8 +330,9 @@ class PelunasanResepsionisTest extends TestCase
 
         // Detail reservasi staf dan halaman tamu menampilkan daftar nota periode
         Livewire::actingAs($this->akun('fo'))->test(DetailReservasi::class, ['kode' => $r->reservation_code])
-            ->assertSee('data-nota-periode', false)->assertSee($n1->invoice_number)->assertSee($n2->invoice_number)->assertSee('jatuh tempo 14 Feb 2027');
-        $this->get($r->urlStatus())->assertOk()->assertSee('data-nota-periode', false)->assertSee($n2->invoice_number)->assertSee('Belum dibayar');
+            // Nota periode pertama lunas dari uang muka (tanpa jatuh tempo); yang kedua bersisa dengan jatuh temponya
+            ->assertSee('data-nota-periode', false)->assertSee($n1->invoice_number)->assertSee($n2->invoice_number)->assertDontSee('jatuh tempo 14 Feb 2027')->assertSee('jatuh tempo 19 Mar 2027');
+        $this->sebagaiTamu()->get($r->urlStatus())->assertOk()->assertSee('data-nota-periode', false)->assertSee($n2->invoice_number)->assertSee('Lunas')->assertSee('Dibayar sebagian');
 
         // Check-out: nota utama hanya malam ke-61 sampai terakhir, jatuh tempo + due_days, tanpa form pembayaran
         Carbon::setTestNow('2027-03-15 10:00:00');

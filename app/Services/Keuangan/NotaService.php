@@ -34,14 +34,14 @@ class NotaService
         $terbatas = $mulai !== null || $akhir !== null;
 
         $reservasi->rooms
-            ->whereIn('status', ['booked', 'checked_in', 'checked_out', 'moved'])
+            ->filter(fn (ReservationRoom $r) => $r->ditagih())
             ->map(fn (ReservationRoom $r) => $terbatas ? self::potong($r, $mulai, $akhir) : $r)
             ->filter(fn (?ReservationRoom $r) => $r && $r->malam() > 0)
             ->sortBy(fn (ReservationRoom $r) => [$r->check_in_date->toDateString(), $r->id])
             ->each(fn (ReservationRoom $r) => $nota->items()->create([
                 'item_type' => 'room',
                 'description' => $r->labelKamar().', '.$r->malam().' malam'
-                    .($terbatas ? ' ('.$r->rentang().')' : ''),
+                    .($terbatas ? ' ('.$r->rentang().')' : '').($r->dilepas() ? ' (dilepas, tidak datang)' : ''),
                 'service_date' => $r->check_in_date->toDateString(),
                 'quantity' => $r->malam(),
                 'unit_price' => $r->price_per_night,

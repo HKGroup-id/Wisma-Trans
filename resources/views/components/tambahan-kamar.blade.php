@@ -1,15 +1,21 @@
-@props(['kunci', 'judul', 'tipe', 'pilih' => [], 'layanan', 'subjudul' => null, 'kasur' => null, 'wajib' => 0, 'dewasa' => null, 'anak' => null])
+@props(['kunci', 'judul', 'tipe', 'pilih' => [], 'layanan', 'subjudul' => null, 'kasur' => null, 'wajib' => 0, 'dewasa' => null, 'anak' => null, 'dipotong' => false])
 {{--
     Pilihan Extra bed dan Sarapan tambahan untuk satu kamar (App\Services\Reservasi\TambahanKamar). Dipakai halaman Pesan
     Kamar tamu dan Reservasi Langsung FO; komponen Livewire induknya punya aksi aturTambahan(kunci, jenis, jumlah).
-    Harga dari tabel services; judul dan keterangan dari TambahanKamar (extra bed belum termasuk sarapan).
-    Sarapan tambahan mengikuti jumlah orang di kamar (TambahanKamar::maksSarapan; dewasa/anak null = tidak diketahui):
+    Harga dari tabel services; judul dan keterangan dari TambahanKamar (setiap extra bed termasuk sarapan 1 orang).
+    Sarapan tambahan mengikuti jumlah orang di kamar dikurangi sarapan kamar dan sarapan dari extra bed
+    (TambahanKamar::maksSarapan; dewasa/anak null = tidak diketahui, dipakai batas atas kamar penuh):
     maks 0 tidak ditampilkan, maks 1 hanya kotak centang, maks 2 ke atas kotak centang lalu stepper 1..maks
-    (awal = kekurangan di kamar, atau maks bila kamarnya sudah cukup). Rincian dan teksnya dihitung TambahanKamar::hitungSarapan
+    (awal = maks, yaitu jumlah orang yang belum termasuk sarapan). Rincian dan teksnya dihitung TambahanKamar::hitungSarapan
     untuk setiap jumlah extra bed (0..maks extra bed), jadi komponen Alpine tambahanKamar (resources/js/app.js) langsung
     memakai rincian yang sesuai saat extra bed dicentang dan mengirim tiap perubahan ke server; isinya wire:ignore dan
     baru diganti bila jumlah tamu atau jenis kasur berubah.
     wajib = extra bed yang harus ada karena tamu kamar ini melebihi kapasitas jenis kasurnya; tidak bisa dilepas.
+    Ada tamu yang belum termasuk sarapan dan extra bed bisa dipilih: satu petunjuk di atas kedua pilihan (cukup salah satu,
+    TambahanKamar::petunjukSarapan); kalimat "N orang ... belum termasuk sarapan" di bawah Sarapan tambahan tidak diulang
+    selama petunjuk tampil. Extra bed menutup semua: baris sarapan berganti catatan "Sarapan semua tamu sudah termasuk (...)".
+    Sarapan tambahan yang dipotong karena extra bed: pemberitahuan di komponen ini ($dipotong dari server, lalu Alpine)
+    sampai pilihan berubah lagi.
 --}}
 @php
     use App\Services\Reservasi\TambahanKamar;
@@ -22,6 +28,10 @@
     $hitung = collect(range(0, max($maksExtra, $extra)))->mapWithKeys(fn ($n) => [$n => TambahanKamar::hitungSarapan($tipe, $kasur, $dewasa, $anak, $n)])->all();
     $h = $hitung[$extra];
     $maksSarapan = $h['maks'];
+    $petunjuk = $layanan['extra'] && $layanan['sarapan'] ? TambahanKamar::petunjukSarapan($hitung[0], $maksExtra, (int) $wajib) : null;
+    // Baris sarapan tetap ada (sebagai catatan "sudah termasuk") bila tanpa extra bed masih ada yang belum termasuk sarapan
+    $adaKurang = $hitung[0]['maks'] > 0;
+    $teksPotong = $dipotong ? ($sarapan === 0 ? TambahanKamar::TEKS_SARAPAN_DILEPAS : TambahanKamar::TEKS_SARAPAN_DIKURANGI) : '';
     $id = 'tambahan-'.\Illuminate\Support\Str::slug((string) $kunci);
     // Isi diganti (Alpine dimulai ulang) hanya bila bahan perhitungannya berubah
     $tanda = implode('-', [$id, $kasur ?? 'x', $dewasa ?? 'x', $anak ?? 'x', $wajib, $maksExtra, $layanan['extra']?->id ?? 0, $layanan['sarapan']?->id ?? 0]);
@@ -31,12 +41,22 @@
     <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-b border-cream-300 bg-cream-100 px-4 py-2.5">
         <span class="min-w-0">
             <span class="block text-[13px] font-semibold text-ink-900">{{ $judul }}</span>
-            <span class="block text-xs text-ink-500" data-sarapan-termasuk>Sarapan termasuk untuk {{ $tipe->sarapan() }} orang</span>
+            <span class="block text-xs text-ink-500" data-sarapan-termasuk>Sarapan termasuk untuk {{ $tipe->sarapan($kasur) }} orang</span>
         </span>
         @if ($subjudul)<span class="text-xs text-ink-500">{{ $subjudul }}</span>@endif
     </div>
     <div wire:ignore wire:key="{{ $tanda }}" class="divide-y divide-cream-300"
-         x-data="tambahanKamar(@js(['kunci' => $kunci, 'extra' => $extra, 'sarapan' => $sarapan, 'wajib' => $wajib, 'maksExtra' => $maksExtra, 'hitung' => $hitung]))">
+         x-data="tambahanKamar(@js(['kunci' => $kunci, 'extra' => $extra, 'sarapan' => $sarapan, 'wajib' => $wajib, 'maksExtra' => $maksExtra, 'hitung' => $hitung,
+             'petunjuk' => $petunjuk, 'potong' => $teksPotong, 'teksDilepas' => TambahanKamar::TEKS_SARAPAN_DILEPAS, 'teksDikurangi' => TambahanKamar::TEKS_SARAPAN_DIKURANGI]))">
+        @if ($petunjuk)
+            {{-- Cukup salah satu: extra bed (termasuk sarapan 1 orang) atau sarapan tambahan --}}
+            <p x-show="petunjuk" @style(['display: none' => $extra > 0]) class="m-0 flex items-start gap-2 bg-[rgba(108,149,196,.08)] px-4 py-2.5 text-xs leading-relaxed text-ink-900" data-petunjuk-sarapan>
+                <x-tamu.ikon nama="info" ukuran="14" class="mt-px flex-none text-[#3F6B9C]" /><span class="min-w-0">{{ $petunjuk }}</span>
+            </p>
+        @endif
+        {{-- Sarapan tambahan dipotong karena extra bed (bukan toast global); hilang saat pilihan berubah lagi --}}
+        <p x-show="potong" x-text="potong" @style(['display: none' => $teksPotong === '']) role="status"
+           class="m-0 bg-[rgba(232,172,69,.12)] px-4 py-2 text-xs font-semibold leading-relaxed text-[#7A520C]" data-sarapan-dipotong>{{ $teksPotong }}</p>
         @if ($layanan['extra'])
             <div class="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3" data-pilihan-tambahan="extra">
                 <input type="checkbox" id="{{ $id }}-extra" @checked($extra > 0) :checked="extra > 0" @disabled($wajib > 0) @change="aturExtra($event.target.checked ? 1 : 0)"
@@ -62,6 +82,11 @@
                 </div>
             </div>
         @endif
+        @if ($layanan['sarapan'] && $adaKurang)
+            {{-- Extra bed menutup sarapan semua tamu: catatan kecil menggantikan pilihan sarapan tambahan --}}
+            <p x-show="maks === 0 && h.cukup" x-text="h.cukup" @style(['display: none' => $maksSarapan > 0 || ! $h['cukup']])
+               class="m-0 flex items-center gap-2 px-4 py-3 text-xs leading-relaxed text-ink-500" data-sarapan-cukup>{{ $h['cukup'] }}</p>
+        @endif
         @if ($layanan['sarapan'])
             {{-- Tidak ditampilkan bila semua orang di kamar ini sudah termasuk sarapan (maks 0) --}}
             <div x-show="maks > 0" @style(['display: none' => $maksSarapan === 0]) class="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3"
@@ -70,7 +95,8 @@
                        class="mt-0.5 h-4 w-4 flex-none cursor-pointer accent-brown-800">
                 <label for="{{ $id }}-sarapan" class="min-w-0 flex-[1_1_calc(100%-28px)] cursor-pointer sm:flex-1">
                     <span class="block text-sm font-semibold leading-snug text-ink-900">{{ TambahanKamar::NAMA['sarapan'] }}</span>
-                    <span class="mt-0.5 block text-xs leading-relaxed text-ink-500" x-text="h.keterangan" data-keterangan-tambahan>{{ $h['keterangan'] }}</span>
+                    {{-- Selama petunjuk tampil kalimatnya sudah ada di atas, jadi tidak diulang di sini --}}
+                    <span x-show="! petunjuk" @style(['display: none' => $petunjuk && $extra === 0]) class="mt-0.5 block text-xs leading-relaxed text-ink-500" x-text="h.keterangan" data-keterangan-tambahan>{{ $h['keterangan'] }}</span>
                     <span x-show="h.catatan" x-text="h.catatan" @style(['display: none' => ! $h['catatan']]) class="mt-0.5 block text-[11px] leading-relaxed text-ink-500" data-catatan-sarapan>{{ $h['catatan'] }}</span>
                 </label>
                 <div class="ml-7 flex flex-wrap items-center gap-x-3 gap-y-2 sm:ml-0 sm:flex-col sm:items-end">
@@ -87,12 +113,6 @@
                         </button>
                     </div>
                 </div>
-                {{-- Petunjuk netral, bukan peringatan: extra bed belum termasuk sarapan --}}
-                <p x-show="extra > 0 && sarapan === 0" @style(['display: none' => ! ($extra > 0 && $sarapan === 0)])
-                   class="m-0 ml-7 flex basis-full items-start gap-1.5 rounded bg-cream-100 px-2.5 py-1.5 text-xs leading-relaxed text-ink-900" data-petunjuk-sarapan>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" class="mt-px flex-none text-ink-500" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
-                    {{ TambahanKamar::PETUNJUK_SARAPAN }}
-                </p>
             </div>
         @endif
     </div>

@@ -3,11 +3,13 @@
 @php
     $rp = fn ($n) => 'Rp'.number_format((float) $n, 0, ',', '.');
     $st = $r['status'];
+    // Tamu belum masuk: "Lanjutkan pemesanan" membuka jendela masuk (konteks pesan) lalu kembali ke urlLanjut
+    $klikLanjut = \App\Support\RingkasanMasukPesan::klikLanjut($r);
 @endphp
 @if ($r['jumlah'] > 0)
     <div x-data="{ rincian: false, destroy() { document.documentElement.classList.remove('overflow-hidden') } }"
          x-effect="document.documentElement.classList.toggle('overflow-hidden', rincian && window.innerWidth < 768)"
-         @keydown.escape.window="rincian = false" data-bar-pilihan>
+         @keydown.escape.window="rincian = false" @buka-rincian.window="rincian = true" data-bar-pilihan>
         {{-- Latar halaman diredupkan saat rincian terbuka --}}
         <div x-show="rincian" x-cloak x-transition.opacity.duration.200ms @click="rincian = false" class="fixed inset-0 z-[70] bg-[rgba(40,27,18,.45)]" aria-hidden="true"></div>
 
@@ -57,15 +59,36 @@
                         @endforeach
                     </ul>
 
+                    @php $tanpaKamar = $st['kurangDewasa'] + $st['kurangAnak'] > 0; @endphp
                     <div @class(['mt-4 flex items-start gap-2.5 rounded-md px-4 py-3 text-[13px]',
-                        'bg-cream-200 text-ink-900' => $st['lengkap'], 'border border-[rgba(232,172,69,.5)] bg-[rgba(232,172,69,.12)] text-[#7A4F08]' => ! $st['lengkap']])
+                        'border border-[rgba(92,158,103,.35)] bg-[rgba(92,158,103,.10)] text-ink-900' => $st['lengkap'], 'border border-[rgba(232,172,69,.5)] bg-[rgba(232,172,69,.12)] text-[#7A4F08]' => ! $st['lengkap']])
                          role="status" data-status-bagi="{{ $st['lengkap'] ? 'lengkap' : 'kurang' }}">
                         @if ($st['lengkap'])
                             <x-tamu.ikon nama="cek" ukuran="15" class="mt-px flex-none text-status-available" />
                         @else
                             <x-tamu.ikon nama="info" ukuran="15" class="mt-px flex-none" />
                         @endif
-                        <span>{{ $st['pesan'] }}</span>
+                        @if ($tanpaKamar)
+                            {{-- Tamu tanpa kamar: tambah kamar yang cocok (tambahKamarSisa) atau pesan hanya untuk yang tertampung (sesuaikanTamu) --}}
+                            <div class="min-w-0 flex-1" data-tamu-tanpa-kamar>
+                                <p class="m-0 font-semibold" data-kamar-kurang>{{ $r['teksKurang'] }}</p>
+                                <p class="m-0 mt-0.5 text-xs">Masih ada <strong class="font-bold">{{ $r['kurangTeks'] }}</strong> tanpa kamar. Tambahkan kamar untuk mereka, atau pesan hanya untuk tamu yang sudah mendapat kamar.</p>
+                                <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+                                    <button type="button" wire:click="tambahKamarSisa" wire:loading.attr="disabled" wire:target="tambahKamarSisa,sesuaikanTamu"
+                                            class="wt-btn-primary h-10 w-full px-4 text-xs tracking-[.06em] sm:w-auto" data-tambah-kamar-sisa>+ Tambah kamar yang cocok</button>
+                                    <button type="button" wire:click="sesuaikanTamu" wire:loading.attr="disabled" wire:target="tambahKamarSisa,sesuaikanTamu"
+                                            class="wt-btn-outline h-10 w-full px-4 text-xs tracking-[.06em] sm:w-auto" data-sesuaikan-tamu>Pesan untuk {{ $r['tertampung'] }} saja</button>
+                                </div>
+                            </div>
+                        @elseif ($st['lengkap'] && $r['sebelum'])
+                            {{-- Setelah "Pesan untuk … saja": jumlah tamu pencarian sudah diganti, bisa dibatalkan --}}
+                            <span class="min-w-0 flex-1" data-tamu-disesuaikan>
+                                Jumlah tamu diubah menjadi <strong class="font-bold">{{ $r['sekarang'] }}</strong> (sebelumnya {{ $r['sebelum'] }}).
+                                <button type="button" wire:click="batalkanSesuaikanTamu" class="border-0 bg-transparent p-0 font-semibold text-clay-600 underline underline-offset-2 hover:text-clay-500" data-batalkan-sesuaikan>Batalkan</button>
+                            </span>
+                        @else
+                            <span>{{ $st['pesan'] }}</span>
+                        @endif
                     </div>
                     @if (collect($r['kamar'])->contains(fn ($k) => $k['extra'] > 0))
                         <p class="mb-0 mt-2 text-xs text-ink-500">Extra bed untuk kamar yang membutuhkannya ditambahkan di langkah berikutnya.</p>
@@ -74,7 +97,7 @@
             </section>
 
             {{-- Bar ringkasan --}}
-            <div class="bg-brown-900 pb-[max(12px,env(safe-area-inset-bottom))] text-cream-50 shadow-[0_-12px_32px_-12px_rgba(40,27,18,.55)]">
+            <div @class(['bg-brown-900 pb-[max(12px,env(safe-area-inset-bottom))] text-cream-50 shadow-[0_-12px_32px_-12px_rgba(40,27,18,.55)]', 'lg:hidden' => $sembunyiBarLg ?? false]) data-bar-ringkasan>
                 <div class="wt-container flex max-w-[1188px] flex-wrap items-center gap-x-5 gap-y-3 pt-3 md:flex-nowrap md:py-3.5">
                     <div class="min-w-0 flex-1 md:flex-none">
                         <div class="text-xs text-[rgba(242,235,220,.75)]" data-ringkas-bar>{{ $r['jumlah'] }} kamar{{ $r['malam'] ? ' · '.$r['malam'].' malam · '.$r['rentang'] : '' }}</div>
@@ -96,7 +119,7 @@
                     </div>
                     <div class="flex w-full flex-col gap-1 md:w-auto md:flex-none">
                         @if ($r['urlLanjut'])
-                            <a href="{{ $r['urlLanjut'] }}" class="wt-btn-primary h-12 w-full px-6 text-xs tracking-[.12em] md:w-auto" data-lanjutkan>Lanjutkan pemesanan →</a>
+                            <a href="{{ $r['urlLanjut'] }}"@if ($klikLanjut) @click.prevent="{{ $klikLanjut }}" data-lanjutkan-masuk @endif class="wt-btn-primary h-12 w-full px-6 text-xs tracking-[.12em] md:w-auto" data-lanjutkan>Lanjutkan pemesanan →</a>
                         @else
                             <button type="button" disabled class="wt-btn-primary h-12 w-full cursor-not-allowed px-6 text-xs tracking-[.12em] opacity-50 md:w-auto" data-lanjutkan aria-describedby="alasan-lanjut">Lanjutkan pemesanan →</button>
                             <button type="button" id="alasan-lanjut" @click="{{ $r['aktif'] ? 'rincian = true' : 'rincian = false; ubahTanggal()' }}"

@@ -58,6 +58,7 @@ class PapanAksiKamarTest extends TestCase
     {
         $r = app(ReservasiService::class)->buatLangsung(Customer::create(['full_name' => 'Andi Wijaya', 'phone' => '081322003344']),
             CarbonImmutable::parse('2026-10-06'), CarbonImmutable::parse('2026-10-07'), [$this->kamar('101')->id], $this->akun('fo'));
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         app(ReservasiService::class)->checkIn($r, [], false, null, $this->akun('fo'));
         $this->assertSame(RoomStatus::OccupiedClean, $this->kamar('101')->status);
         $this->assertStringStartsWith('Check-in', $this->kamar('101')->statusLogs()->latest('id')->first()->note);

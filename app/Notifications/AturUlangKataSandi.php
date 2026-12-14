@@ -23,7 +23,7 @@ class AturUlangKataSandi extends Notification
 
         return (new MailMessage)
             ->subject('Atur ulang kata sandi akun Wisma Trans')
-            ->greeting('Halo, '.Str::before($notifiable->name, ' ').'.')
+            ->greeting('Halo '.Str::before($notifiable->name, ' ').',')
             ->line('Kami menerima permintaan untuk mengatur ulang kata sandi akun Wisma Trans Anda.')
             ->action('Buat kata sandi baru', $url)
             ->line("Tautan ini berlaku selama {$menit} menit dan hanya dapat dipakai satu kali.")

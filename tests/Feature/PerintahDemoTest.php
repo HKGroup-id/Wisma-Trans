@@ -58,6 +58,7 @@ class PerintahDemoTest extends TestCase
         $tamu = Customer::create(['full_name' => 'Agus Salim', 'phone' => '081277003344']);
         $r = app(ReservasiService::class)->buatLangsung($tamu, CarbonImmutable::parse('2026-10-06'), CarbonImmutable::parse('2026-10-08'), [$this->kamar('104')->id], $this->akun('fo'));
         Carbon::setTestNow('2026-10-06 15:00:00');
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         app(ReservasiService::class)->checkIn($r->fresh(), [], true, 'Agus Salim', $this->akun('fo'));
         $menu = Service::create(['code' => 'NSG01', 'name' => 'Nasi Goreng', 'category' => 'fnb', 'menu_group' => 'Makanan Utama',
             'department' => 'fnb', 'unit' => 'porsi', 'price' => 35000, 'is_active' => true]);
@@ -72,17 +73,23 @@ class PerintahDemoTest extends TestCase
     /** Pengajuan instansi disetujui dengan skema jatuh tempo 7 hari setelah check-out (Kamar 106 dan 107, 6–8 Okt). */
     private function instansiKredit(): Reservation
     {
+        // Uang muka 1 malam (bawaan 7 malam = lunas di muka untuk 2 malam) supaya ada sisa yang menjadi piutang
+        DB::table('settings')->insert(['setting_key' => 'dp_instansi_nights', 'value' => '1', 'type' => 'integer']);
+        cache()->forget('settings.all');
+        $this->instansiTerverifikasi('PT PLN UP3 Palopo');
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => 'PT PLN UP3 Palopo', 'name' => 'Fajar Nugroho', 'phone' => '081455500006', 'email' => 'fajar@pln.test',
+            'instansi' => 'PT PLN UP3 Palopo', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006', 'email' => 'fajar@pln.test',
             'masuk' => '2026-10-06', 'keluar' => '2026-10-08', 'jumlah' => 2, 'peserta' => 4,
         ])->assertRedirect();
         $r = Reservation::latest('id')->first();
+        $this->lampirkanSurat($r);
         Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)->call('open', $r->id, 'setuju')
-            ->set('pilihan', 'baru')->set('alamatBaru', 'Jl. Andi Djemma No. 1, Palopo')->set('skema', 'due_after_checkout')->set('jatuhTempo', '7')
+            ->set('skema', 'due_after_checkout')->set('jatuhTempo', '7')
             ->set('kamar', [(string) $this->kamar('106')->id, (string) $this->kamar('107')->id])->call('setujui')->assertHasNoErrors();
         auth()->logout();
         Carbon::setTestNow('2026-10-06 15:00:00');
-        $r = $r->fresh();
+        $r = $this->bayarUangMukaInstansi($r);
         app(ReservasiService::class)->checkIn($r, [], false, null, $this->akun('fo'), $r->kodeBuktiMentah());
         Carbon::setTestNow('2026-10-06 10:00:00');
 
@@ -109,8 +116,9 @@ class PerintahDemoTest extends TestCase
         $pesan = count(Http::recorded());
 
         $this->artisan('demo:rapikan-menginap', ['--dry-run' => true])
-            // Satu baris tabel per reservasi: tamu umum dilunasi tunai, instansi kredit menjadi piutang
-            ->expectsOutputToContain('lunasi tunai Rp790.000')->expectsOutputToContain('Piutang Rp1.440.000')
+            // Satu baris tabel per reservasi: tamu umum (kamar Rp720.000 sudah lunas di muka) melunasi makanan tunai, instansi kredit menjadi piutang
+            // Instansi: uang muka 1 malam sudah dibayar setelah disetujui, sisanya piutang
+            ->expectsOutputToContain('lunasi tunai Rp70.000')->expectsOutputToContain('Piutang Rp720.000')
             ->expectsOutputToContain('Dry run: tidak ada data yang diubah.')
             ->assertSuccessful();
 
@@ -145,19 +153,21 @@ class PerintahDemoTest extends TestCase
         $nota = $umum->stayInvoice()->first();
         $this->assertSame('paid', $nota->status);
         $this->assertSame(0.0, (float) $nota->sisa());
-        $bayar = Payment::where('invoice_id', $nota->id)->sole();
+        // Biaya kamar dibayar di muka sebelum check-in (walk-in); sisanya (makanan) dilunasi saat dirapikan
+        $bayar = Payment::where('invoice_id', $nota->id)->where('note', 'Pelunasan data demo')->sole();
         $this->assertSame(['cash', 'manual', 'Pelunasan data demo', 3, '2026-10-08 12:00:00'],
             [$bayar->method, $bayar->channel, $bayar->note, $bayar->received_by, (string) $bayar->paid_at]);
-        $this->assertSame((float) $nota->total_amount, (float) $bayar->amount);
+        $this->assertSame((float) $nota->total_amount, (float) Payment::where('invoice_id', $nota->id)->sum('amount'));
+        $this->assertSame(70000.0, (float) $bayar->amount);
         $o = ServiceOrder::sole();
         $this->assertSame(['delivered', 'Dirapikan: data demo', $nota->id], [$o->status, $o->note, $o->invoice_id]);
         $this->assertSame('INV/2026/10/', substr($nota->invoice_number, 0, 12));
 
-        // Instansi kredit: menjadi piutang jatuh tempo 7 hari setelah tanggal keluar, tanpa pembayaran
+        // Instansi kredit: menjadi piutang jatuh tempo 7 hari setelah tanggal keluar; pembayaran hanya uang muka setelah disetujui
         $kredit = Invoice::where('reservation_id', $instansi->id)->where('invoice_type', 'stay')->sole();
         $this->assertSame(['credit', '2026-10-15'], [$kredit->payment_term, $kredit->due_date->toDateString()]);
         $this->assertGreaterThan(0, (float) $kredit->sisa());
-        $this->assertSame(0, Payment::where('invoice_id', $kredit->id)->count());
+        $this->assertSame(['down_payment'], Payment::where('invoice_id', $kredit->id)->pluck('payment_purpose')->all());
 
         // Kamar dibersihkan dua jam setelah check-out lewat Sedang dibersihkan, kembali Siap
         foreach (['104', '106', '107'] as $n) {

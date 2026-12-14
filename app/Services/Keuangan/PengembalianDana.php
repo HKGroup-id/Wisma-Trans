@@ -10,6 +10,7 @@ use App\Services\Notifikasi\NotifikasiManager;
 use App\Support\Nomor;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -21,18 +22,14 @@ use Throwable;
  * - Metode lain (virtual account, gerai, tunai): masuk antrean; tamu mengisi rekening tujuan di halaman reservasinya,
  *   lalu staf menandai sudah ditransfer.
  *
- * Rekening tujuan disimpan di kolom note refund yang menunggu ("Rekening tujuan: BCA 1234567890 a.n. Rizky · …");
- * halaman tamu dan daftar staf hanya menampilkan 4 angka terakhir.
+ * Rekening tujuan disimpan di kolom refund_bank_name, refund_account_number, refund_account_name pada refund yang
+ * menunggu; halaman tamu dan daftar staf hanya menampilkan 4 angka terakhir.
  */
 class PengembalianDana
 {
     public const CATATAN_GAGAL = 'Refund otomatis Midtrans gagal';
 
     public const CATATAN_OTOMATIS = 'refund otomatis Midtrans';
-
-    private const AWALAN_REKENING = 'Rekening tujuan: ';
-
-    private const POLA_REKENING = '/^Rekening tujuan: (.+?) (\d{6,20}) a\.n\. (.+?)(?: · |$)/u';
 
     /** Pilihan bank di formulir rekening tujuan. */
     public const BANK = ['BCA', 'BNI', 'BRI', 'Mandiri', 'BSI', 'CIMB Niaga', 'Permata', 'Danamon', 'BTN', 'OCBC', 'Maybank', 'Bank Jago', 'SeaBank', 'Bank Sulselbar'];
@@ -69,6 +66,80 @@ class PengembalianDana
             'logo' => isset(self::LOGO_BANK[$b]) ? PembayaranMidtrans::logo(self::LOGO_BANK[$b]) : null,
             'inisial' => mb_strtoupper(mb_substr(str_replace('Bank ', '', $b), 0, 2)),
         ], self::BANK);
+    }
+
+    /** Warna lencana cara pengembalian (warna lencana yang sudah ada): merah, biru, kuning, abu. */
+    private const WARNA_CARA = [
+        'midtrans' => 'bg-[rgba(212,81,74,.12)] text-status-dirty',
+        'transfer' => 'bg-[rgba(108,149,196,.16)] text-[#3F6D9E]',
+        'rekening' => 'bg-[rgba(232,172,69,.18)] text-[#8A5E10]',
+        'tunai' => 'bg-[rgba(155,139,120,.20)] text-[#6E604F]',
+    ];
+
+    /** Pembayaran asal refund ("· asal PAY-0012" di catatan), atau null. */
+    public static function asal(Payment $refund): ?Payment
+    {
+        return $refund->kodeAsal() ? Payment::where('payment_code', $refund->kodeAsal())->first() : null;
+    }
+
+    /**
+     * Cara pengembalian dana untuk antrean Keuangan, dari data yang sudah ada:
+     * midtrans (refund otomatis gagal), transfer (rekening tujuan terisi), tunai (asal tunai tanpa rekening),
+     * rekening (selain itu, misalnya VA atau gerai: menunggu tamu mengisi rekening).
+     * $asal boleh diberikan pemanggil (dimuat sekaligus untuk satu daftar); null berarti dicari dari catatan.
+     *
+     * @return array{kode: string, label: string, warna: string, keterangan: string}
+     */
+    public static function cara(Payment $refund, ?Payment $asal = null): array
+    {
+        $asal ??= self::asal($refund);
+        $metodeAsal = $asal?->labelMetode() ?? $refund->labelMetode();
+        [$kode, $label] = match (true) {
+            self::gagalOtomatis($refund) => ['midtrans', 'Midtrans gagal'],
+            self::rekening($refund) !== null => ['transfer', 'Transfer manual'],
+            // Refund tanpa pembayaran asal memakai metode sementara tunai (PembayaranService::ajukanRefund)
+            ($asal?->method ?? $refund->method) === 'cash' => ['tunai', 'Tunai di resepsionis'],
+            default => ['rekening', 'Menunggu rekening tamu'],
+        };
+
+        return ['kode' => $kode, 'label' => $label, 'warna' => self::WARNA_CARA[$kode], 'keterangan' => 'Asal: '.$metodeAsal];
+    }
+
+    /** Alasan refund untuk kolom Alasan: tanpa kode asal dan penanda Midtrans gagal (sudah di kolom lain). */
+    public static function catatanAlasan(Payment $refund): string
+    {
+        $catatan = str_replace([' · '.self::CATATAN_GAGAL, self::CATATAN_GAGAL], '', (string) $refund->note);
+        $catatan = (string) preg_replace('/ ?· asal PAY-\d+/', '', $catatan);
+
+        return trim($catatan, ' ·|') ?: '—';
+    }
+
+    /**
+     * Aturan validasi rekening tujuan, sama untuk formulir tamu dan isian Manager di Keuangan.
+     *
+     * @return array{0: array<string, array>, 1: array<string, string>} [aturan, pesan]
+     */
+    public static function aturanRekening(string $bank = 'bank', string $nomor = 'nomor_rekening', string $nama = 'nama_rekening'): array
+    {
+        return [[
+            $bank => ['required', Rule::in(self::BANK)],
+            $nomor => ['required', 'regex:/^\d{6,20}$/'],
+            $nama => ['required', 'string', 'min:3', 'max:60', "regex:/^[\pL\s.,'-]+$/u"],
+        ], [
+            $bank.'.*' => 'Pilih bank tujuan.',
+            $nomor.'.required' => 'Isi nomor rekening.',
+            $nomor.'.regex' => 'Nomor rekening hanya angka, 6–20 digit.',
+            $nama.'.required' => 'Isi nama pemilik rekening.',
+            $nama.'.min' => 'Minimal 3 huruf.',
+            $nama.'.max' => 'Maksimal 60 karakter.',
+            $nama.'.regex' => 'Nama hanya boleh berisi huruf.',
+        ]];
+    }
+
+    /** Logo bank tujuan (daftarBank), atau null bila tidak ada. */
+    public static function logoBank(string $bank): ?string
+    {
+        return isset(self::LOGO_BANK[$bank]) ? PembayaranMidtrans::logo(self::LOGO_BANK[$bank]) : null;
     }
 
     public function __construct(private PembayaranMidtrans $midtrans, private PembayaranService $pembayaran, private NotaService $nota) {}
@@ -187,24 +258,19 @@ class PengembalianDana
      */
     public static function rekening(Payment $refund): ?array
     {
-        if (! preg_match(self::POLA_REKENING, (string) $refund->note, $m)) {
+        $bank = trim((string) $refund->refund_bank_name);
+        $nomor = trim((string) $refund->refund_account_number);
+        $nama = trim((string) $refund->refund_account_name);
+        if ($bank === '' || $nomor === '' || $nama === '') {
             return null;
         }
 
-        return ['bank' => $m[1], 'nomor' => $m[2], 'nama' => $m[3], 'samar' => self::samarkan($m[2])];
+        return ['bank' => $bank, 'nomor' => $nomor, 'nama' => $nama, 'samar' => self::samarkan($nomor)];
     }
 
     public static function samarkan(string $nomor): string
     {
         return '****'.substr($nomor, -4);
-    }
-
-    /** Catatan refund untuk daftar staf: nomor rekening disamarkan (detail lengkap hanya di dialog). */
-    public static function catatanSamar(Payment $refund): string
-    {
-        $r = self::rekening($refund);
-
-        return $r ? str_replace($r['nomor'], $r['samar'], (string) $refund->note) : (string) $refund->note;
     }
 
     /** Refund menunggu milik reservasi yang menanti rekening tujuan dari tamu (bukan refund otomatis yang gagal). */
@@ -214,7 +280,7 @@ class PengembalianDana
             ->orderBy('id')->get()->first(fn (Payment $p) => ! self::gagalOtomatis($p));
     }
 
-    /** Simpan (atau ganti) rekening tujuan di catatan refund, lalu beri tahu Manager dan Front Office. */
+    /** Simpan (atau ganti) rekening tujuan di kolom rekening refund, lalu beri tahu Manager dan Front Office. */
     public function simpanRekening(Reservation $r, string $bank, string $nomor, string $nama): Payment
     {
         $refund = DB::transaction(function () use ($r, $bank, $nomor, $nama) {
@@ -223,9 +289,11 @@ class PengembalianDana
             if (! $refund || $refund->status !== 'pending') {
                 throw ValidationException::withMessages(['rekening' => 'Pengembalian dana ini sudah diproses.']);
             }
-            $lain = trim((string) preg_replace(self::POLA_REKENING, '', (string) $refund->note));
-            $baris = self::AWALAN_REKENING.$bank.' '.$nomor.' a.n. '.str_replace('·', '', $nama);
-            $refund->update(['note' => mb_substr($baris.($lain !== '' ? ' · '.$lain : ''), 0, 255)]);
+            $refund->update([
+                'refund_bank_name' => mb_substr(trim($bank), 0, 50),
+                'refund_account_number' => mb_substr(trim($nomor), 0, 20),
+                'refund_account_name' => mb_substr(trim($nama), 0, 100),
+            ]);
 
             return $refund;
         });

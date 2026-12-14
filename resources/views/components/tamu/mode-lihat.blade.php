@@ -31,7 +31,6 @@
             </p>
             <ul class="m-0 mt-2.5 flex list-none flex-col gap-1.5 p-0 text-[13px] leading-snug text-ink-900" data-cara-kelola>
                 <li class="{{ $poin }}"><x-tamu.ikon nama="tautan" ukuran="15" class="{{ $ikon }}" />Buka tautan dari pesan WhatsApp atau email {{ $reservasi ? 'reservasi' : 'pesanan' }}</li>
-                <li class="{{ $poin }}"><x-tamu.ikon nama="perangkat" ukuran="15" class="{{ $ikon }}" />Buka dari perangkat yang dipakai saat memesan</li>
                 <li class="{{ $poin }}"><x-tamu.ikon nama="orang" ukuran="15" class="{{ $ikon }}" />
                     <span>Masuk ke akun dengan nomor WhatsApp pemesan · <a href="{{ route('login') }}" @click.prevent="$dispatch('buka-akun', { mode: 'masuk', kembali: @js(url()->current()) })" class="font-semibold">Masuk</a></span></li>
                 <li class="{{ $poin }}"><x-tamu.ikon nama="telepon" ukuran="15" class="{{ $ikon }}" />Hubungi resepsionis {{ $telepon }}</li>

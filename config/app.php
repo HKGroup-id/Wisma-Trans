@@ -68,6 +68,12 @@ return [
     'timezone' => env('APP_TIMEZONE', 'Asia/Makassar'),
 
     /*
+    | Interval pembaruan otomatis (App\Support\IntervalPantau): wire:poll halaman staf pantauan (x-staf.pantau),
+    | denyut staf (resources/js/denyut.js), dan Pesanan saya tamu. Format modifier wire:poll: "10s" atau "1500ms".
+    */
+    'poll_interval' => env('POLL_INTERVAL', '10s'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
     |--------------------------------------------------------------------------

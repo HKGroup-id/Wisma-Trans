@@ -36,7 +36,7 @@ class HalamanReservasiBatalTest extends TestCase
         Mail::fake();
         Http::fake();
         config(['services.fonnte.token' => null]);
-        Service::create(['code' => 'EXB01', 'name' => 'Extra Bed', 'description' => 'Kasur tambahan, maksimal 1 per kamar. Belum termasuk sarapan.',
+        Service::create(['code' => 'EXB01', 'name' => 'Extra Bed', 'description' => 'Kasur tambahan, maksimal 1 per kamar. Termasuk sarapan untuk 1 orang.',
             'category' => 'amenity', 'department' => 'housekeeping', 'unit' => 'malam', 'price' => 100000, 'is_active' => true]);
     }
 
@@ -62,6 +62,8 @@ class HalamanReservasiBatalTest extends TestCase
     public function test_B01_dibatalkan_tamu_satu_kotak_status_tanpa_token_dan_alasan_tanpa_awalan(): void
     {
         $r = $this->terkonfirmasi();
+        // Pemesan yang sudah mengonfirmasi nomor WhatsApp (AksesReservasi::verifikasiHp)
+        $this->konfirmasiHp($r);
         $kode = $r->token();
         $this->assertNotNull(TambahanKamar::teks($r->rooms->first()));
         Carbon::setTestNow('2026-10-07 09:30:00');
@@ -96,6 +98,8 @@ class HalamanReservasiBatalTest extends TestCase
     public function test_B02_dikembalikan_penuh_sebelum_batas_satu_baris_tanpa_tidak_dikembalikan(): void
     {
         $r = $this->terkonfirmasi();
+        // Pemesan yang sudah mengonfirmasi nomor WhatsApp (AksesReservasi::verifikasiHp)
+        $this->konfirmasiHp($r);
         $dp = $r->dpDibayar();
         $this->batalkan($r);
         $rp = fn ($n) => 'Rp'.number_format($n, 0, ',', '.');
@@ -126,6 +130,8 @@ class HalamanReservasiBatalTest extends TestCase
     {
         Setting::set('cancellation_refund_percent', '50');
         $r = $this->terkonfirmasi();
+        // Pemesan yang sudah mengonfirmasi nomor WhatsApp (AksesReservasi::verifikasiHp)
+        $this->konfirmasiHp($r);
         $dp = $r->dpDibayar();
         $rp = fn ($n) => 'Rp'.number_format($n, 0, ',', '.');
         $this->assertSame('Batal paling lambat Senin, 19 Okt 2026 pukul 14.00 WITA: uang muka dikembalikan 50%. Setelah itu, atau bila tidak datang, uang muka tidak dikembalikan.',
@@ -176,24 +182,31 @@ class HalamanReservasiBatalTest extends TestCase
     public function test_B03_status_sedang_diproses_menjadi_sudah_dikembalikan_setelah_refund_dicatat(): void
     {
         $r = $this->terkonfirmasi();
+        // Pemesan yang sudah mengonfirmasi nomor WhatsApp (AksesReservasi::verifikasiHp)
+        $this->konfirmasiHp($r);
         $this->batalkan($r);
         $refund = Payment::where('transaction_type', 'refund')->where('status', 'pending')->sole();
         Carbon::setTestNow('2026-10-08 11:00:00');
 
-        Livewire::actingAs($this->akun('fo'))->test(Pembayaran::class)
-            ->call('mulai', $refund->id, 'selesaikan')->set('metodeRefund', 'bank_transfer')->set('catatan', 'BCA 1234567890 a.n. Rizky Pratama')
+        Livewire::actingAs($this->akun('manager'))->test(Pembayaran::class)
+            ->call('mulai', $refund->id, 'selesaikan')->set('metodeRefund', 'bank_transfer')
+            // Tamu belum mengisi rekening: Manager mencatat rekening tujuan di formulir
+            ->set('bank', 'BCA')->set('nomorRekening', '1234567890')->set('namaRekening', 'Rizky Pratama')->set('catatan', 'REF-77')
             ->call('selesaikan')->assertHasNoErrors();
 
         $this->get($r->urlStatus())->assertOk()
             ->assertDontSee('Sedang diproses')
             ->assertSee('Sudah dikembalikan 8 Okt 2026')
-            ->assertSee('ke Transfer bank ••••7890')
+            // Rekening dicatat Manager (PengembalianDana::simpanRekening): tujuan tersamar dari rekening itu
+            ->assertSee('ke BCA ****7890 a.n. Rizky Pratama')
             ->assertDontSee('1234567890');
     }
 
     public function test_B04_batal_setelah_batas_tidak_ada_pengembalian(): void
     {
         $r = $this->terkonfirmasi();
+        // Pemesan yang sudah mengonfirmasi nomor WhatsApp (AksesReservasi::verifikasiHp)
+        $this->konfirmasiHp($r);
         // Batas pengembalian: H-1 (19 Okt) pukul 14.00
         Carbon::setTestNow('2026-10-19 15:00:00');
         $this->batalkan($r);

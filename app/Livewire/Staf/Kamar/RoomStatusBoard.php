@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
@@ -70,6 +71,9 @@ class RoomStatusBoard extends Component
     public string $emailManager = '';
 
     public string $sandiManager = '';
+
+    /** Status kamar setelah dibuka lewat jalur cepat: vacant_dirty (bawaan) atau available. */
+    public string $statusJalurCepat = MaintenanceService::STATUS_KAMAR_BAWAAN;
 
     public function mount(): void
     {
@@ -278,13 +282,14 @@ class RoomStatusBoard extends Component
         $this->jalurCepat = true;
         $this->emailManager = '';
         $this->sandiManager = '';
+        $this->statusJalurCepat = MaintenanceService::STATUS_KAMAR_BAWAAN;
     }
 
     public function tutupJalurCepat(): void
     {
         $this->jalurCepat = false;
         $this->sandiManager = '';
-        $this->resetValidation(['emailManager', 'sandiManager']);
+        $this->resetValidation(['emailManager', 'sandiManager', 'statusJalurCepat']);
     }
 
     /** Kredensial Manager hanya dicocokkan; sesi FO/HK tidak berganti. */
@@ -295,14 +300,17 @@ class RoomStatusBoard extends Component
         $this->validate([
             'emailManager' => ['required', 'string', 'max:150'],
             'sandiManager' => ['required', 'string'],
+            'statusJalurCepat' => ['required', Rule::in(array_keys(MaintenanceService::PILIHAN_STATUS_KAMAR))],
         ], [
+            'statusJalurCepat.required' => 'Pilih status kamar setelah dibuka.',
+            'statusJalurCepat.in' => 'Pilih status kamar setelah dibuka.',
             'emailManager.required' => 'Isi email Manager.',
             'sandiManager.required' => 'Isi kata sandi Manager.',
         ]);
 
         try {
             $manager = $layanan->verifikasiManager($this->emailManager, $this->sandiManager, Auth::user());
-            $pesan = $layanan->selesaikanCepat($room, $manager, Auth::user());
+            $pesan = $layanan->selesaikanCepat($room, $manager, Auth::user(), $this->statusJalurCepat);
         } catch (ValidationException $e) {
             $this->sandiManager = '';
             $this->addError('sandiManager', collect($e->errors())->flatten()->first());

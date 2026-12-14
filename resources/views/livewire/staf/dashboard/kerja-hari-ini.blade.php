@@ -11,6 +11,7 @@
 @endphp
 
 <div>{{-- satu elemen akar untuk Livewire --}}
+<x-staf.pantau :jalan="$pantauJalan" :teks="false" class="hidden" />
 @if ($gaya === 'rapat' || $gaya === 'lainnya')
     @include('livewire.staf.dashboard.partials.kerja-rapat')
 @elseif ($ringkas)

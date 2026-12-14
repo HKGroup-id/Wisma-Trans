@@ -69,18 +69,21 @@ class CheckInTampilanTest extends TestCase
 
     private function disetujui(): Reservation
     {
+        $this->instansiTerverifikasi('PT PLN UP3 Palopo');
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => 'PT PLN UP3 Palopo', 'name' => 'Fajar Nugroho', 'phone' => '081455500006', 'email' => 'fajar@pln.test',
+            'instansi' => 'PT PLN UP3 Palopo', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006', 'email' => 'fajar@pln.test',
             'masuk' => '2026-10-07', 'keluar' => '2026-10-09', 'jumlah' => 2, 'peserta' => 4, 'kegiatan' => 'Pemeliharaan jaringan',
         ])->assertRedirect();
         $r = Reservation::latest('id')->first();
+        $this->lampirkanSurat($r);
         Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)->call('open', $r->id, 'setuju')
-            ->set('pilihan', 'baru')->set('alamatBaru', 'Jl. Andi Djemma No. 1, Palopo')
             ->set('skema', 'due_after_checkout')->set('jatuhTempo', '7')
             ->set('kamar', [(string) $this->kamar('106')->id, (string) $this->kamar('107')->id])
             ->call('setujui')->assertHasNoErrors();
 
-        return $r->fresh();
+        // Terkonfirmasi setelah uang muka dibayar
+        return $this->bayarUangMukaInstansi($r);
     }
 
     private function layar()
@@ -98,7 +101,7 @@ class CheckInTampilanTest extends TestCase
     {
         $l = $this->layar()->assertSet('saring', 'hari-ini')
             ->assertSeeInOrder(['Tiba hari ini (3)', 'Terlambat (1)', 'Instansi perlu verifikasi (1)', 'Mendatang (0)', 'Semua (4)'])
-            ->assertSee('Sudah check-in hari ini:')->assertSee('placeholder="Cari kode reservasi, nama, nomor HP, atau kode bukti"', false);
+            ->assertSee('Sudah check-in hari ini:')->assertSee('placeholder="Kode reservasi, nama pemesan, atau pindai QR"', false);
         // Semua: terlambat, instansi menunggu verifikasi, lalu tiba hari ini urut nama
         $this->assertSame([$this->telat->reservation_code, $this->instansi->reservation_code, $this->andi->reservation_code, $this->budi->reservation_code], $this->urutan($l->set('saring', 'semua')));
 
@@ -140,6 +143,8 @@ class CheckInTampilanTest extends TestCase
 
     public function test_CI04_panel_usulan_terisi_otomatis_dan_tombol_nonaktif_sampai_semua_kamar_dipilih(): void
     {
+        // Walk-in perorangan: biaya kamar lunas dulu, supaya tombol hanya bergantung pada pilihan kamar
+        $this->budi = $this->lunasiWalkIn($this->budi);
         $baris = $this->budi->rooms()->sole();
         $tombol = fn ($l) => str($l->html())->match('/<button type="submit"[^>]*data-tombol-simpan[^>]*>/')->toString();
         $l = $this->layar()->call('open', $this->budi->id)
@@ -170,6 +175,7 @@ class CheckInTampilanTest extends TestCase
 
     public function test_CI05_alur_check_in_dan_panel_sukses_di_panel_yang_sama(): void
     {
+        $this->budi = $this->lunasiWalkIn($this->budi); // walk-in perorangan: biaya kamar lunas sebelum check-in
         $baris = $this->budi->rooms()->sole();
         $l = $this->layar()->assertSee('Sudah check-in hari ini: <span class="font-bold tabular-nums text-ink-900">0</span>', false)
             ->call('open', $this->budi->id)->set('ktpDitahan', false)->call('simpan')->assertHasNoErrors();

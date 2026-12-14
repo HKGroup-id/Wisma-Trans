@@ -13,11 +13,11 @@
     <datalist id="daftar-satuan">@foreach ($satuan as $k)<option value="{{ $k }}">@endforeach</datalist>
 
     <x-staf.kartu-form judul="Informasi dasar">
-        <x-staf.baris-form nama="code" label="Kode" bantuan="Kode unik, misalnya FNB01.">
-            <input type="text" id="isian-code" name="code" x-model="isi.code" @input="hapus('code')" maxlength="20" placeholder="FNB01" class="{{ $isian }} uppercase" :class="pesan('code') && 'is-invalid'">
+        <x-staf.baris-form nama="code" label="Kode" wajib bantuan="Kode unik, misalnya FNB01.">
+            <input type="text" id="isian-code" name="code" x-model="isi.code" @input="hapus('code')" maxlength="20" placeholder="FNB01" aria-required="true" class="{{ $isian }} uppercase" :class="pesan('code') && 'is-invalid'">
         </x-staf.baris-form>
-        <x-staf.baris-form nama="name" label="Nama" bantuan="Nama yang tampil di menu tamu dan kasir.">
-            <input type="text" id="isian-name" name="name" x-model="isi.name" @input="hapus('name')" maxlength="100" class="{{ $isian }}" :class="pesan('name') && 'is-invalid'">
+        <x-staf.baris-form nama="name" label="Nama" wajib bantuan="Nama yang tampil di menu tamu dan kasir.">
+            <input type="text" id="isian-name" name="name" x-model="isi.name" @input="hapus('name')" maxlength="100" aria-required="true" class="{{ $isian }}" :class="pesan('name') && 'is-invalid'">
         </x-staf.baris-form>
         <x-staf.baris-form nama="description" label="Deskripsi" bantuan="Opsional, satu atau dua kalimat." lebar>
             <textarea id="isian-description" name="description" x-model="isi.description" @input="hapus('description')" rows="2" maxlength="255" class="{{ $isian }}" :class="pesan('description') && 'is-invalid'"></textarea>
@@ -25,11 +25,11 @@
     </x-staf.kartu-form>
 
     <x-staf.kartu-form judul="Kategori dan kelompok">
-        <x-staf.baris-form nama="category" label="Kategori" bantuan="Makanan dan minuman, laundry, atau perlengkapan." tag="div">
-            <x-staf.pilih name="category" model="isi.category" x-on:change="hapus('category')" galat="pesan('category')" label="Kategori" :pilihan="Service::CATEGORIES" />
+        <x-staf.baris-form nama="category" label="Kategori" wajib bantuan="Makanan dan minuman, laundry, atau perlengkapan." tag="div">
+            <x-staf.pilih name="category" model="isi.category" x-on:change="hapus('category')" galat="pesan('category')" label="Kategori" :pilihan="Service::CATEGORIES" wajib />
         </x-staf.baris-form>
-        <x-staf.baris-form nama="department" label="Bagian yang mengerjakan" bantuan="Pesanan masuk ke papan bagian ini." tag="div">
-            <x-staf.pilih name="department" model="isi.department" x-on:change="hapus('department')" galat="pesan('department')" label="Bagian yang mengerjakan" :pilihan="Service::DEPARTMENTS" />
+        <x-staf.baris-form nama="department" label="Bagian yang mengerjakan" wajib bantuan="Pesanan masuk ke papan bagian ini." tag="div">
+            <x-staf.pilih name="department" model="isi.department" x-on:change="hapus('department')" galat="pesan('department')" label="Bagian yang mengerjakan" :pilihan="Service::DEPARTMENTS" wajib />
         </x-staf.baris-form>
         {{-- Makanan & minuman: pilih dari kelompok yang ada, atau tulis kelompok baru --}}
         <x-staf.baris-form nama="menu_group" label="Kelompok menu" bantuan="Judul kelompok di menu, misalnya Nasi dan Mi." tag="div">
@@ -49,8 +49,8 @@
                 </div>
             </template>
         </x-staf.baris-form>
-        <x-staf.baris-form nama="unit" label="Satuan" bantuan="Misalnya porsi, gelas, kg, atau malam.">
-            <input type="text" id="isian-unit" name="unit" list="daftar-satuan" x-model="isi.unit" @input="hapus('unit')" maxlength="20" placeholder="porsi" class="{{ $isian }}" :class="pesan('unit') && 'is-invalid'">
+        <x-staf.baris-form nama="unit" label="Satuan" wajib bantuan="Misalnya porsi, gelas, kg, atau malam.">
+            <input type="text" id="isian-unit" name="unit" list="daftar-satuan" x-model="isi.unit" @input="hapus('unit')" maxlength="20" placeholder="porsi" aria-required="true" class="{{ $isian }}" :class="pesan('unit') && 'is-invalid'">
         </x-staf.baris-form>
         @if ($adaRekomendasi)
             {{-- Rekomendasi chef: hanya menu makanan & minuman (server mengabaikannya untuk kategori lain) --}}

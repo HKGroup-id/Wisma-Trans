@@ -5,6 +5,7 @@
     'langkah' => 5,     // selang menit yang ditawarkan
     'label' => null,    // label aksesibilitas
     'galat' => null,    // ekspresi Alpine: benar bila isian bergalat
+    'wajib' => false,
 ])
 {{-- Pemilih jam 24 jam panel staf (pengganti input type=time yang tampil 12 jam AM/PM di sebagian browser). Ditulis 14.00, dikirim 14:00. --}}
 <div x-data="pilihJam(@js(['nilai' => (string) $nilai, 'langkah' => (int) $langkah]))"
@@ -15,7 +16,7 @@
         <input type="hidden" name="{{ $name }}" :value="nilai">
     @endif
     <button type="button" x-ref="tombol" @click="buka ? (buka = false) : bukaPanel()" @keydown.arrow-down.prevent="bukaPanel()"
-            aria-haspopup="dialog" :aria-expanded="buka" @if ($label) aria-label="{{ $label }}" @endif
+            aria-haspopup="dialog" :aria-expanded="buka" @if ($label) aria-label="{{ $label }}" @endif @if ($wajib) aria-required="true" @endif
             class="wt-input flex w-full items-center gap-2.5 pr-3 text-left tabular-nums"
             :class="[buka && '!border-clay-500 shadow-[0_0_0_3px_rgba(181,113,74,.16)]', {{ $galat ?: 'false' }} && 'is-invalid']">
         <svg class="flex-none text-ink-500" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>

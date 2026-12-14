@@ -121,7 +121,13 @@ class AksesReservasiTest extends TestCase
     /** Buka Resto lewat tautan bertoken reservasi (menyimpan reservasi di session). */
     private function bukaResto(Reservation $r, ?string $token = null)
     {
-        return $this->get(route('menu', ['reservasi' => $r->reservation_code, 't' => $token ?? $r->access_token]));
+        $hasil = $this->get(route('menu', ['reservasi' => $r->reservation_code, 't' => $token ?? $r->access_token]));
+        // Nomor WhatsApp pemesan dianggap sudah dikonfirmasi (diuji tersendiri di VerifikasiHpTest)
+        if (session(AksesReservasi::SESI)) {
+            $this->konfirmasiHp((int) session(AksesReservasi::SESI));
+        }
+
+        return $hasil;
     }
 
     private function pesan(array $isi)
@@ -143,7 +149,12 @@ class AksesReservasiTest extends TestCase
     /** Isian "Token reservasi" di tab Tamu menginap (Resto). */
     private function cekToken(string $token)
     {
-        return $this->postJson(route('resto.token'), ['token' => $token]);
+        $hasil = $this->postJson(route('resto.token'), ['token' => $token]);
+        if ($hasil->isOk()) {
+            $this->konfirmasiHp((int) session(AksesReservasi::SESI));
+        }
+
+        return $hasil;
     }
 
     /* ---------- 1. Aturan akses per status reservasi ---------- */
@@ -165,7 +176,8 @@ class AksesReservasiTest extends TestCase
             ->assertHasErrors('token')->assertSee(AksesReservasi::TOKEN_TIDAK_BISA)->assertDontSee('data-ringkasan-reservasi', false);
         $this->assertSame(0, ServiceOrder::count());
 
-        // Tetap bisa memesan sebagai tamu luar
+        // Tetap bisa memesan sebagai tamu luar (bayar online: wajib masuk, WajibMasukBayar)
+        $this->pastikanTamuMasuk();
         $this->pesan(['name' => 'Dian Permata', 'phone' => '081234567890', 'serving_type' => 'take_away', 'metode' => 'bca_va'])->assertOk();
         $this->assertSame('outside_guest', ServiceOrder::sole()->order_type);
     }
@@ -238,6 +250,7 @@ class AksesReservasiTest extends TestCase
 
         // Laundry ke kamar lewat tautan bertoken (langsung ringkasan dan pilihan kamar, tanpa isian token)
         $this->flushSession();
+        $this->konfirmasiHp($this->lain);
         Livewire::withQueryParams(['reservasi' => $this->lain->reservation_code, 't' => strtolower($this->lain->access_token)])->test(PesanLaundry::class)
             ->assertDontSee('id="token-laundry"', false)->assertSee('Sedang menginap')
             ->assertSee('Kamar 210')->assertSet('kamar', (string) $this->baris($this->lain, '210')->id)
@@ -250,6 +263,8 @@ class AksesReservasiTest extends TestCase
     public function test_03b_bayar_sekarang_menunggu_lunas(): void
     {
         $this->bukaResto($this->budi)->assertOk();
+        // Bayar sekarang wajib masuk dengan akun pemesan reservasi (WajibMasukBayar)
+        $this->actingAs($this->budiUser());
         $this->pesanKamar($this->baris($this->budi, '206'), 'sekarang', ['serving_type' => 'dine_in'])->assertOk();
 
         $o = ServiceOrder::with('invoice')->sole();
@@ -358,6 +373,7 @@ class AksesReservasiTest extends TestCase
         $this->assertNull(session(AksesReservasi::SESI));
 
         // Dibuka di Laundry lewat tautan, Resto mengenali reservasi yang sama
+        $this->konfirmasiHp($this->lain);
         Livewire::withQueryParams(['reservasi' => $this->lain->reservation_code, 't' => $this->lain->access_token])->test(PesanLaundry::class)->assertSee('Kamar 210');
         $this->get(route('menu'))->assertOk()->assertViewHas('jenisAwal', 'menginap')->assertViewHas('reservasiAwal', 'RSV-0102');
     }
@@ -369,10 +385,11 @@ class AksesReservasiTest extends TestCase
         Hall::create(['name' => 'Aula Utama', 'capacity' => 150, 'description' => 'Aula serbaguna', 'is_active' => true]);
         $this->get(route('aula.ajukan'))->assertOk()->assertDontSee('Tagihkan ke kamar')->assertDontSee('Nomor kamar');
 
-        Livewire::test(SewaAula::class)->set('tanggal', '2026-10-17')->set('jamMulai', '08:00')->set('jamSelesai', '12:00')
+        // Pengajuan aula wajib masuk akun (Aula tahap 1): tamu belum masuk diminta masuk dulu
+        $this->get(route('aula.ajukan'))->assertSee('data-buka-masuk-otomatis', false);
+        Livewire::actingAs($this->akun('customer'))->test(SewaAula::class)->set('tanggal', '2026-10-17')->set('jamMulai', '08:00')->set('jamSelesai', '12:00')
             ->set('peserta', '80')->set('keperluan', 'Syukuran keluarga')->set('nama', 'Abdul Rahman')->set('hp', '081244556677')
-            ->call('kirim')->assertHasNoErrors()->assertSee('terkirim')
-            ->assertSee(self::AJAKAN)->assertSee('081244556677');
+            ->call('kirim')->assertHasNoErrors()->assertSee('terkirim')->assertSee('081244556677');
     }
 
     public function test_10_saran_masuk_di_setiap_formulir_pemesanan(): void
@@ -380,12 +397,14 @@ class AksesReservasiTest extends TestCase
         Hall::create(['name' => 'Aula Utama', 'capacity' => 150, 'description' => 'Aula serbaguna', 'is_active' => true]);
         $kamar = fn () => Livewire::withQueryParams(['masuk' => '2026-10-10', 'keluar' => '2026-10-13', 'tamu' => '2-0'])->test(PesanKamar::class, ['kode' => 'dlx']);
 
-        $kamar()->assertSee(self::SARAN);
+        // Pesan kamar tidak lagi menawarkan masuk di kartu Data pemesan: tamu diminta masuk saat Lanjutkan pemesanan
+        $kamar()->assertDontSee(self::SARAN);
         $this->get(route('menu'))->assertOk()->assertSee(self::POPUP)->assertSee('Data pemesan terisi otomatis')
             ->assertSee('Masuk dengan akun yang dipakai saat memesan kamar, tanpa tautan reservasi.');
         Livewire::test(PesanLaundry::class)->assertSee(self::POPUP)->assertSee('Kamar Anda tampil otomatis, tanpa perlu membuka tautan reservasi.')
             ->set('jenis', 'luar')->assertSee(self::POPUP)->assertSee('Status laundry terpantau');
-        $this->get(route('aula.ajukan'))->assertOk()->assertSee(self::POPUP);
+        // Aula wajib masuk akun: tanpa pop-up tawaran, jendela masuk dibuka otomatis
+        $this->get(route('aula.ajukan'))->assertOk()->assertDontSee(self::POPUP)->assertSee('data-buka-masuk-otomatis', false);
         $this->get(route('instansi'))->assertOk()->assertSee(self::SARAN);
 
         $this->actingAs($this->akun('customer'));
@@ -396,10 +415,8 @@ class AksesReservasiTest extends TestCase
 
     public function test_11_ajakan_akun_setelah_memesan(): void
     {
-        $this->pesan(['name' => 'Dian Permata', 'phone' => '081234567890', 'serving_type' => 'take_away', 'metode' => 'bca_va'])->assertOk();
-        $makanan = ServiceOrder::sole();
-        $this->get($makanan->urlStatus())->assertOk()->assertSee(self::AJAKAN)->assertSee('081234567890');
-        // Pesanan tamu menginap: nomor dari pemesan reservasi
+        // Pesanan dibayar online sekarang wajib masuk (WajibMasukBayar), jadi ajakan akun hanya untuk pesanan tanpa akun:
+        // pesanan tamu menginap yang ditagihkan ke kamar, nomor dari pemesan reservasi
         $this->bukaResto($this->lain)->assertOk();
         $this->pesanKamar($this->baris($this->lain, '210'))->assertOk();
         $this->get(ServiceOrder::latest('id')->first()->urlStatus())->assertOk()->assertSee(self::AJAKAN)->assertSee($this->lain->customer->phone);
@@ -423,7 +440,7 @@ class AksesReservasiTest extends TestCase
             ->assertSee('Pesan makanan dan laundry ke kamar selama menginap.')
             ->assertSee(e($this->budi->urlPesanMakanan()), false)->assertSee(e($this->budi->urlPesanLaundry()), false)->assertSee('Pesan laundry')
             ->assertSee('data-token-layanan', false)->assertSee('LK7Q-2M9X')->assertSee('Salin')
-            ->assertSee('Gunakan token ini untuk memesan di halaman Resto atau Laundry.');
+            ->assertSee('Gunakan token ini untuk memesan di halaman Resto atau Laundry. Bisa juga menggunakan QR untuk memesan Resto dan Laundry.');
         // Terkonfirmasi: hanya Pesan makanan; tanpa Pesan laundry dan tanpa keterangan laundry
         $this->get($akan->urlStatus())->assertOk()->assertSee('Pesan makanan untuk disiapkan saat Anda tiba.')->assertSee(e($akan->urlPesanMakanan()), false)
             ->assertSee('DDDD-5555')->assertDontSee('Pesan laundry')->assertDontSee('Laundry tersedia setelah check-in')
@@ -441,6 +458,7 @@ class AksesReservasiTest extends TestCase
             CarbonImmutable::parse('2026-10-06'), CarbonImmutable::parse('2026-10-08'), [$this->kamar('104')->id], $fo);
         Carbon::setTestNow('2026-10-06 15:00:00');
 
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         Livewire::actingAs($fo)->test(CheckIn::class)->call('open', $r->id)->set('ktpDitahan', false)->call('simpan')->assertHasNoErrors();
         $r->refresh();
         Http::assertSent(fn (Request $q) => (string) $q['message'] === "*SELAMAT DATANG · {$r->reservation_code}*\n"
@@ -463,6 +481,7 @@ class AksesReservasiTest extends TestCase
             CarbonImmutable::parse('2026-10-06'), CarbonImmutable::parse('2026-10-08'), [$this->kamar('104')->id], $fo);
         Carbon::setTestNow('2026-10-06 15:00:00');
 
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         Livewire::actingAs($fo)->test(CheckIn::class)->call('open', $r->id)->set('ktpDitahan', false)->call('simpan')->assertHasNoErrors();
         $this->assertSame('checked_in', $r->fresh()->status);
     }

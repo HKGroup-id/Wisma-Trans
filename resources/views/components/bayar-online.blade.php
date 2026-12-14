@@ -62,6 +62,9 @@
     $lewat = ['bca_va' => 'BCA mobile / ATM', 'bni_va' => 'BNI Mobile / ATM', 'bri_va' => 'BRImo / ATM', 'echannel' => "Livin' by Mandiri / ATM",
         'permata_va' => 'PermataMobile X / ATM', 'qris' => 'aplikasi pembayaran QRIS', 'gopay' => 'GoPay', 'shopeepay' => 'ShopeePay',
         'indomaret' => 'kasir Indomaret', 'alfamart' => 'kasir Alfamart'];
+    if ($buang) {
+        $lewat = array_diff_key($lewat, array_flip($buang));
+    }
 @endphp
 
 {{-- Pembayaran online: pilih metode, lalu nomor VA atau QRIS tampil di kartu ini. Halaman dimuat ulang setelah dibayar. --}}
@@ -70,8 +73,10 @@
              'batas' => $batas->getTimestampMs(), 'kini' => now()->getTimestampMs(),
              'metode' => $metode, 'petunjuk' => $petunjuk, 'teksLunas' => $teksLunas, 'lewat' => $lewat,
              'mulai' => $barBatas ? $barBatas['mulai']->getTimestampMs() : null,
+             // Wajib masuk sebelum membayar (WajibMasukBayar): tamu belum masuk melihat kotak masuk, bukan tombol Bayar
+             'perluMasuk' => ! auth()->check(),
          ]))"
-         class="relative overflow-hidden rounded-lg border border-cream-300 bg-cream-50 shadow-wt-md" aria-labelledby="judul-bayar">
+         class="relative overflow-hidden rounded-lg border border-cream-300 bg-cream-50 shadow-wt-md" aria-labelledby="judul-bayar" data-perlu-masuk="{{ auth()->check() ? 0 : 1 }}">
     {{-- Pembayaran diterima: tampil seketika dari jawaban cek, sebelum halaman dimuat ulang --}}
     <div x-show="lunas" x-cloak x-transition.opacity.duration.150ms class="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-cream-50/95 px-6 text-center" role="status" aria-live="assertive" data-bayar-lunas>
         <span class="flex h-14 w-14 items-center justify-center rounded-full bg-status-available text-cream-50" aria-hidden="true">
@@ -129,10 +134,11 @@
             {{-- Langkah 1: pilih metode (accordion bersama), lalu tagihan dibuat lewat tombol bayar --}}
             <div x-show="!tagihan">
                 <x-pilih-metode-bayar id="metode-bayar-online" :kecuali="$kecualiMetode" @metode-dipilih="dipilih = $event.detail" />
-                <button type="button" @click="pilih(dipilih)" :disabled="!dipilih || !!memuat" :aria-busy="!!memuat" data-lanjut-bayar
+                <x-masuk-bayar x-show="perluMasuk" x-cloak class="mt-4" />
+                <button type="button" x-show="!perluMasuk" @click="pilih(dipilih)" :disabled="!dipilih || !!memuat" :aria-busy="!!memuat" data-lanjut-bayar
                         class="mt-4 min-h-12 w-full rounded border-0 bg-clay-500 px-4 py-2 font-display text-[13px] font-bold uppercase leading-snug tracking-[.1em] text-cream-50 hover:bg-clay-600 disabled:cursor-not-allowed disabled:opacity-60"
                         x-text="memuat ? 'Membuat tagihan…' : (dipilih ? @js('Bayar '.$rp($jumlah).' · ') + info(dipilih).nama : 'Pilih metode pembayaran')">Pilih metode pembayaran</button>
-                <p class="mb-0 mt-3 text-xs text-ink-500">Nomor pembayaran dibuat setelah Anda menekan tombol bayar. Metode bisa diganti sebelum membayar.</p>
+                <p x-show="!perluMasuk" class="mb-0 mt-3 text-xs text-ink-500">Nomor pembayaran dibuat setelah Anda menekan tombol bayar. Metode bisa diganti sebelum membayar.</p>
             </div>
 
             {{-- Langkah 2: petunjuk bayar --}}
@@ -198,7 +204,7 @@
                             <div class="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:gap-4 sm:px-5">
                                 <div class="min-w-0 flex-1">
                                     <div class="text-xs text-ink-500">Kode bayar</div>
-                                    <div class="whitespace-nowrap font-display text-[clamp(17px,5vw,22px)] font-extrabold leading-tight tabular-nums tracking-[.04em] sm:text-[27px]" data-nomor-bayar x-text="kelompok(tagihan.nomor)"></div>
+                                    <div class="font-display text-[clamp(17px,5vw,22px)] font-extrabold leading-tight tabular-nums tracking-[.04em] [overflow-wrap:anywhere] sm:text-[26px]" data-nomor-bayar x-text="kelompok(tagihan.nomor)"></div>
                                 </div>
                                 <button type="button" @click="salinTeks(tagihan.nomor, 'Kode bayar', 'bayar')" class="inline-flex h-9 shrink-0 items-center gap-1.5 self-start rounded-full border border-cream-300 bg-cream-50 px-3.5 text-xs font-semibold text-brown-800 hover:bg-cream-200 sm:self-auto" data-tombol-salin><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span x-text="tersalin === 'bayar' ? 'Tersalin' : 'Salin'">Salin</span></button>
                             </div>
@@ -224,7 +230,7 @@
                             <div class="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4 sm:px-5">
                                 <div class="min-w-0 flex-1">
                                     <div class="text-xs text-ink-500" x-text="tagihan.kode_perusahaan ? 'Nomor tagihan' : 'Nomor virtual account'"></div>
-                                    <div class="whitespace-nowrap font-display text-[clamp(17px,5vw,22px)] font-extrabold leading-tight tabular-nums tracking-[.04em] sm:text-[27px]" data-nomor-va x-text="kelompok(tagihan.nomor)"></div>
+                                    <div class="font-display text-[clamp(17px,5vw,22px)] font-extrabold leading-tight tabular-nums tracking-[.04em] [overflow-wrap:anywhere] sm:text-[26px]" data-nomor-va x-text="kelompok(tagihan.nomor)"></div>
                                 </div>
                                 <button type="button" @click="salinTeks(tagihan.nomor, tagihan.kode_perusahaan ? 'Nomor tagihan' : 'Nomor virtual account', 'va')" class="inline-flex h-9 shrink-0 items-center gap-1.5 self-start rounded-full border border-cream-300 bg-cream-50 px-3.5 text-xs font-semibold text-brown-800 hover:bg-cream-200 sm:self-auto" data-tombol-salin><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span x-text="tersalin === 'va' ? 'Tersalin' : 'Salin'">Salin</span></button>
                             </div>
@@ -301,6 +307,7 @@
             daftarMetode: cfg.metode,
             petunjuk: cfg.petunjuk,
             tagihan: cfg.tagihan,
+            perluMasuk: !!cfg.perluMasuk,
             memuat: '',     // metode yang sedang dibuatkan tagihan
             snapBuka: false,    // jendela Snap sedang terbuka: tombol bayar dikunci
             dipilih: '',    // metode terpilih di accordion, belum dibuatkan tagihan
@@ -383,6 +390,10 @@
                     if (res.ok && data.tagihan) {
                         this.tagihan = data.tagihan;
                         this.$nextTick(() => this.$root.querySelector('#judul-bayar')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+                    } else if (res.status === 401) {
+                        // Belum masuk atau sesi masuk habis: kotak masuk menggantikan tombol bayar
+                        this.perluMasuk = true;
+                        this.tagihan = null;
                     } else if (res.status === 429) {
                         this.galat = 'Terlalu sering berganti metode. Tunggu satu menit, lalu coba lagi.';
                     } else if (res.status === 419) {

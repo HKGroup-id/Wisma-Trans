@@ -19,5 +19,8 @@ return [
     // Mesin EDC di meja resepsionis: pilihan "Mesin EDC" pada pembayaran kartu debit/kredit (App\Services\Keuangan\DetailBayar)
     'mesin_edc' => ['BCA', 'Mandiri', 'BRI', 'BNI'],
     // Saran isian "Bank pengirim" pada pembayaran transfer (boleh diketik bank lain)
+    // Aturan uang muka 7 malam dan batal gratis instansi berlaku untuk persetujuan sejak waktu ini bila baris settings
+    // instansi_rule_since belum ada (database/sql/struktur-dan-data-tetap.sql); waktu kode aturan ini dipasang
+    'aturan_instansi_sejak' => '2026-12-01 00:00:00',
     'bank_pengirim' => ['BCA', 'Mandiri', 'BRI', 'BNI', 'BSI', 'BTN', 'CIMB Niaga', 'Permata', 'Danamon', 'Bank Sulselbar'],
 ];

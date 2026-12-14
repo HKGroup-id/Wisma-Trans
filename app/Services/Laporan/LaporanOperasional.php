@@ -2,14 +2,19 @@
 
 namespace App\Services\Laporan;
 
+use App\Enums\RoomStatus;
 use App\Livewire\Staf\Kamar\RiwayatStatus;
 use App\Models\HousekeepingTask;
 use App\Models\MaintenanceRequest;
 use App\Models\ReservationRoom;
 use App\Models\ServiceOrder;
 use App\Models\User;
+use App\Services\SmartCleaning\BatasBebanStaf;
+use App\Services\SmartCleaning\PembagianTugasService;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use RuntimeException;
 
 /**
  * Operasional per hari (atau per bulan bila rentang panjang): kamar terisi, check-in/out, F&B (pesanan, batal,
@@ -35,6 +40,27 @@ class LaporanOperasional
             ->get(['id', 'order_date', 'status', 'serving_type']);
     }
 
+    /**
+     * Rata-rata rasio beban harian staf HK dalam persen: per hari tugas (task_date), jumlah workload_share tugas selesai
+     * dibagi batas beban staf hari itu (BatasBebanStaf: HK murni atau multi-role), lalu dirata-rata antarhari.
+     * Null bila staf tidak ditemukan atau pengaturan batas belum ada.
+     *
+     * @param  Collection<int, array{tugas: HousekeepingTask, poin: float}>  $g
+     */
+    private static function rasioBeban(?User $staf, Collection $g): ?float
+    {
+        if (! $staf) {
+            return null;
+        }
+        try {
+            return round((float) $g->groupBy(fn ($x) => ($x['tugas']->task_date ?? $x['tugas']->completed_at)->toDateString())
+                ->map(fn (Collection $hari, string $tanggal) => self::bagi((float) $hari->sum('poin'), BatasBebanStaf::untuk($staf, Carbon::parse($tanggal))[0]))
+                ->avg() * 100, 1);
+        } catch (RuntimeException) {
+            return null;
+        }
+    }
+
     public function hitung(Periode $p): array
     {
         $rentang = self::rentang($p);
@@ -49,12 +75,31 @@ class LaporanOperasional
             ->get(['id', 'reported_at', 'completed_at', 'resolution_note', 'status']);
         $rutin = MaintenanceRequest::where('maintenance_type', 'preventive')->where('status', 'completed')->whereBetween('completed_at', $rentang)->count();
 
-        $tugas = HousekeepingTask::with('assignees:id,housekeeping_task_id,user_id')->whereIn('status', ['completed', 'verified'])
-            ->whereBetween('completed_at', $rentang)->get(['id', 'started_at', 'completed_at']);
+        // Biaya maintenance: pekerjaan selesai dalam periode (completed_at), kerusakan dan rutin; fasilitas dari unit
+        // (kerusakan) atau jadwal (rutin), tanpa keduanya "Lainnya"
+        $selesaiSemua = MaintenanceRequest::with(['unit.facility:id,name', 'schedule.facility:id,name'])->where('status', 'completed')
+            ->whereBetween('completed_at', $rentang)->get(['id', 'maintenance_type', 'facility_unit_id', 'maintenance_schedule_id', 'cost']);
+        $biayaFasilitas = $selesaiSemua->groupBy(fn (MaintenanceRequest $m) => $m->unit?->facility?->name ?? $m->schedule?->facility?->name ?? 'Lainnya')
+            ->map(fn (Collection $g, string $fasilitas) => [$fasilitas, $g->count(), (float) $g->sum(fn ($m) => (float) $m->cost)])
+            ->sortBy([[2, 'desc'], [1, 'desc'], [0, 'asc']])->values();
+
+        $tugas = HousekeepingTask::with('assignees:id,housekeeping_task_id,user_id,workload_share')->whereIn('status', ['completed', 'verified'])
+            ->whereBetween('completed_at', $rentang)->get(['id', 'task_date', 'workload_point', 'started_at', 'completed_at']);
+        // Jenis kamar dari poin tugas (config housekeeping.poin): poin terisi kotor = Terisi kotor, selain itu Kosong kotor
+        $poinTerisi = PembagianTugasService::poin(RoomStatus::OccupiedDirty);
+        $terisi = fn (HousekeepingTask $t) => abs((float) $t->workload_point - $poinTerisi) < 1e-9;
         $durasi = fn (Collection $g) => self::bagi($g->filter(fn ($t) => $t->started_at)->sum(fn ($t) => $t->started_at->diffInSeconds($t->completed_at)), $g->filter(fn ($t) => $t->started_at)->count());
-        $nama = User::whereIn('id', $tugas->flatMap(fn ($t) => $t->assignees->pluck('user_id'))->unique())->pluck('name', 'id');
-        $perStaf = $tugas->flatMap(fn ($t) => $t->assignees->map(fn ($a) => ['user' => $a->user_id, 'tugas' => $t]))->groupBy('user')
-            ->map(fn ($g, $id) => ['nama' => $nama[$id] ?? '—', 'tugas' => $g->count(), 'durasi' => $durasi($g->pluck('tugas'))])
+        $staf = User::with('roles')->whereIn('id', $tugas->flatMap(fn ($t) => $t->assignees->pluck('user_id'))->unique())->get(['id', 'name'])->keyBy('id');
+        $perStaf = $tugas->flatMap(fn ($t) => $t->assignees->map(fn ($a) => ['user' => $a->user_id, 'tugas' => $t, 'poin' => (float) $a->workload_share]))->groupBy('user')
+            ->map(fn (Collection $g, $id) => [
+                'nama' => $staf[$id]?->name ?? '—',
+                'tugas' => $g->count(),
+                'durasi' => $durasi($g->pluck('tugas')),
+                'poin' => round((float) $g->sum('poin'), 2),
+                'kosong' => round((float) $g->reject(fn ($x) => $terisi($x['tugas']))->sum('poin'), 2),
+                'terisi' => round((float) $g->filter(fn ($x) => $terisi($x['tugas']))->sum('poin'), 2),
+                'rasio' => self::rasioBeban($staf[$id] ?? null, $g),
+            ])
             ->sortByDesc('tugas')->values();
 
         $terlaris = DB::table('service_order_items as soi')->join('service_orders as so', 'so.id', '=', 'soi.service_order_id')
@@ -84,7 +129,8 @@ class LaporanOperasional
         ];
 
         return [
-            'harian' => collect($p->kelompok())->map(fn ($label, $k) => [$label, ...array_map(fn ($c) => $c[$k] ?? 0, $kolom)])->values()->all(),
+            // array_values: spread array berkunci teks mempertahankan kuncinya, padahal grafik dan format tabel membaca indeks angka
+            'harian' => collect($p->kelompok())->map(fn ($label, $k) => [$label, ...array_values(array_map(fn ($c) => $c[$k] ?? 0, $kolom))])->values()->all(),
             'fnb' => $fnbAktif->count(),
             'fnbBatal' => $fnb->where('status', 'cancelled')->count(),
             'penyajian' => collect(ServiceOrder::SERVING)->map(fn ($l, $k) => $fnbAktif->where('serving_type', $k)->count())->all(),
@@ -97,9 +143,39 @@ class LaporanOperasional
             'mntRata' => self::bagi($mntSelesai->sum(fn ($m) => $m->reported_at->diffInSeconds($m->completed_at)), $mntSelesai->count()),
             'jalurCepat' => $mntSelesai->filter(fn ($m) => str_starts_with((string) $m->resolution_note, MaintenanceRequest::CATATAN_JALUR_CEPAT))->count(),
             'rutin' => $rutin,
+            'biaya' => (float) $selesaiSemua->sum(fn ($m) => (float) $m->cost),
+            'biayaKerusakan' => (float) $selesaiSemua->where('maintenance_type', 'corrective')->sum(fn ($m) => (float) $m->cost),
+            'biayaRutin' => (float) $selesaiSemua->where('maintenance_type', 'preventive')->sum(fn ($m) => (float) $m->cost),
+            'biayaFasilitas' => $biayaFasilitas,
             'hkTotal' => $tugas->count(),
             'hkDurasi' => $durasi($tugas),
             'hkStaf' => $perStaf,
+        ];
+    }
+
+    /**
+     * Grafik "Beban housekeeping per staf" (juga tampil di halaman web, 'web' => true): poin tugas selesai di periode
+     * per staf (sumber sama dengan tabel Housekeeping per staf), bertumpuk Kosong kotor dan Terisi kotor, urut nama.
+     *
+     * @param  Collection<int, array{nama: string, poin: float, kosong: float, terisi: float}>  $hkStaf
+     */
+    private static function grafikBebanHk(Collection $hkStaf): array
+    {
+        $staf = $hkStaf->sortBy('nama', SORT_NATURAL | SORT_FLAG_CASE)->values();
+        $poin = $staf->pluck('poin');
+        $angka = fn ($n) => PembagianTugasService::angka($n);
+
+        return [
+            'judul' => 'Beban housekeeping per staf',
+            'format' => 'desimal',
+            'web' => true,
+            'label' => $staf->pluck('nama')->all(),
+            'seri' => [
+                ['nama' => 'Kosong kotor (poin '.$angka(PembagianTugasService::poin(RoomStatus::VacantDirty)).')', 'warna' => '#B5714A', 'nilai' => $staf->pluck('kosong')->all()],
+                ['nama' => 'Terisi kotor (poin '.$angka(PembagianTugasService::poin(RoomStatus::OccupiedDirty)).')', 'warna' => '#5B86B8', 'nilai' => $staf->pluck('terisi')->all()],
+            ],
+            'keterangan' => $staf->isEmpty() ? 'Belum ada tugas housekeeping selesai pada periode ini.'
+                : 'Rata-rata '.$angka($poin->avg()).' poin per staf · selisih terbesar dan terkecil '.$angka($poin->max() - $poin->min()).' poin.',
         ];
     }
 
@@ -111,23 +187,26 @@ class LaporanOperasional
         return [
             'judul' => 'Laporan Operasional',
             'ringkasan' => [
-                $this->kartu('Pesanan F&B', $ini['fnb'], $lalu['fnb'], 'angka', $ini['fnbBatal'].' dibatalkan'),
-                $this->kartu('Pesanan laundry', $ini['laundry'], $lalu['laundry'], 'angka', rtrim(rtrim(number_format($ini['kg'], 1, ',', '.'), '0'), ',').' kg ditimbang'),
-                $this->kartu('Laporan kerusakan baru', $ini['mntBaru'], $lalu['mntBaru'], 'angka'),
-                $this->kartu('Kerusakan selesai', $ini['mntSelesai'], $lalu['mntSelesai'], 'angka', $ini['jalurCepat'].' lewat jalur cepat'),
-                $this->kartu('Rata-rata waktu perbaikan', $ini['mntRata'], $lalu['mntRata'], 'durasi', 'Laporan kerusakan (corrective) saja'),
-                $this->kartu('Perawatan rutin selesai', $ini['rutin'], $lalu['rutin'], 'angka'),
+                $this->kartu('Pesanan layanan', $ini['fnb'] + $ini['laundry'], $lalu['fnb'] + $lalu['laundry'], 'angka',
+                    'F&B '.$ini['fnb'].' ('.$ini['fnbBatal'].' batal) · Laundry '.$ini['laundry'].' ('.Format::tampil($ini['kg'], 'desimal').' kg)'),
+                $this->kartu('Kerusakan selesai', $ini['mntSelesai'], $lalu['mntSelesai'], 'angka',
+                    'dari '.$ini['mntBaru'].' laporan baru · rata-rata '.Format::tampil($ini['mntRata'], 'durasi').' · '.$ini['jalurCepat'].' lewat jalur cepat'),
+                $this->kartu('Biaya maintenance', $ini['biaya'], $lalu['biaya'], 'rp',
+                    'kerusakan '.$this->rp($ini['biayaKerusakan']).' · rutin '.$this->rp($ini['biayaRutin']).' ('.$ini['rutin'].' perawatan rutin selesai)'),
                 $this->kartu('Tugas housekeeping selesai', $ini['hkTotal'], $lalu['hkTotal'], 'angka', 'Rata-rata '.RiwayatStatus::lama((int) round($ini['hkDurasi'])).' per kamar'),
             ],
-            'grafik' => [[
-                'judul' => 'Pesanan F&B dan laundry per '.($p->bulanan() ? 'bulan' : 'hari'),
-                'format' => 'angka',
-                'label' => array_values($p->kelompok()),
-                'seri' => [
-                    ['nama' => 'F&B', 'warna' => '#B5714A', 'nilai' => array_column($ini['harian'], 4)],
-                    ['nama' => 'Laundry', 'warna' => '#5B86B8', 'nilai' => array_column($ini['harian'], 6)],
+            'grafik' => [
+                [
+                    'judul' => 'Pesanan F&B dan laundry per '.($p->bulanan() ? 'bulan' : 'hari'),
+                    'format' => 'angka',
+                    'label' => array_values($p->kelompok()),
+                    'seri' => [
+                        ['nama' => 'F&B', 'warna' => '#B5714A', 'nilai' => array_column($ini['harian'], 4)],
+                        ['nama' => 'Laundry', 'warna' => '#5B86B8', 'nilai' => array_column($ini['harian'], 6)],
+                    ],
                 ],
-            ]],
+                self::grafikBebanHk($ini['hkStaf']),
+            ],
             'tabel' => [
                 [
                     'judul' => 'Rekap per '.($p->bulanan() ? 'bulan' : 'hari'),
@@ -146,9 +225,15 @@ class LaporanOperasional
                     'baris' => collect(ServiceOrder::SERVING)->map(fn ($l, $k) => [$l, $ini['penyajian'][$k]])->values()->all(),
                 ],
                 [
-                    'judul' => 'Housekeeping per staf ('.$ini['hkTotal'].' tugas selesai; satu kamar bisa dikerjakan dua orang)',
-                    'kolom' => [['Staf', 'teks'], ['Tugas selesai', 'angka'], ['Rata-rata durasi', 'durasi']],
-                    'baris' => $ini['hkStaf']->map(fn ($s) => [$s['nama'], $s['tugas'], $s['durasi']])->all(),
+                    'judul' => 'Housekeeping per staf ('.$ini['hkTotal'].' tugas selesai)',
+                    'kolom' => [['Staf', 'teks'], ['Tugas selesai', 'angka'], ['Rata-rata durasi', 'durasi'], ['Total poin', 'desimal'], ['Rata-rata rasio', 'persen']],
+                    'baris' => $ini['hkStaf']->map(fn ($s) => [$s['nama'], $s['tugas'], $s['durasi'], $s['poin'], $s['rasio']])->all(),
+                    'catatan' => 'Rasio = beban terhadap batas harian staf; makin mirip antarstaf, makin merata.',
+                ],
+                [
+                    'judul' => 'Biaya maintenance per fasilitas',
+                    'kolom' => [['Fasilitas', 'teks'], ['Pekerjaan', 'angka'], ['Total biaya', 'rp']],
+                    'baris' => $ini['biayaFasilitas']->all(),
                 ],
             ],
             'catatan' => ['Waktu perbaikan = laporan dibuat sampai selesai, hanya laporan kerusakan; perawatan rutin dihitung terpisah.'],

@@ -271,10 +271,11 @@ class DemoKamis extends Command
 
         // C: 5 kamar 1 malam dengan sarapan tambahan dan extra bed, check-out hari ini dan lunas dengan kartu debit
         $c = $this->menginapSelesai($this->pelanggan('Citra Rombongan Keluarga'), $hari->copy()->subDay(), $hari->copy(), kamar: 5, metode: 'debit_card',
-            tambahan: ['extra' => 1, 'sarapan' => 1], ket: 'tamu C, 5 kamar', bersihkan: false);
+            tambahan: ['extra' => 1, 'sarapan' => 1], ket: 'tamu C, 5 kamar', layanan: true, bersihkan: false);
 
-        // Koreksi nota: nota menginap yang dilunasi tunai hari ini, untuk dicoba dikoreksi FO lalu Manager
-        $k = $this->menginapSelesai($this->pelanggan('Dodi Koreksi'), $hari->copy()->subDay(), $hari->copy(), metode: 'cash', ket: 'uji koreksi nota', bersihkan: false);
+        // Koreksi nota: nota menginap yang dilunasi tunai hari ini, untuk dicoba dikoreksi FO lalu Manager. Reservasi online
+        // (uang muka VA): sisanya dilunasi saat check-out hari ini; walk-in perorangan sudah lunas di muka sebelum check-in
+        $k = $this->menginapSelesai($this->pelanggan('Dodi Koreksi'), $hari->copy()->subDay(), $hari->copy(), metode: 'cash', ket: 'uji koreksi nota', online: true, bersihkan: false);
 
         // Nota layanan F&B tamu luar, lunas QRIS di kasir hari ini
         $luar = $this->pesananLuar($this->pelanggan('Eka Tamu Luar'), 'qris');
@@ -294,14 +295,16 @@ class DemoKamis extends Command
         $vale = $this->instansi('VALE', 'PT Vale Indonesia (Demo)', 'monthly_fixed_date', 14);
         $sulsel = $this->instansi('SEJ', 'PT Sulawesi Sejahtera (Demo)', 'due_after_checkout', 7);
 
-        // Skema bulanan: dua rombongan menginap dan selesai bulan lalu, nota kredit siap disusun menjadi tagihan bulanan
-        $v1 = $this->menginapInstansi($vale, 'Hendra Vale', $lalu->copy()->addDays(5), $lalu->copy()->addDays(7), 2);
-        $v2 = $this->menginapInstansi($vale, 'Hendra Vale', $lalu->copy()->addDays(15), $lalu->copy()->addDays(17), 1);
+        // Skema bulanan: dua rombongan menginap dan selesai bulan lalu, nota kredit siap disusun menjadi tagihan bulanan.
+        // Rombongan menginap 8 malam: uang muka instansi = biaya 7 malam pertama, jadi tersisa satu malam sebagai piutang
+        $v1 = $this->menginapInstansi($vale, 'Hendra Vale', $lalu->copy()->addDays(5), $lalu->copy()->addDays(13), 2);
+        $v2 = $this->menginapInstansi($vale, 'Hendra Vale', $lalu->copy()->addDays(15), $lalu->copy()->addDays(23), 1);
 
         // Jatuh tempo setelah check-out (7 hari): lewat 5 hari, jatuh tempo 3 hari lagi, dan satu yang dibayar sebagian
-        $lewat = $this->menginapInstansi($sulsel, 'Sari Sejahtera', $hari->copy()->subDays(13), $hari->copy()->subDays(12), 1);
-        $segera = $this->menginapInstansi($sulsel, 'Sari Sejahtera', $hari->copy()->subDays(5), $hari->copy()->subDays(4), 1);
-        $sebagian = $this->menginapInstansi($sulsel, 'Sari Sejahtera', $hari->copy()->subDays(4), $hari->copy()->subDays(3), 1);
+        // (8 malam supaya ada sisa setelah uang muka 7 malam pertama; tanggal keluar dan jatuh tempo tetap)
+        $lewat = $this->menginapInstansi($sulsel, 'Sari Sejahtera', $hari->copy()->subDays(20), $hari->copy()->subDays(12), 1);
+        $segera = $this->menginapInstansi($sulsel, 'Sari Sejahtera', $hari->copy()->subDays(12), $hari->copy()->subDays(4), 1);
+        $sebagian = $this->menginapInstansi($sulsel, 'Sari Sejahtera', $hari->copy()->subDays(11), $hari->copy()->subDays(3), 1);
         $notaSebagian = $sebagian->fresh()->stayInvoice;
         WaktuDemo::pada($hari->copy()->subDays(2)->setTime(10, 0), fn () => app(PembayaranService::class)
             ->catatManual($notaSebagian, round($notaSebagian->sisa() / 2), 'bank_transfer', 'settlement', $this->fo, self::PENANDA.': pembayaran sebagian instansi'));
@@ -351,7 +354,7 @@ class DemoKamis extends Command
         // Satu sewa aula bulan lalu, lunas transfer
         $aula = $this->aulaLunas($lalu->copy()->addDays(12));
         $this->catat('d6e', 'Laporan bulan '.$lalu->translatedFormat('F Y'), count($kode).' reservasi tamu umum ('.implode(', ', $kode).'), ditambah 2 rombongan instansi, '
-            .'4 kunjungan pelanggan, pesanan F&B, laundry'.($aula ? ', sewa aula '.$aula->booking_code.' (transfer)' : ''), 'Laporan › Pendapatan, Hunian, Pelanggan, Operasional');
+            .'4 kunjungan pelanggan, pesanan F&B, laundry'.($aula ? ', sewa aula '.$aula->booking_code.' (tunai)' : ''), 'Laporan › Pendapatan, Hunian, Pelanggan, Operasional');
     }
 
     /* ---------- d6i: daftar kerja per peran ---------- */
@@ -366,11 +369,11 @@ class DemoKamis extends Command
             'Pelatihan K3 (demo)', self::PENANDA.': pengajuan menunggu persetujuan');
         $data[] = 'pengajuan instansi '.$p->reservation_code;
 
-        // Pengajuan aula belum diisi harga
+        // Pengajuan aula menunggu keputusan Manager
         if ($hall = Hall::where('is_active', true)->orderBy('id')->first()) {
             $mulai = $hari->copy()->addDays(6)->setTime(9, 0);
             $b = app(AulaService::class)->ajukan($this->pelanggan('Wulan Aula'), $hall, $mulai, $mulai->copy()->setTime(12, 0), 25,
-                'Rapat koordinasi (demo)', self::PENANDA.': belum diisi harga', null, $this->fo);
+                'Rapat koordinasi (demo)', self::PENANDA.': menunggu keputusan', $this->manager);
             $data[] = 'aula '.$b->booking_code;
         }
 
@@ -413,7 +416,7 @@ class DemoKamis extends Command
         $data[] = "kedatangan hari ini {$datang->reservation_code} (kamar {$kamarHariIni->room_number}), besok {$besok->reservation_code}";
 
         $this->catat('d6i', 'Daftar kerja per peran', implode(' · ', $data), 'Dashboard (masuk sebagai tiap peran)');
-        $this->catat('d6c', 'Rekap kas hari ini', 'Tunai (koreksi nota), QRIS (F&B tamu luar), VA (uang muka '.$besok->reservation_code.'), kartu debit (tamu C)',
+        $this->catat('d6c', 'Rekap kas hari ini', 'Tunai (koreksi nota), QRIS (F&B tamu luar), VA (uang muka '.$besok->reservation_code.'), kartu debit (layanan kamar tamu C saat check-out; biaya kamar walk-in lunas di muka)',
             'Keuangan › Pembayaran › Rekap kas');
     }
 
@@ -441,7 +444,7 @@ class DemoKamis extends Command
     private function menginapSelesai(Customer $c, Carbon $masuk, Carbon $keluar, string $metode, string $ket, bool $online = false, int $kamar = 1,
         array $tambahan = [], bool $layanan = false, ?int $tipe = null, bool $bersihkan = true): Reservation
     {
-        $r = $this->menginap($c, $masuk, $keluar, $online, $ket, $kamar, $tambahan, $tipe);
+        $r = $this->menginap($c, $masuk, $keluar, $online, $ket, $kamar, $tambahan, $tipe, $metode);
         if ($layanan) {
             WaktuDemo::pada($masuk->copy()->setTime(19, 0), fn () => $this->layananKamar($r));
         }
@@ -451,7 +454,7 @@ class DemoKamis extends Command
     }
 
     /** Tamu umum yang sudah check-in (online dengan uang muka VA, atau walk-in). */
-    private function menginap(Customer $c, Carbon $masuk, Carbon $keluar, bool $online, string $ket, int $kamar = 1, array $tambahan = [], ?int $tipe = null): Reservation
+    private function menginap(Customer $c, Carbon $masuk, Carbon $keluar, bool $online, string $ket, int $kamar = 1, array $tambahan = [], ?int $tipe = null, string $metode = 'cash'): Reservation
     {
         $catatan = self::PENANDA.': '.$ket;
         $saat = $masuk->copy()->setTimeFromTimeString(str_replace('.', ':', ReservasiService::jamCheckIn()))->min(now()->subMinutes(10));
@@ -486,7 +489,11 @@ class DemoKamis extends Command
             $cocok = $pilih->first(fn ($k) => $k->room_type_id === $b->room_type_id && ! in_array($k->id, $penempatan, true));
             $penempatan[$b->id] = ($cocok ?? $pilih[$i] ?? null)?->id ?? $b->room_id;
         }
-        WaktuDemo::pada($saat, fn () => $layanan->checkIn($r->fresh(), array_filter($penempatan), false, null, $this->fo, $r->perluBukti() ? $r->kodeBuktiMentah() : null));
+        // Walk-in perorangan melunasi biaya kamar dulu (Reservation::wajibLunasSebelumCheckIn); selain itu tidak berpengaruh
+        WaktuDemo::pada($saat, function () use ($layanan, $r, $penempatan, $metode) {
+            $layanan->lunasiBiayaKamar($r->fresh(), $metode, $this->fo);
+            $layanan->checkIn($r->fresh(), array_filter($penempatan), false, null, $this->fo, $r->perluBukti() ? $r->kodeBuktiMentah() : null);
+        });
 
         return $r->fresh();
     }
@@ -501,10 +508,22 @@ class DemoKamis extends Command
             $r = $layanan->ajukanInstansi($orang, $i, $masuk, $keluar, $kamar, 'Kunjungan kerja (demo)', self::PENANDA.': rombongan instansi');
             // Harga dasar tipe kamar per malam, tanpa potongan (seperti panel Tinjau dan setujui)
             $kamarDipilih = $pilih->map(fn (Room $k) => ['room_id' => $k->id, 'price' => (float) $k->roomType->base_price])->all();
-            $layanan->setujui($r, $i, $kamarDipilih, null, 'satu_nota', self::PENANDA, $this->manager);
+            // Data demo rombongan kredit: instansi terverifikasi dan surat dianggap dilihat (Institution::bolehKredit)
+            if (! $i->terverifikasi()) {
+                $i->update(['verified_at' => now(), 'verified_by' => $this->manager->id, 'verification_note' => self::PENANDA.': verifikasi instansi']);
+            }
+            // Verifikasi dua tingkat: PIC demo dikonfirmasi sebagai pegawai instansi (Institution::hakPenuh)
+            if (! $orang->picDikonfirmasiUntuk($i)) {
+                $orang->update(['pic_confirmed_at' => now(), 'pic_confirmed_by' => $this->manager->id, 'pic_confirmed_institution_id' => $i->id,
+                    'pic_confirmation_note' => self::PENANDA.': konfirmasi PIC']);
+            }
+            $layanan->setujui($r, $i, $kamarDipilih, null, 'satu_nota', self::PENANDA, $this->manager, suratDilihat: true);
 
             return $r;
         });
+        // Semua reservasi instansi membayar uang muka setelah disetujui: transfer ke rekening wisma, dicatat Manager
+        WaktuDemo::pada($masuk->copy()->subDay()->setTime(10, 0), fn () => app(PembayaranService::class)->catatManual(
+            app(FolioService::class)->notaMenginap($r->fresh()), (float) $r->fresh()->dp_amount_required, 'bank_transfer', 'settlement', $this->manager, self::PENANDA.': uang muka instansi'));
         $saat = $masuk->copy()->setTimeFromTimeString(str_replace('.', ':', ReservasiService::jamCheckIn()));
         WaktuDemo::pada($saat, fn () => $layanan->checkIn($r->fresh(), [], false, null, $this->fo, $r->fresh()->kodeBuktiMentah()));
         $this->checkOut($r, null, true);
@@ -529,7 +548,7 @@ class DemoKamis extends Command
             foreach (ServiceOrder::whereIn('reservation_room_id', $ids)->whereIn('status', ['pending', 'in_progress', 'ready'])->get() as $o) {
                 $o->update(['status' => 'delivered']);
             }
-            $f = $folio->rincian($r, $saat, ['kamar' => $ids, 'keluar_awal' => 'dipakai', 'bebas_terlambat' => $ids]);
+            $f = $folio->rincian($r, $saat, ['kamar' => $ids, 'bebas_terlambat' => $ids]);
             foreach ($f['nota'] as $jenis => $ringkas) {
                 if ($metode === null || $ringkas['termin'] !== 'immediate' || $ringkas['sisa'] <= 0) {
                     continue;
@@ -537,7 +556,7 @@ class DemoKamis extends Command
                 $nota = $checkOut->siapkanNota($r, $jenis, $this->fo);
                 app(PembayaranService::class)->catatManual($nota, (float) $ringkas['sisa'], $metode, 'settlement', $this->fo, self::PENANDA.': pelunasan');
             }
-            $checkOut->proses($r->fresh(), $ids, ['keluar_awal' => 'dipakai', 'ktp_kembali' => true, 'bebas_terlambat' => $ids], $this->fo);
+            $checkOut->proses($r->fresh(), $ids, ['ktp_kembali' => true, 'bebas_terlambat' => $ids], $this->fo);
         });
 
         if ($bersihkan) {
@@ -597,14 +616,15 @@ class DemoKamis extends Command
         $mulai = $hari->copy()->setTime(9, 0);
         $b = WaktuDemo::pada($hari->copy()->subDays(7)->setTime(10, 0), function () use ($aula, $hall, $mulai) {
             $b = $aula->ajukan($this->pelanggan('Yayasan Demo Pendidikan'), $hall, $mulai, $mulai->copy()->setTime(15, 0), 40, 'Seminar pendidikan (demo)',
-                self::PENANDA.': sewa aula lunas', 1500000, $this->fo);
+                self::PENANDA.': sewa aula lunas', $this->manager);
             $aula->setujui($b, 1500000, null, self::PENANDA, $this->manager);
 
             return $b->fresh();
         });
         WaktuDemo::pada($hari->copy()->subDays(6)->setTime(11, 0), fn () => app(PembayaranService::class)
-            ->catatManual($b->invoice, (float) $b->invoice->sisa(), 'bank_transfer', 'hall', $this->fo, self::PENANDA.': sewa aula'));
-        WaktuDemo::pada($hari->copy()->setTime(16, 0), fn () => $aula->selesai($b->fresh()));
+            ->catatManual($b->invoice, (float) $b->invoice->sisa(), 'cash', 'settlement', $this->fo, self::PENANDA.': sewa aula'));
+        // Acara berakhir pukul 15.00 dan sudah lunas: penjadwal menandainya selesai
+        WaktuDemo::pada($hari->copy()->setTime(16, 0), fn () => $aula->selesaikanOtomatis());
 
         return $b->fresh();
     }

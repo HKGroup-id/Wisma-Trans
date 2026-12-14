@@ -24,11 +24,24 @@
         lihat: false,
         lupa: false,
         // Halaman asal: setelah masuk/daftar (termasuk lewat Google) tamu kembali ke sini, misalnya formulir pesan kamar
-        kembali: location.href,
+        // /login?kembali=... (jawaban 401 endpoint bayar): halaman asal dari alamat, diperiksa lagi oleh simpanKembali
+        kembali: @js(is_string(request()->query('kembali')) ? request()->query('kembali') : null) || location.href,
+        // Konteks 'pesan' (tombol Lanjutkan pemesanan / Bayar uang muka): judul Masuk untuk memesan dan ringkasan pilihan
+        // kamar dari server ({ kamar, rincian, total }); tanpa konteks tampilan biasa.
+        // Konteks 'instansi' (tombol Ajukan, halaman /instansi) dan 'instansi-kirim' (tombol Kirim pengajuan): judul pengajuan
+        // instansi, ringkasan { instansi, rincian, catatan } dari MasukInstansi, panel kiri manfaat akun.
+        // Jangan memakai tanda kutip ganda di komentar ini: atribut x-data akan terpotong.
+        konteks: null,
+        ringkasan: null,
         get up() { return this.mode === 'daftar' },
-        buka(mode, kembali, hp) {
+        get pesan() { return this.konteks === 'pesan' },
+        get instansi() { return this.konteks === 'instansi' || this.konteks === 'instansi-kirim' },
+        get kirimInstansi() { return this.konteks === 'instansi-kirim' },
+        buka(mode, kembali, hp, konteks, ringkasan) {
             this.mode = mode;
             this.kembali = kembali || location.href;
+            this.konteks = konteks || null;
+            this.ringkasan = konteks && ringkasan ? ringkasan : null;
             // Ajakan setelah memesan: nomor WhatsApp pemesan langsung terisi
             if (hp) this.$nextTick(() => window.dispatchEvent(new CustomEvent('isi-akun', { detail: { hp } })));
             this.lupa = false;
@@ -43,6 +56,12 @@
             const el = document.getElementById(this.up ? 'daftar-name' : 'masuk-login');
             if (el) setTimeout(() => el.focus({ preventScroll: true }), 50);
         },
+        // Pindah panel masuk/daftar di dalam jendela: alamat kembali dan konteks tetap
+        ganti(mode) {
+            this.mode = mode;
+            this.lupa = false;
+            this.$nextTick(() => this.fokus());
+        },
         bukaLupa(email) {
             this.mode = 'masuk';
             this.lupa = true;
@@ -53,14 +72,14 @@
      }"
      x-init="if (new URLSearchParams(location.search).has('lupa')) { $nextTick(() => bukaLupa('')) } else if (open) { fokus() }"
      x-effect="document.body.style.overflow = open ? 'hidden' : ''"
-     @buka-akun.window="buka($event.detail.mode, $event.detail.kembali, $event.detail.hp)"
+     @buka-akun.window="buka($event.detail.mode, $event.detail.kembali, $event.detail.hp, $event.detail.konteks, $event.detail.ringkasan)"
      @keydown.escape.window="open && tutup()"
      @resize.window="sempit = window.innerWidth < 760">
     <div x-show="open" x-cloak>
             <div @click="tutup()" class="fixed inset-0 z-[370] bg-[rgba(62,42,28,.44)] backdrop-blur-[2px]"></div>
 
             <div role="dialog" aria-modal="true" :aria-label="up ? 'Buat akun' : (lupa ? 'Lupa kata sandi' : 'Masuk')"
-                 :class="up ? 'min-[760px]:h-[650px]' : 'min-[760px]:h-[560px]'"
+                 :class="up ? (pesan || instansi ? 'min-[760px]:h-[720px]' : 'min-[760px]:h-[650px]') : (pesan || instansi ? 'min-[760px]:h-[640px]' : 'min-[760px]:h-[560px]')"
                  style="transition:height 650ms var(--ease-slide)"
                  class="fixed inset-0 z-[375] m-auto h-[min(740px,calc(100dvh-24px))] min-[760px]:max-h-[calc(100dvh-24px)] w-[900px] max-w-[calc(100vw-24px)] animate-wt-fade overflow-hidden rounded-2xl bg-cream-50 shadow-wt-lg">
                 <div class="absolute inset-0 overflow-y-auto overflow-x-hidden">
@@ -76,9 +95,10 @@
                             <div x-show="!lupa" class="contents">
                             <div class="flex-none font-display text-[10px] font-bold uppercase tracking-[.24em] text-clay-500">Wisma Trans · Malili</div>
                             <div class="flex flex-none flex-col gap-0.5">
-                                <div class="font-display text-[22px] font-bold uppercase tracking-[.05em] text-ink-900">Selamat datang kembali</div>
-                                <div class="text-[13px] text-ink-500">Silakan masuk untuk melihat pesanan kamar, restoran, dan aula Anda.</div>
+                                <div class="font-display text-[22px] font-bold uppercase tracking-[.05em] text-ink-900" x-text="pesan ? 'Masuk untuk memesan' : (instansi ? (kirimInstansi ? 'Masuk untuk mengirim pengajuan' : 'Masuk untuk mengajukan pesanan instansi') : 'Selamat datang kembali')" data-judul-masuk>Selamat datang kembali</div>
+                                <div class="text-[13px] text-ink-500" x-text="pesan ? 'Masuk dulu untuk melanjutkan pemesanan. Pilihan kamar Anda tetap tersimpan.' : (instansi ? (kirimInstansi ? 'Isian Anda tetap tersimpan.' : 'Data penanggung jawab akan terisi otomatis.') : 'Silakan masuk untuk melihat pesanan kamar, restoran, dan aula Anda.')">Silakan masuk untuk melihat pesanan kamar, restoran, dan aula Anda.</div>
                             </div>
+                            @include('partials.ringkasan-masuk-pesan')
                             
                             {{-- Dikirim lewat fetch: kata sandi salah tidak memuat ulang halaman --}}
                             <form method="POST" action="{{ route('login.store') }}" class="flex flex-col gap-2.5" novalidate
@@ -87,17 +107,17 @@
                                 @csrf
                                 <input type="hidden" name="kembali" :value="kembali">
                                 <label class="block flex-none">
-                                    <span class="wt-field-label">Email atau nomor telepon</span>
+                                    <span class="wt-field-label">Email atau nomor telepon <x-tanda-wajib /></span>
                                     <span class="wt-line-field h-[42px]" :class="salah.login && 'is-invalid'">
                                         <img src="{{ asset('ds/icons/mail-muted.svg') }}" alt="" width="16" height="16" class="flex-none">
-                                        <input id="masuk-login" x-ref="login" type="text" name="login" x-model="isi.login" @input="bersihkan()" placeholder="Email atau nomor telepon Anda" autocomplete="username" required>
+                                        <input id="masuk-login" x-ref="login" type="text" name="login" x-model="isi.login" @input="bersihkan()" placeholder="Email atau nomor telepon Anda" autocomplete="username" aria-required="true">
                                     </span>
                                 </label>
                                 <label class="block flex-none">
-                                    <span class="wt-field-label">Kata sandi</span>
+                                    <span class="wt-field-label">Kata sandi <x-tanda-wajib /></span>
                                     <span class="wt-line-field h-[42px]" :class="salah.password && 'is-invalid'">
                                         <img src="{{ asset('ds/icons/lock-muted.svg') }}" alt="" width="16" height="16" class="flex-none">
-                                        <input x-ref="sandi" :type="lihat ? 'text' : 'password'" type="password" name="password" x-model="isi.password" @input="bersihkan()" placeholder="Masukkan kata sandi" autocomplete="current-password" required>
+                                        <input x-ref="sandi" :type="lihat ? 'text' : 'password'" type="password" name="password" x-model="isi.password" @input="bersihkan()" placeholder="Masukkan kata sandi" autocomplete="current-password" aria-required="true">
                                         <button type="button" @click="lihat = !lihat" :title="lihat ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'" class="flex border-0 bg-transparent p-0">
                                             <img x-show="!lihat" src="{{ asset('ds/icons/eye-muted.svg') }}" alt="" width="16" height="16">
                                             <img x-show="lihat" x-cloak src="{{ asset('ds/icons/eye-off-muted.svg') }}" alt="" width="16" height="16">
@@ -113,7 +133,7 @@
                                 </div>
                                 <div x-show="galat" x-text="galat" role="alert" @unless ($errors->login->any()) x-cloak @endunless
                                      class="flex-none text-[13px] text-status-dirty">{{ $errors->login->first() }}</div>
-                                <button type="submit" :disabled="proses" :aria-busy="proses" x-text="proses ? 'Memproses…' : 'Masuk'"
+                                <button type="submit" :disabled="proses" :aria-busy="proses" x-text="proses ? 'Memproses…' : (instansi ? 'Masuk & lanjutkan' : 'Masuk')"
                                         class="h-11 w-full flex-none rounded-[10px] border-0 bg-clay-500 font-display text-xs font-semibold uppercase tracking-[.16em] text-cream-50 hover:bg-clay-600 disabled:cursor-wait disabled:opacity-70">Masuk</button>
                             </form>
 
@@ -124,7 +144,7 @@
                                 Masuk dengan Google
                             </a>
                             <div class="flex-none text-center text-[13px] text-ink-500">Belum punya akun?
-                                <button type="button" @click="buka('daftar')" class="border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-500">Daftar</button>
+                                <button type="button" @click="ganti('daftar')" class="border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-500">Daftar</button>
                             </div>
                             </div>
 
@@ -139,10 +159,10 @@
                                     <form method="POST" action="{{ route('password.email') }}" class="flex flex-col gap-2.5" novalidate @submit.prevent="kirim($el)" :class="goyang && 'wt-goyang'">
                                         @csrf
                                         <label class="block flex-none">
-                                            <span class="wt-field-label">Email atau nomor WhatsApp</span>
+                                            <span class="wt-field-label">Email atau nomor WhatsApp <x-tanda-wajib /></span>
                                             <span class="wt-line-field h-[42px]" :class="galat && 'is-invalid'">
                                                 <img src="{{ asset('ds/icons/mail-muted.svg') }}" alt="" width="16" height="16" class="flex-none">
-                                                <input id="lupa-email" x-ref="email" type="text" name="login" x-model="email" @input="galat = ''" placeholder="nama@email.com atau 0812…" autocomplete="username" inputmode="email" required>
+                                                <input id="lupa-email" x-ref="email" type="text" name="login" x-model="email" @input="galat = ''" placeholder="nama@email.com atau 0812…" autocomplete="username" inputmode="email" aria-required="true">
                                             </span>
                                         </label>
                                         <div x-show="galat" x-text="galat" x-cloak role="alert" class="flex-none text-[13px] text-status-dirty"></div>
@@ -177,9 +197,10 @@
                              :class="!up && 'overflow-hidden'"
                              :inert="!up">
                             <div class="flex flex-none flex-col gap-0.5">
-                                <div class="font-display text-[22px] font-bold uppercase tracking-[.05em] text-ink-900">Buat akun</div>
-                                <div class="text-[13px] text-ink-500">Lengkapi data berikut untuk membuat akun tamu.</div>
+                                <div class="font-display text-[22px] font-bold uppercase tracking-[.05em] text-ink-900" x-text="pesan ? 'Daftar untuk memesan' : (instansi ? (kirimInstansi ? 'Daftar untuk mengirim pengajuan' : 'Daftar untuk mengajukan pesanan instansi') : 'Buat akun')" data-judul-daftar>Buat akun</div>
+                                <div class="text-[13px] text-ink-500" x-text="pesan ? 'Buat akun tamu dulu untuk melanjutkan pemesanan. Pilihan kamar Anda tetap tersimpan.' : (instansi ? (kirimInstansi ? 'Isian Anda tetap tersimpan.' : 'Data penanggung jawab akan terisi otomatis.') : 'Lengkapi data berikut untuk membuat akun tamu.')">Lengkapi data berikut untuk membuat akun tamu.</div>
                             </div>
+                            @include('partials.ringkasan-masuk-pesan')
 
                             {{-- Dikirim lewat fetch: bila ada yang salah, halaman tidak dimuat ulang dan isian tetap ada.
                                  Pesan galat tampil di samping label agar tinggi kartu tidak berubah. --}}
@@ -198,7 +219,7 @@
                                         @php($galatServer = $errors->register->first($field))
                                         <label class="block flex-none">
                                             <span class="flex items-baseline justify-between gap-3">
-                                                <span class="wt-field-label flex-none">{{ $label }}</span>
+                                                <span class="wt-field-label flex-none">{{ $label }} <x-tanda-wajib /></span>
                                                 <span x-show="pesan('{{ $field }}')" x-text="pesan('{{ $field }}')" :title="pesan('{{ $field }}')" @unless ($galatServer) x-cloak @endunless
                                                       class="min-w-0 truncate text-[11px] font-medium text-status-dirty">{{ $galatServer }}</span>
                                             </span>
@@ -206,7 +227,7 @@
                                                 <img src="{{ asset("ds/icons/{$icon}.svg") }}" alt="" width="16" height="16" class="flex-none">
                                                 <input id="daftar-{{ $field }}" x-model="isi.{{ $field }}" @input="hapus('{{ $field }}')"
                                                        @if ($lihat) :type="{{ $lihat }} ? 'text' : 'password'" @endif
-                                                       type="{{ $type }}" name="{{ $field }}" value="{{ $daftarAwal['isi'][$field] ?? '' }}" placeholder="{{ $placeholder }}" autocomplete="{{ $autocomplete }}" required>
+                                                       type="{{ $type }}" name="{{ $field }}" value="{{ $daftarAwal['isi'][$field] ?? '' }}" placeholder="{{ $placeholder }}" autocomplete="{{ $autocomplete }}" aria-required="true">
                                                 @if ($lihat)
                                                     <button type="button" @click="{{ $lihat }} = !{{ $lihat }}" :title="{{ $lihat }} ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'" class="flex border-0 bg-transparent p-0">
                                                         <img x-show="!{{ $lihat }}" src="{{ asset('ds/icons/eye-muted.svg') }}" alt="" width="16" height="16">
@@ -233,7 +254,7 @@
                                 Dengan mendaftar, Anda menyetujui <a href="#" class="font-semibold text-olive-600">Syarat dan Ketentuan</a> serta <a href="#" class="font-semibold text-olive-600">Kebijakan Privasi</a>.
                                 {{-- Di layar lebar tombol Masuk sudah ada di panel foto --}}
                                 <div x-show="sempit" x-cloak class="mt-1">Sudah punya akun?
-                                    <button type="button" @click="buka('masuk')" class="border-0 bg-transparent p-0 text-xs font-semibold text-clay-500">Masuk di sini</button>
+                                    <button type="button" @click="ganti('masuk')" class="border-0 bg-transparent p-0 text-xs font-semibold text-clay-500">Masuk di sini</button>
                                 </div>
                             </div>
                         </div>
@@ -248,10 +269,21 @@
                                  class="absolute inset-x-0 top-11 mx-auto block h-[38px] w-auto max-w-[calc(100%-80px)] object-contain">
                             <div class="absolute inset-0 flex flex-col items-center justify-center px-14 text-center">
                                 <div class="grid w-full">
-                                    <div class="flex flex-col items-center gap-3.5 [grid-area:1/1]" style="transition:opacity 400ms ease" :style="{ opacity: up ? 0 : 1 }">
+                                    <div x-show="!instansi" class="flex flex-col items-center gap-3.5 [grid-area:1/1]" style="transition:opacity 400ms ease" :style="{ opacity: up ? 0 : 1 }">
                                         <div class="h-px w-7 bg-sand-300"></div>
                                         <div class="font-display text-[22px] font-semibold uppercase leading-[1.4] tracking-[.08em] text-cream-150">Tamu baru?</div>
                                         <div class="max-w-[260px] text-sm leading-[1.7] text-[rgba(242,235,220,.78)]">Buat akun agar semua pesanan kamar, restoran, dan aula tersimpan di satu tempat.</div>
+                                    </div>
+                                    {{-- Konteks instansi: manfaat akun untuk pengajuan --}}
+                                    <div x-show="instansi" x-cloak class="flex flex-col items-center gap-3.5 [grid-area:1/1]" style="transition:opacity 400ms ease" :style="{ opacity: up ? 0 : 1 }" data-panel-instansi>
+                                        <div class="h-px w-7 bg-sand-300"></div>
+                                        <div class="font-display text-[22px] font-semibold uppercase leading-[1.4] tracking-[.08em] text-cream-150">Ajukan lebih cepat dengan akun</div>
+                                        <div class="max-w-[280px] text-sm leading-[1.7] text-[rgba(242,235,220,.78)]">Pengajuan dan statusnya tersimpan di Pesanan Saya.</div>
+                                        <ul class="m-0 flex list-none flex-col gap-2 p-0 text-left text-sm text-cream-150">
+                                            @foreach (['Data penanggung jawab terisi otomatis', 'Cek status pengajuan kapan saja'] as $poin)
+                                                <li class="flex items-start gap-2"><x-tamu.ikon nama="centang" ukuran="16" class="mt-0.5 flex-none text-sand-300" />{{ $poin }}</li>
+                                            @endforeach
+                                        </ul>
                                     </div>
                                     <div class="flex flex-col items-center gap-3.5 [grid-area:1/1]" style="transition:opacity 400ms ease" :style="{ opacity: up ? 1 : 0 }">
                                         <div class="h-px w-7 bg-sand-300"></div>
@@ -259,7 +291,7 @@
                                         <div class="max-w-[260px] text-sm leading-[1.7] text-[rgba(242,235,220,.78)]">Silakan masuk untuk melihat dan memantau pesanan Anda.</div>
                                     </div>
                                 </div>
-                                <button type="button" @click="buka(up ? 'masuk' : 'daftar')" x-text="up ? 'Masuk' : 'Daftar'"
+                                <button type="button" @click="ganti(up ? 'masuk' : 'daftar')" x-text="up ? 'Masuk' : 'Daftar'"
                                         class="mt-[26px] h-11 min-w-40 rounded-[10px] border border-[rgba(242,235,220,.55)] bg-transparent px-[26px] font-display text-xs font-semibold uppercase tracking-[.16em] text-cream-150 hover:bg-[rgba(242,235,220,.12)]"></button>
                             </div>
                             <div class="absolute inset-x-0 bottom-10 whitespace-nowrap text-center font-display text-[10px] font-semibold uppercase tracking-[.24em] text-sand-300">Simple · Clean · Favour</div>

@@ -13,13 +13,14 @@
     @unless (($r && $mode === 'setuju') || $langsung)
     <div class="mb-4 flex flex-wrap items-center gap-3">
         <div class="wt-geser inline-flex max-w-full rounded-lg border border-cream-300 bg-cream-50 p-0.5" role="tablist" aria-label="Saring pengajuan">
-            @foreach (['menunggu' => 'Menunggu ('.$jumlahMenunggu.')', 'diputuskan' => 'Sudah diputuskan'] as $v => $l)
+            @foreach (['menunggu' => 'Menunggu ('.$jumlahMenunggu.')', 'diputuskan' => 'Sudah terkonfirmasi'] as $v => $l)
                 <button type="button" wire:click="$set('tab', '{{ $v }}')" role="tab" aria-selected="{{ $tab === $v ? 'true' : 'false' }}"
                         @class(['h-8 rounded-md border-0 px-3.5 text-[13px] font-semibold transition-colors',
                             'bg-brown-800 text-cream-50' => $tab === $v, 'bg-transparent text-ink-500 hover:text-ink-900' => $tab !== $v])>{{ $l }}</button>
             @endforeach
         </div>
         <div class="ml-auto flex flex-wrap items-center gap-2">
+            <x-staf.pantau :jalan="$pantauJalan" class="text-[12px] text-ink-500" />
             <a href="{{ route('instansi') }}" target="_blank" rel="noopener" class="wt-btn-sm hover:no-underline">Isi pengajuan untuk instansi</a>
             {{-- Rombongan datang langsung tanpa pengajuan: hanya Manager (pengajuan dan persetujuan sekaligus) --}}
             @if ($bolehPutuskan)
@@ -34,7 +35,7 @@
     @endunless
 
     @if ($daftar->isEmpty())
-        <div class="wt-card px-6 py-12 text-center text-sm text-ink-500">{{ $tab === 'menunggu' ? 'Tidak ada pengajuan yang menunggu.' : 'Belum ada pengajuan yang diputuskan.' }}</div>
+        <div class="wt-card px-6 py-12 text-center text-sm text-ink-500">{{ $tab === 'menunggu' ? 'Tidak ada pengajuan yang menunggu.' : 'Belum ada pengajuan yang terkonfirmasi.' }}</div>
     @else
         <div class="grid gap-3 lg:grid-cols-2">
             @foreach ($daftar as $x)
@@ -52,8 +53,17 @@
                                 @if (! $x->institution && $instansiTulis)<span class="wt-lencana wt-lencana-netral ml-1">belum tertaut</span>@endif
                             </div>
                             <div class="text-[12px] text-ink-500">{{ $x->customer?->full_name }} · {{ $x->customer?->phone }}</div>
+                            @include('livewire.staf.partials.info-instansi', ['i' => $info[$x->id]])
                         </div>
-                        <div class="text-right text-[12px] text-ink-500">Diajukan<br>{{ $x->created_at->translatedFormat('j M, H.i') }}</div>
+                        <div class="text-right text-[12px] text-ink-500">Diajukan<br>{{ $x->created_at->translatedFormat('j M, H.i') }}
+                            {{-- Menunggu persetujuan: lama menunggu; lewat ReservasiService::JAM_PROSES_PENGAJUAN jam lencana merah --}}
+                            @if ($x->status === 'waiting_approval')
+                                <div class="mt-1 font-semibold text-ink-900" data-lama-menunggu>{{ ReservasiService::teksLamaMenunggu($x) }}</div>
+                                @if (ReservasiService::pengajuanLewatBatasProses($x))
+                                    <span class="wt-lencana mt-1 h-auto max-w-[220px] whitespace-normal bg-[rgba(212,81,74,.12)] py-1 text-left text-status-dirty" data-lewat-batas-proses>{{ \App\Support\KetentuanReservasi::pengajuanLewat() }}</span>
+                                @endif
+                            @endif
+                        </div>
                     </div>
                     @php $peserta = $x->pesertaInstansi(); @endphp
                     <dl @class(['m-0 mt-3 grid gap-3 rounded bg-cream-100 px-3 py-2.5 text-[13px]', 'grid-cols-3' => ! $peserta, 'grid-cols-2 sm:grid-cols-4' => $peserta])>
@@ -62,6 +72,27 @@
                         <div><dt class="text-[11px] text-ink-500">Kamar diajukan</dt><dd class="m-0 font-semibold">{{ $q->room_count }}</dd></div>
                         @if ($peserta)<div data-peserta-instansi><dt class="text-[11px] text-ink-500">Jumlah tamu</dt><dd class="m-0 font-semibold">{{ $peserta }} orang</dd></div>@endif
                     </dl>
+                    {{-- Disetujui, menunggu uang muka: nominal dan sisa waktu bayar (lewat batas dibatalkan otomatis) --}}
+                    @if ($x->status === 'pending_payment' && $x->dp_due_at)
+                        <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-3 py-2 text-[13px] text-[#7A520C]" data-menunggu-uang-muka>
+                            <span class="font-semibold">Uang muka {{ $rp($x->dp_amount_required) }}</span>
+                            @if ($ketDp = \App\Services\Reservasi\ReservasiService::keteranganUangMukaInstansi($x))
+                                <span data-keterangan-uang-muka>· {{ $ketDp }}</span>
+                            @endif
+                            <span>· bayar sebelum {{ $x->dp_due_at->translatedFormat('j M, H.i') }} WITA</span>
+                            <span class="font-semibold" data-sisa-waktu-bayar>· {{ $x->dp_due_at->isPast() ? 'lewat batas, segera dibatalkan' : 'sisa '.now()->diffForHumans($x->dp_due_at, ['syntax' => \Carbon\CarbonInterface::DIFF_ABSOLUTE, 'parts' => 2]) }}</span>
+                        </div>
+                    @endif
+                    {{-- Kamar yang ditetapkan saat persetujuan lalu masuk perbaikan: Manager menggantinya di Detail reservasi --}}
+                    @foreach ($perluPengganti[$x->id] ?? [] as $bp)
+                        <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded border border-[rgba(212,81,74,.35)] bg-[rgba(212,81,74,.06)] px-3 py-2 text-[13px]" data-perlu-pengganti>
+                            <span class="wt-lencana bg-[rgba(212,81,74,.12)] text-status-dirty">Perlu kamar pengganti</span>
+                            <span>Kamar {{ $bp['nomor'] }} diperbaiki</span>
+                            @if ($bolehPutuskan)
+                                <a href="{{ route('staf.reservasi.detail', ['kode' => $x->reservation_code, 'ganti' => $bp['id']]) }}" wire:navigate class="ml-auto font-semibold text-clay-600 hover:underline" data-tautan-ganti-kamar>Ganti kamar</a>
+                            @endif
+                        </div>
+                    @endforeach
                     @if ($q->event_name)<div class="mt-2 text-[13px]"><span class="text-ink-500">Kegiatan:</span> {{ $q->event_name }}</div>@endif
                     @php $cat = $x->catatanTamu(); @endphp
                     @if ($cat !== '')<div class="mt-1 whitespace-pre-line text-[13px] italic">“{{ $cat }}”</div>@endif
@@ -106,21 +137,46 @@
                         @else
                             <div id="aju-judul" class="font-display text-[17px] font-extrabold uppercase tracking-[.04em]">Setujui {{ $r->reservation_code }}</div>
                             <div class="mt-0.5 text-[13px] text-ink-500">{{ ReservasiService::rentang($q->check_in_date, $q->check_out_date) }} · {{ $malam }} malam · {{ $q->room_count }} kamar diajukan{{ $r->pesertaInstansi() ? ' · '.$r->pesertaInstansi().' tamu' : '' }}{{ $q->event_name ? ' · '.$q->event_name : '' }}</div>
+                            @include('livewire.staf.partials.info-instansi', ['i' => $info[$r->id], 'formDiTempatLain' => (bool) $batasInstansiBaru, 'akan' => $verifikasiBaruPanel])
                         @endif
                     </div>
                 </div>
 
                 <div class="flex flex-col gap-5 px-4 py-5 sm:px-6">
+                    @if (! $langsung && ReservasiService::pengajuanLewatTanggal($r))
+                        {{-- Tanggal masuk lewat: Setujui ditolak di server; tolak manual atau tunggu penolakan otomatis malam ini --}}
+                        <p class="m-0 rounded bg-[rgba(212,81,74,.08)] px-3 py-2 text-[13px] text-status-dirty" role="alert" data-lewat-tanggal>{{ ReservasiService::pesanLewatTanggal($r) }}</p>
+                    @endif
                     @if ($langsung)
                         @include('livewire.staf.partials.data-kedatangan-instansi')
+                        {{-- Surat dan verifikasi di tempat (PIC datang ke wisma): syarat skema kredit; akun PIC tidak wajib --}}
+                        <section class="grid gap-3 rounded-md border border-cream-300 bg-cream-100 p-3 text-[13px]" data-surat-langsung>
+                            <label class="flex items-start gap-2"><input type="checkbox" wire:model.live="suratDilihat" class="mt-0.5 accent-brown-800" data-surat-dilihat> Surat sudah dilihat di tempat</label>
+                            <x-staf.isian nama="suratLangsung" label="Foto atau berkas surat (opsional)" bantuan="PDF, JPG, atau PNG, maksimal 5 MB.">
+                                <input type="file" wire:model="suratLangsung" accept=".pdf,.jpg,.jpeg,.png" class="wt-input h-auto py-1.5 text-[13px]">
+                            </x-staf.isian>
+                            <label class="flex items-start gap-2"><input type="checkbox" wire:model.live="verifikasiDiTempat" class="mt-0.5 accent-brown-800" data-verifikasi-ditempat> Tandai instansi terverifikasi</label>
+                            @if ($verifikasiDiTempat)
+                                <x-staf.isian nama="catatanDiTempat" label="Catatan verifikasi" wajib>
+                                    <input type="text" wire:model="catatanDiTempat" maxlength="255" aria-required="true" placeholder="Contoh: Surat tugas dilihat langsung, PIC datang ke wisma" @class(['wt-input', 'is-invalid' => $errors->has('catatanDiTempat')])>
+                                </x-staf.isian>
+                            @endif
+                            {{-- Verifikasi dua tingkat: PIC dikonfirmasi sebagai pegawai instansi ini (syarat kredit dan menginap panjang) --}}
+                            <label class="flex items-start gap-2"><input type="checkbox" wire:model.live="picDiTempat" class="mt-0.5 accent-brown-800" data-pic-ditempat> Surat tugas dilihat langsung, PIC dikonfirmasi di tempat</label>
+                            @if ($picDiTempat)
+                                <x-staf.isian nama="catatanPicDiTempat" label="Catatan konfirmasi PIC" wajib>
+                                    <input type="text" wire:model="catatanPicDiTempat" maxlength="255" aria-required="true" placeholder="Contoh: Surat tugas no. 12/2026 mencantumkan nama penanggung jawab" @class(['wt-input', 'is-invalid' => $errors->has('catatanPicDiTempat')])>
+                                </x-staf.isian>
+                            @endif
+                        </section>
                     @endif
-                    @if ($pola)
-                        @include('livewire.staf.partials.kartu-pola-rombongan', $pola)
+                    @if ($profilInstansi)
+                        @include('livewire.staf.partials.kartu-profil-instansi', $profilInstansi)
                     @endif
 
                     {{-- Instansi: pakai yang terdaftar atau buat baru; tanpa pilihan bawaan bila pengajuan belum tertaut --}}
                     <section data-bagian-instansi>
-                        <h3 class="mb-1 mt-0 font-display text-[13px] font-bold uppercase tracking-[.06em]">Instansi</h3>
+                        <h3 class="mb-1 mt-0 font-display text-[13px] font-bold uppercase tracking-[.06em]">Instansi <x-tanda-wajib /></h3>
                         @if ($namaTulis)
                             <p class="mb-2 mt-0 text-[13px] text-ink-500">Nama yang ditulis pemohon: <strong class="text-ink-900" data-nama-tulis>“{{ $namaTulis }}”</strong></p>
                         @endif
@@ -130,7 +186,7 @@
                         <div class="rounded border border-cream-300">
                             <div class="p-3.5">
                                 <label class="flex cursor-pointer items-center gap-2 text-[13px] font-semibold">
-                                    <input type="radio" wire:model.live="pilihan" value="terdaftar" class="accent-brown-800">Pakai instansi yang sudah terdaftar
+                                    <input type="radio" wire:model.live="pilihan" value="terdaftar" aria-required="true" class="accent-brown-800">Pakai instansi yang sudah terdaftar
                                 </label>
                                 @if ($pilihan === 'terdaftar')
                                     <div class="mt-2.5 pl-6">
@@ -188,14 +244,52 @@
                             </div>
                             <div class="border-t border-cream-300 p-3.5">
                                 <label class="flex cursor-pointer items-center gap-2 text-[13px] font-semibold">
-                                    <input type="radio" wire:model.live="pilihan" value="baru" class="accent-brown-800">Buat instansi baru
+                                    <input type="radio" wire:model.live="pilihan" value="baru" aria-required="true" class="accent-brown-800">Buat instansi baru
                                 </label>
                                 @if ($pilihan === 'baru')
                                     <div class="mt-2.5 grid gap-3 pl-6 sm:grid-cols-2" data-instansi-baru>
-                                        <x-staf.isian nama="namaBaru" label="Nama instansi baru" class="sm:col-span-2"><input type="text" wire:model="namaBaru" maxlength="150" class="wt-input {{ $galat('namaBaru') }}"></x-staf.isian>
-                                        <x-staf.isian nama="alamatBaru" label="Alamat instansi" class="sm:col-span-2"><textarea wire:model="alamatBaru" rows="2" maxlength="500" class="wt-input {{ $galat('alamatBaru') }}"></textarea></x-staf.isian>
-                                        <x-staf.isian nama="teleponBaru" label="Telepon kantor (opsional)"><input type="tel" wire:model="teleponBaru" maxlength="20" inputmode="tel" placeholder="08xxxxxxxxxx" class="wt-input {{ $galat('teleponBaru') }}"></x-staf.isian>
+                                        <x-staf.isian nama="namaBaru" label="Nama instansi baru" wajib class="sm:col-span-2"><input type="text" wire:model="namaBaru" maxlength="150" aria-required="true" class="wt-input {{ $galat('namaBaru') }}"></x-staf.isian>
+                                        <x-staf.isian nama="alamatBaru" label="Alamat instansi" wajib class="sm:col-span-2"><textarea wire:model="alamatBaru" rows="2" maxlength="500" aria-required="true" class="wt-input {{ $galat('alamatBaru') }}"></textarea></x-staf.isian>
+                                        <x-staf.isian nama="teleponBaru" :label="$verifikasiBaruPanel && $verifikasiBaru ? 'Telepon kantor (wajib bila diverifikasi)' : 'Telepon kantor (opsional)'" :wajib="$verifikasiBaruPanel && $verifikasiBaru"><input type="tel" wire:model="teleponBaru" maxlength="20" inputmode="tel" placeholder="08xxxxxxxxxx" class="wt-input {{ $galat('teleponBaru') }}"></x-staf.isian>
                                         <x-staf.isian nama="emailBaru" label="Email kantor untuk tagihan (opsional)" bantuan="Kosongkan bila tagihan cukup dikirim ke email penanggung jawab."><input type="email" wire:model="emailBaru" maxlength="150" class="wt-input {{ $galat('emailBaru') }}"></x-staf.isian>
+                                        @if ($verifikasiBaruPanel)
+                                            @php $vb = $verifikasiBaruPanel; @endphp
+                                            {{-- Verifikasi instansi baru dan konfirmasi PIC pemohon sekaligus saat Setujui (Manager); disimpan di transaksi persetujuan --}}
+                                            <section class="grid gap-3 rounded-md border border-clay-500/60 bg-[rgba(196,98,45,.05)] p-3.5 text-[13px] sm:col-span-2" data-verifikasi-instansi-baru>
+                                                <label class="flex items-start gap-2">
+                                                    <input type="checkbox" wire:model.live="verifikasiBaru" class="mt-0.5 accent-clay-500" data-centang-verifikasi-baru>
+                                                    <span><span class="font-semibold">Verifikasi instansi sekarang</span> <span class="text-ink-500">· perlu untuk menginap lebih dari {{ $vb['batas'] }} malam atau bayar belakangan</span></span>
+                                                </label>
+                                                @if ($verifikasiBaru)
+                                                    <div class="grid gap-2 pl-6">
+                                                        <p class="m-0 text-[12px] text-ink-500">Telepon nomor kantor yang Anda cari sendiri (situs resmi atau Google Maps), bukan nomor PIC.</p>
+                                                        <x-staf.isian nama="catatanVerifikasiBaru" label="Catatan verifikasi" wajib>
+                                                            <input type="text" wire:model.live.debounce.400ms="catatanVerifikasiBaru" maxlength="255" aria-required="true" placeholder="Contoh: Telepon 0474-321xxx (nomor dari situs resmi), dijawab Bu Sari bagian umum" @class(['wt-input', 'is-invalid' => $errors->has('catatanVerifikasiBaru')])>
+                                                        </x-staf.isian>
+                                                    </div>
+                                                @endif
+                                                <label @class(['flex items-start gap-2', 'opacity-60' => ! $verifikasiBaru])>
+                                                    <input type="checkbox" wire:model.live="konfirmasiPicBaru" @disabled(! $verifikasiBaru) class="mt-0.5 accent-clay-500" data-centang-pic-baru>
+                                                    <span><span class="font-semibold">Konfirmasi PIC {{ $vb['pemohon'] }} sebagai pegawai instansi ini</span>
+                                                        <span class="text-ink-500">· {{ $vb['lebihBatas'] ? 'wajib untuk menginap lebih dari '.$vb['batas'].' malam' : 'perlu untuk bayar belakangan' }}</span></span>
+                                                </label>
+                                                @if ($verifikasiBaru && $konfirmasiPicBaru)
+                                                    <div class="grid gap-2 pl-6">
+                                                        <x-staf.isian nama="caraPicBaru" label="Cara konfirmasi" wajib tag="div">
+                                                            <div class="flex flex-wrap gap-x-4 gap-y-1">
+                                                                @foreach ($vb['cara'] as $nilai => $label)
+                                                                    @php $mati = $nilai === 'surat' && ! $vb['adaSurat']; @endphp
+                                                                    <label @class(['flex items-center gap-1.5', 'text-ink-500' => $mati])><input type="radio" wire:model.live="caraPicBaru" value="{{ $nilai }}" @disabled($mati) class="accent-brown-800"> {{ $label }}@if ($mati) <span class="text-[12px]">(tidak ada surat)</span>@endif</label>
+                                                                @endforeach
+                                                            </div>
+                                                        </x-staf.isian>
+                                                        <x-staf.isian nama="catatanPicBaru" label="Keterangan" wajib>
+                                                            <input type="text" wire:model.live.debounce.400ms="catatanPicBaru" maxlength="200" aria-required="true" placeholder="Contoh: Telepon 0474-321xxx, Bu Sari bagian umum membenarkan" @class(['wt-input', 'is-invalid' => $errors->has('catatanPicBaru')])>
+                                                        </x-staf.isian>
+                                                    </div>
+                                                @endif
+                                            </section>
+                                        @endif
                                     </div>
                                 @endif
                             </div>
@@ -241,27 +335,66 @@
                         @endif
                     </section>
 
+                    {{-- Verifikasi dua tingkat: instansi terverifikasi, tetapi PIC belum dipastikan sebagai pegawainya --}}
+                    @if ($picBelum)
+                        <section class="rounded border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-3 py-2.5 text-[13px] text-[#7A520C]" role="status" data-pic-belum-dikonfirmasi>
+                            <p class="m-0">{{ $picBelum['nama'] }} belum dipastikan sebagai pegawai {{ $picBelum['instansi'] }}. Telepon kantornya atau minta surat tugas yang mencantumkan namanya. Tanpa konfirmasi, pesanan ini hanya bisa bayar langsung dan paling lama {{ $picBelum['batas'] }} malam.</p>
+                            @if ($langsung)
+                                <p class="mb-0 mt-1">Bila surat tugas dilihat langsung, centang "PIC dikonfirmasi di tempat" di atas.</p>
+                            @elseif ($bolehVerifikasi && $picBelum['reservasi'])
+                                @if ($konfirmasiPicId === $picBelum['reservasi'])
+                                    <div class="mt-2 grid gap-2" data-form-konfirmasi-pic>
+                                        <x-staf.isian nama="caraKonfirmasi" label="Cara konfirmasi" wajib tag="div">
+                                            <div class="flex flex-wrap gap-x-4 gap-y-1 text-ink-900">
+                                                @foreach ($caraKonfirmasiPic as $nilai => $label)
+                                                    <label class="flex items-center gap-1.5"><input type="radio" wire:model="caraKonfirmasi" value="{{ $nilai }}" class="accent-brown-800"> {{ $label }}</label>
+                                                @endforeach
+                                            </div>
+                                        </x-staf.isian>
+                                        <x-staf.isian nama="catatanKonfirmasi" label="Keterangan" wajib>
+                                            <input type="text" wire:model="catatanKonfirmasi" maxlength="200" aria-required="true" placeholder="Contoh: Telepon 0474-321xxx, Bu Sari bagian umum membenarkan" @class(['wt-input', 'is-invalid' => $errors->has('catatanKonfirmasi')])>
+                                        </x-staf.isian>
+                                        <div class="flex gap-2">
+                                            <button type="button" wire:click="simpanKonfirmasiPic" wire:loading.attr="disabled" class="h-9 rounded border-0 bg-brown-800 px-3 text-xs font-bold text-cream-50 hover:bg-brown-900" data-simpan-konfirmasi-pic>Simpan konfirmasi</button>
+                                            <button type="button" wire:click="batalKonfirmasiPic" class="wt-btn-sm h-9">Batal</button>
+                                        </div>
+                                    </div>
+                                @else
+                                    <button type="button" wire:click="mulaiKonfirmasiPic({{ $picBelum['reservasi'] }})" class="wt-btn-sm mt-2 h-8" data-tombol-konfirmasi-pic>Konfirmasi PIC</button>
+                                @endif
+                            @elseif (! $bolehVerifikasi)
+                                <p class="mb-0 mt-1">Minta Manager mengonfirmasi PIC.</p>
+                            @endif
+                        </section>
+                    @endif
+
                     {{-- Penagihan --}}
                     <section class="grid gap-4 sm:grid-cols-2">
-                        <x-staf.isian nama="skema" label="Skema penagihan kamar" tag="div">
-                            <x-staf.pilih model="$wire.skema" x-on:change="$wire.$commit()" label="Skema penagihan" :nilai="$skema" :pilihan="Institution::SKEMA" />
+                        <x-staf.isian nama="skema" label="Skema penagihan kamar" wajib tag="div">
+                            <x-staf.pilih model="$wire.skema" x-on:change="$wire.$commit()" label="Skema penagihan" :nilai="$skema" :pilihan="$bolehKredit ? Institution::SKEMA : Arr::except(Institution::SKEMA, Institution::SKEMA_KREDIT)" wajib />
+                            @if ($ketSkema = Institution::KETERANGAN_SKEMA[$skema] ?? null)
+                                <p class="mb-0 mt-1 text-[12px] text-ink-500" data-keterangan-skema>{{ $ketSkema }}</p>
+                            @endif
+                            @unless ($bolehKredit)
+                                <p class="mb-0 mt-1 text-[12px] text-ink-500" data-kredit-nonaktif>{{ $picBelum ? 'Kredit (setelah check-out atau tagihan bulanan): Perlu konfirmasi PIC.' : 'Kredit (setelah check-out atau tagihan bulanan): perlu instansi terverifikasi, PIC dikonfirmasi, dan surat.' }}</p>
+                            @endunless
                         </x-staf.isian>
-                        <x-staf.isian nama="skemaLayanan" label="Tagihan layanan (makanan, laundry)" tag="div">
-                            <x-staf.pilih model="$wire.skemaLayanan" label="Skema layanan" :nilai="$skemaLayanan" :pilihan="Reservation::SKEMA_LAYANAN" />
+                        <x-staf.isian nama="skemaLayanan" label="Tagihan layanan (makanan, laundry)" wajib tag="div">
+                            <x-staf.pilih model="$wire.skemaLayanan" label="Skema layanan" :nilai="$skemaLayanan" :pilihan="Reservation::SKEMA_LAYANAN" wajib />
                         </x-staf.isian>
                         {{-- Instansi terdaftar: terisi dari data instansi; perubahan ikut disimpan ke instansi itu --}}
                         @php $bantuanTagih = $instansiTerpilih ? 'Berlaku juga untuk tagihan instansi ini berikutnya.' : null; @endphp
                         @if ($instansi !== '' && $skema === 'monthly_fixed_date')
-                            <x-staf.isian nama="tanggalTagih" label="Tanggal tagih tiap bulan" :bantuan="$bantuanTagih"><input type="number" min="1" max="31" wire:model="tanggalTagih" class="wt-input {{ $galat('tanggalTagih') }}"></x-staf.isian>
+                            <x-staf.isian nama="tanggalTagih" label="Tanggal tagih tiap bulan" wajib :bantuan="$bantuanTagih"><input type="number" min="1" max="31" wire:model="tanggalTagih" aria-required="true" class="wt-input {{ $galat('tanggalTagih') }}"></x-staf.isian>
                         @elseif ($instansi !== '' && $skema === 'due_after_checkout')
-                            <x-staf.isian nama="jatuhTempo" label="Jatuh tempo (hari setelah check-out)" :bantuan="$bantuanTagih"><input type="number" min="1" max="365" wire:model="jatuhTempo" class="wt-input {{ $galat('jatuhTempo') }}"></x-staf.isian>
+                            <x-staf.isian nama="jatuhTempo" label="Jatuh tempo (hari setelah check-out)" wajib :bantuan="$bantuanTagih"><input type="number" min="1" max="365" wire:model="jatuhTempo" aria-required="true" class="wt-input {{ $galat('jatuhTempo') }}"></x-staf.isian>
                         @endif
                     </section>
 
-                    {{-- Kamar: hanya kamar bebas di tanggal pengajuan, per tipe lalu per jenis kasur --}}
+                    {{-- Kamar: semua kamar aktif per tipe; yang tidak bisa dipilih abu-abu dengan alasan, urut saran menyambung --}}
                     <section data-tetapkan-kamar>
                         <div class="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                            <h3 class="m-0 font-display text-[13px] font-bold uppercase tracking-[.06em]">Tetapkan kamar</h3>
+                            <h3 class="m-0 font-display text-[13px] font-bold uppercase tracking-[.06em]">Tetapkan kamar <x-tanda-wajib /></h3>
                             <span @class(['text-[13px] font-semibold tabular-nums',
                                 'text-status-available' => $selisih === 0,
                                 'text-[#A87412]' => $selisih < 0,
@@ -288,11 +421,16 @@
                             @php
                                 // Saringan jenis kasur; kamar terpilih tetap terlihat. Lencana tersedia = kamar bebas yang masih bisa dijual.
                                 $perTipeTampil = $kamarPerTipe->map(fn ($g) => $saringKasur === '' ? $g : $g->filter(fn ($k) => $k->bed_type === $saringKasur || in_array((string) $k->id, $kamar, true))->values());
-                                $sisaTampil = $tipe->mapWithKeys(fn ($t) => [$t->id => min($kamarPerTipe->get($t->id, collect())->where('terpakai', false)->count(), $sisa[$t->id] ?? 0)])->all();
+                                // Sisa dari fungsi yang sama dengan validasi server (KetersediaanKamar::ringkasTipe)
+                                $sisaTampil = $tipe->mapWithKeys(fn ($t) => [$t->id => (int) ($pemilih[$t->id]['sisa'] ?? 0)])->all();
+                                $ringkasTipe = $tipe->mapWithKeys(fn ($t) => [$t->id => isset($pemilih[$t->id])
+                                    ? $t->name.': dipilih '.$pemilih[$t->id]['dipilih'].' dari sisa '.$pemilih[$t->id]['sisa']
+                                        .($pemilih[$t->id]['umum'] > 0 ? ' · '.$pemilih[$t->id]['umum'].' dipesan tamu umum' : '')
+                                    : null])->all();
                             @endphp
                             {{-- Kartu kamar, panel tambahan, dan potongan per kamar: komponen bersama dengan Reservasi Langsung --}}
-                            <x-staf.pilih-kamar :tipe="$tipe" :per-tipe="$perTipeTampil" :sisa="$sisaTampil" :terpilih="$kamarTerpilih" :pilihan="$pilihanTambahan"
-                                                :layanan="$layananTambahan" :maks-extra="$maksExtra" :maks-sarapan="$maksSarapanTambahan" aksi-batal="lepasKamar"
+                            <x-staf.pilih-kamar wajib :tipe="$tipe" :per-tipe="$perTipeTampil" :sisa="$sisaTampil" :ringkas="$ringkasTipe" aksi-otomatis="pilihOtomatis" :terpilih="$kamarTerpilih" :pilihan="$pilihanTambahan"
+                                                :layanan="$layananTambahan" :maks-extra="$maksExtra" :maks-sarapan="$maksSarapanTambahan" :sarapan-kamar="$sarapanKamar" :sarapan-dipotong="$sarapanDipotong" :isi-tamu="false" aksi-batal="lepasKamar"
                                                 potongan :harga="$harga" :hitung="$hitung" :malam="$malam" :sembunyikan-kosong="$saringKasur !== ''" />
                         @endif
                     </section>
@@ -331,6 +469,43 @@
                             @endif
                         </section>
 
+                        {{-- Uang muka: semua reservasi instansi (termasuk kredit) membayar uang muka setelah disetujui --}}
+                        @php $uangMuka = $perkiraanUangMuka; @endphp
+                        <section class="rounded-md border border-cream-300 bg-cream-100 p-3.5" data-uang-muka-instansi>
+                            <h3 class="mb-1 mt-0 font-display text-[13px] font-bold uppercase tracking-[.06em]">Uang muka</h3>
+                            @if ($uangMuka <= 0)
+                                <p class="m-0 text-[13px] text-ink-500">Total Rp0, tanpa uang muka. Reservasi langsung terkonfirmasi.</p>
+                            @else
+                                <p class="m-0 text-[13px] text-ink-900">
+                                    {{ $lunasDiMuka ? 'Pelunasan di muka' : 'Uang muka '.$malamUangMuka.' malam pertama' }}: <span class="font-semibold tabular-nums" data-nominal-uang-muka>{{ $rp($uangMuka) }}</span>
+                                    <span class="text-ink-500" data-keterangan-uang-muka>· {{ $lunasDiMuka ? 'Lunas di muka (menginap paling lama '.$malamUangMuka.' malam)' : 'Uang muka = biaya '.$malamUangMuka.' malam pertama' }}</span>.
+                                    @unless ($langsung)
+                                        Narahubung membayar lewat halaman reservasinya paling lambat {{ $batasUangMuka }}; lewat dari itu reservasi dibatalkan otomatis dan kamar dilepas. Kode bukti dikirim setelah uang muka diterima.
+                                    @endunless
+                                </p>
+                                @if ($teksBatalGratis)
+                                    <p class="mb-0 mt-1.5 text-[13px] text-ink-900" data-batal-gratis>{{ $teksBatalGratis }}</p>
+                                @endif
+                                @if ($langsung)
+                                    <div class="mt-2.5 inline-flex flex-wrap rounded-md border border-cream-300 bg-cream-50 p-0.5" role="radiogroup" aria-label="Pembayaran uang muka">
+                                        @foreach (['sekarang' => 'Uang muka dibayar sekarang', 'nanti' => 'Bayar nanti (batas '.$jamBatasBayar.' jam)'] as $nilaiDp => $labelDp)
+                                            <button type="button" wire:click="$set('uangMukaLangsung', '{{ $nilaiDp }}')" role="radio" aria-checked="{{ $uangMukaLangsung === $nilaiDp ? 'true' : 'false' }}" data-pilih-uang-muka="{{ $nilaiDp }}"
+                                                    @class(['h-8 rounded border-0 px-3 text-xs font-semibold transition',
+                                                        'bg-brown-800 text-cream-50 shadow-wt-xs' => $uangMukaLangsung === $nilaiDp,
+                                                        'bg-transparent text-ink-500 hover:text-ink-900' => $uangMukaLangsung !== $nilaiDp])>{{ $labelDp }}</button>
+                                        @endforeach
+                                    </div>
+                                    @error('uangMukaLangsung')<div class="mt-1.5 text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</div>@enderror
+                                    @if ($uangMukaLangsung === 'sekarang')
+                                        <div class="mt-3">
+                                            @include('livewire.staf.partials.isian-bayar', ['sisa' => $uangMuka, 'metodeBoleh' => $metodeUangMuka, 'ringkasan' => false, 'nominal' => false, 'tanpaForm' => true])
+                                        </div>
+                                    @else
+                                        <p class="mb-0 mt-2 text-[12px] text-ink-500">Status Menunggu uang muka; tautan bayar dikirim ke penanggung jawab. Tidak dibayar sampai batas, reservasi dibatalkan otomatis dan kamar dilepas.</p>
+                                    @endif
+                                @endif
+                            @endif
+                        </section>
                     @endif
 
                     <x-staf.isian nama="catatan" :label="$langsung ? 'Catatan konfirmasi (opsional)' : 'Catatan persetujuan (opsional)'">
@@ -354,9 +529,57 @@
                             <div><dt class="text-[11px] text-ink-500">Total tagihan kamar</dt><dd class="m-0 font-display text-base font-extrabold tabular-nums" data-total-tagihan>{{ $rp($total + $biayaTambahan) }}</dd></div>
                         </dl>
                     @endif
+                    {{-- Instansi Baru maksimal N malam (Institution::perluVerifikasiUntuk): verifikasi dulu, Setujui nonaktif --}}
+                    @if ($batasInstansiBaru)
+                        <div class="mb-3 rounded border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-3 py-2 text-[13px] text-[#7A520C]" role="status" data-batas-instansi-baru>
+                            @if ($batasInstansiBaru['perluPic'])
+                                <p class="m-0 font-semibold">Menginap {{ $batasInstansiBaru['malam'] }} malam. Tanpa konfirmasi PIC maksimal {{ $batasInstansiBaru['batas'] }} malam. Konfirmasi PIC dulu.</p>
+                            @else
+                                <p class="m-0 font-semibold">Menginap {{ $batasInstansiBaru['malam'] }} malam. Instansi Baru maksimal {{ $batasInstansiBaru['batas'] }} malam. Verifikasi instansi dulu.</p>
+                            @endif
+                            @if ($langsung)
+                                <p class="mb-0 mt-1">Centang "Tandai instansi terverifikasi" dan "PIC dikonfirmasi di tempat", lalu isi catatannya untuk membuka kunci ini.</p>
+                            @elseif ($batasInstansiBaru['perluPic'])
+                                <p class="mb-0 mt-1">Gunakan tombol Konfirmasi PIC di atas.</p>
+                            @elseif (! $batasInstansiBaru['instansi'] && $verifikasiBaruPanel)
+                                <p class="mb-0 mt-1" data-arahan-verifikasi-baru>Centang Verifikasi instansi sekarang dan Konfirmasi PIC di atas.</p>
+                            @elseif (! $batasInstansiBaru['instansi'])
+                                <p class="mb-0 mt-1">Instansi belum terdaftar. Daftarkan dan verifikasi di Pelanggan › Instansi, lalu pilih sebagai instansi terdaftar.</p>
+                            @elseif ($bolehVerifikasi)
+                                @if ($verifikasiId === $batasInstansiBaru['instansi']->id)
+                                    <div class="mt-2 grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end" data-form-verifikasi-batas>
+                                        <x-staf.isian nama="catatanVerifikasi" label="Catatan verifikasi (telepon kantor resmi)" wajib>
+                                            <input type="text" wire:model="catatanVerifikasi" maxlength="255" aria-required="true" placeholder="Contoh: Telepon 0474-321xxx (nomor dari situs resmi), dijawab Bu Sari bagian umum"
+                                                   @class(['wt-input', 'is-invalid' => $errors->has('catatanVerifikasi')])>
+                                        </x-staf.isian>
+                                        @include('livewire.staf.partials.centang-ikut-pic', ['nama' => $r?->customer?->full_name, 'untuk' => $r?->id])
+                                        <div class="flex gap-2">
+                                            <button type="button" wire:click="simpanVerifikasi" wire:loading.attr="disabled" class="h-10 rounded border-0 bg-brown-800 px-3 text-xs font-bold text-cream-50 hover:bg-brown-900" data-simpan-verifikasi>Simpan verifikasi</button>
+                                            <button type="button" wire:click="batalVerifikasi" class="wt-btn-sm h-10">Batal</button>
+                                        </div>
+                                    </div>
+                                @else
+                                    <button type="button" wire:click="mulaiVerifikasi({{ $batasInstansiBaru['instansi']->id }}, {{ $r?->id ?? 'null' }})" class="wt-btn-sm mt-2 h-8" data-tombol-verifikasi-instansi>Verifikasi instansi</button>
+                                @endif
+                            @else
+                                <p class="mb-0 mt-1">Minta Manager memverifikasi instansi.</p>
+                            @endif
+                        </div>
+                    @endif
+                    {{-- Instansi baru akan diverifikasi dan PIC dikonfirmasi saat Setujui: ringkasan hasilnya --}}
+                    @if ($verifikasiBaruPanel && $verifikasiBaruPanel['verifikasi'] && $verifikasiBaruPanel['pic'])
+                        <div class="mb-3 rounded border border-[rgba(92,158,103,.35)] bg-[rgba(92,158,103,.08)] px-3 py-2 text-[13px] text-ink-900" role="status" data-akan-diverifikasi>
+                            <p class="m-0 font-semibold">{{ $namaBaru !== '' ? $namaBaru : 'Instansi baru' }} akan didaftarkan dan diverifikasi, dan {{ $verifikasiBaruPanel['pemohon'] }} dikonfirmasi sebagai PIC-nya, atas nama {{ auth()->user()->name }}.</p>
+                            <p class="mb-0 mt-1">
+                                @if ($verifikasiBaruPanel['lebihBatas'])Batas {{ $verifikasiBaruPanel['batas'] }} malam tidak berlaku untuk pengajuan ini.@endif
+                                @unless ($verifikasiBaruPanel['adaSurat']) Bayar belakangan tetap belum bisa karena tidak ada surat.@endunless
+                            </p>
+                        </div>
+                    @endif
+                    @error('verifikasi')<p class="m-0 mb-2 text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</p>@enderror
                     <div class="flex gap-2">
-                        <button type="submit" wire:loading.attr="disabled" class="h-11 flex-1 rounded border-0 bg-clay-500 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70">
-                            {{ $langsung ? 'Simpan dan konfirmasi' : 'Setujui dan tetapkan kamar' }}
+                        <button type="submit" wire:loading.attr="disabled" @disabled($batasInstansiBaru) class="h-11 flex-1 rounded border-0 bg-clay-500 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70" data-tombol-setujui>
+                            {{ $langsung ? ($uangMukaLangsung === 'nanti' && $perkiraanUangMuka > 0 ? 'Simpan, menunggu uang muka' : 'Simpan dan konfirmasi') : 'Setujui dan tetapkan kamar' }}
                         </button>
                         <button type="button" wire:click="close" class="h-11 rounded border border-cream-300 bg-transparent px-5 text-[13px] text-brown-800 hover:bg-cream-200">Batal</button>
                     </div>

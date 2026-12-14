@@ -3,11 +3,10 @@
 namespace App\Livewire\Staf\Pelanggan;
 
 use App\Models\Customer;
-use App\Models\HallBooking;
-use App\Models\Institution;
 use App\Models\Reservation;
 use App\Rules\EmailWajar;
 use App\Rules\NomorHp;
+use App\Services\Pelanggan\HitunganPelanggan;
 use App\Services\Pelanggan\ProfilPelanggan;
 use App\Support\PersonName;
 use App\Support\Phone;
@@ -21,9 +20,14 @@ use Livewire\Component;
 use Livewire\WithPagination;
 
 /**
- * Daftar Pelanggan (Manager, FO): jumlah kunjungan, malam, dan kunjungan terakhir dihitung dengan subquery
- * (bukan ProfilPelanggan per baris); total belanja hanya untuk Manager. Detail (?lihat=) memuat profil, rekomendasi,
- * riwayat kunjungan, dan layanan; kontak boleh diubah FO dan Manager tanpa menyentuh akun pengguna.
+ * Daftar Pelanggan (Manager, FO): satu daftar berisi baris orang (lencana "Perorangan") dan baris instansi (lencana
+ * "Instansi"), dihitung dengan aturan HitunganPelanggan (sama dengan Laporan Pelanggan): reservasi pribadi (B2C) ke
+ * orangnya, reservasi atas nama instansi (B2B) ke instansinya, setiap reservasi satu kali. Kolom kunjungan, total malam,
+ * terakhir menginap, dan total belanja (hanya Manager). PIC yang belum pernah menginap pribadi tetap tampil (kunjungan "—")
+ * supaya kontaknya bisa dicari. Urutan: total belanja terbesar (Manager) atau terakhir menginap (FO).
+ * Detail orang (?lihat=) memuat kontak (boleh diubah FO dan Manager tanpa menyentuh akun pengguna), kamar langganan,
+ * ringkasan, dan riwayat menginap pribadinya saja. Baris instansi membuka detail Instansi (Manager, ?buka=).
+ * Tanpa grafik: pertumbuhan pelanggan ada di Laporan Pelanggan (tautan "Laporan pelanggan lengkap" untuk Manager).
  */
 class DaftarPelanggan extends Component
 {
@@ -32,12 +36,9 @@ class DaftarPelanggan extends Component
     #[Url(except: '')]
     public string $cari = '';
 
-    /** '' | b2b | b2c */
+    /** '' | perorangan | instansi */
     #[Url(except: '')]
     public string $segmen = '';
-
-    #[Url(except: '')]
-    public string $instansi = '';
 
     #[Url(except: false)]
     public bool $berulang = false;
@@ -64,14 +65,21 @@ class DaftarPelanggan extends Component
 
     public function updated(string $nama): void
     {
-        if (in_array($nama, ['cari', 'segmen', 'instansi', 'berulang', 'status'], true)) {
+        if (in_array($nama, ['cari', 'segmen', 'berulang', 'status'], true)) {
             $this->resetPage();
         }
     }
 
     public function resetSaringan(): void
     {
-        $this->reset('cari', 'segmen', 'instansi', 'berulang', 'status');
+        $this->reset('cari', 'segmen', 'berulang', 'status');
+        $this->resetPage();
+    }
+
+    /** Saringan segmen dari chip Semua / Perorangan / Instansi. */
+    public function pilihSegmen(string $segmen): void
+    {
+        $this->segmen = in_array($segmen, ['perorangan', 'instansi'], true) ? $segmen : '';
         $this->resetPage();
     }
 
@@ -145,39 +153,35 @@ class DaftarPelanggan extends Component
         $manager = $this->manager();
         $kata = trim($this->cari);
         $angka = preg_replace('/\D/', '', $kata);
-        $b2b = SegmenPelanggan::ekspresiPelanggan('customers');
 
-        $daftar = Customer::query()->with('institution:id,name')
-            ->select('customers.*')
-            ->selectRaw(ProfilPelanggan::sqlKunjungan().' AS kunjungan')
-            ->selectRaw(ProfilPelanggan::sqlMalam().' AS malam')
-            ->selectRaw(ProfilPelanggan::sqlTerakhir().' AS terakhir')
-            ->selectRaw($b2b.' AS b2b')
-            ->when($manager, fn ($q) => $q->selectRaw(ProfilPelanggan::sqlBelanja().' AS belanja'))
-            ->when($kata !== '', fn ($q) => $q->where(fn ($q) => $q->where('full_name', 'like', "%{$kata}%")->orWhere('email', 'like', "%{$kata}%")
-                ->when(strlen($angka) >= 4, fn ($q) => $q->orWhere('phone', 'like', "%{$angka}%"))))
-            ->when($this->segmen === 'b2b', fn ($q) => $q->whereRaw("({$b2b}) = 1"))
-            ->when($this->segmen === 'b2c', fn ($q) => $q->whereRaw("({$b2b}) = 0"))
-            ->when(ctype_digit($this->instansi), fn ($q) => $q->where(fn ($q) => $q->where('institution_id', (int) $this->instansi)
-                ->orWhereHas('reservations', fn ($r) => $r->where('institution_id', (int) $this->instansi))))
-            ->when($this->berulang, fn ($q) => $q->whereRaw(ProfilPelanggan::sqlKunjungan().' >= ?', [ProfilPelanggan::MIN_KUNJUNGAN]))
-            ->when($this->status === 'aktif', fn ($q) => $q->where('is_active', true))
-            ->when($this->status === 'nonaktif', fn ($q) => $q->where('is_active', false))
-            ->orderByRaw('terakhir IS NULL')->orderByDesc('terakhir')->orderByDesc('customers.id')
+        $daftar = HitunganPelanggan::daftar()
+            ->when($kata !== '', fn ($q) => $q->where(fn ($q) => $q->where('p.nama', 'like', "%{$kata}%")->orWhere('p.email', 'like', "%{$kata}%")
+                ->when(strlen($angka) >= 4, fn ($q) => $q->orWhere('p.hp', 'like', "%{$angka}%"))))
+            ->when($this->segmen === 'perorangan', fn ($q) => $q->where('p.jenis', 'orang'))
+            ->when($this->segmen === 'instansi', fn ($q) => $q->where('p.jenis', 'instansi'))
+            ->when($this->berulang, fn ($q) => $q->where('p.kunjungan', '>=', ProfilPelanggan::MIN_KUNJUNGAN))
+            ->when($this->status === 'aktif', fn ($q) => $q->where('p.aktif', 1))
+            ->when($this->status === 'nonaktif', fn ($q) => $q->where('p.aktif', 0))
+            ->when($manager, fn ($q) => $q->orderByDesc('p.belanja'))
+            ->orderByRaw('p.terakhir IS NULL')->orderByDesc('p.terakhir')->orderBy('p.nama')->orderBy('p.jenis')->orderBy('p.id')
             ->paginate(25);
 
-        $c = $this->lihat ? Customer::with(['institution', 'user:id'])->find($this->lihat) : null;
+        $c = $this->lihat ? Customer::with('user:id')->find($this->lihat) : null;
 
         return view('livewire.staf.pelanggan.daftar-pelanggan', [
             'daftar' => $daftar,
+            'bolehLaporan' => Gate::allows('view-reports'),
+            'bolehInstansi' => Gate::allows('manage-institutions'),
             'manager' => $manager,
-            'daftarInstansi' => Institution::orderBy('name')->pluck('name', 'id'),
             'c' => $c,
             'profil' => $c ? $profil->untuk($c) : null,
-            'riwayat' => $c ? Reservation::with(['rooms.room', 'institution:id,name'])->where('customer_id', $c->id)
+            // Ringkasan dan riwayat hanya reservasi pribadi (B2C); rombongan yang dipesan untuk instansi dihitung di instansinya
+            'ringkasan' => $c ? HitunganPelanggan::ringkasOrang($c->id) : null,
+            'riwayat' => $c ? Reservation::with(['rooms.room', 'rooms.roomType:id,name'])->where('customer_id', $c->id)
+                ->whereRaw('('.SegmenPelanggan::ekspresiReservasi('reservations').') = 0')
                 ->selectRaw("reservations.*, (SELECT COALESCE(SUM(iv.total_amount), 0) FROM invoices iv WHERE iv.reservation_id = reservations.id AND iv.status <> 'cancelled') AS total_nota")
+                ->orderByRaw('(SELECT MIN(rr.check_in_date) FROM reservation_rooms rr WHERE rr.reservation_id = reservations.id) DESC')
                 ->orderByDesc('id')->limit(20)->get() : collect(),
-            'aula' => $c ? HallBooking::with('hall:id,name')->where('customer_id', $c->id)->latest('start_at')->limit(10)->get() : collect(),
         ])->layout('components.layouts.staf', ['title' => 'Daftar Pelanggan']);
     }
 }

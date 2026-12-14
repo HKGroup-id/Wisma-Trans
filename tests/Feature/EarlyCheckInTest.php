@@ -61,6 +61,7 @@ class EarlyCheckInTest extends TestCase
         $r = $this->walkIn(['104', '113']);
         Carbon::setTestNow('2026-10-06 12:00:00');
 
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         $this->reservasi->checkIn($r, [], false, null, $this->akun('fo'));
 
         $this->assertSame('checked_in', $r->fresh()->status);
@@ -74,6 +75,7 @@ class EarlyCheckInTest extends TestCase
     public function test_E02_jam_12_ada_kamar_belum_siap_ditolak_semua(): void
     {
         $r = $this->walkIn(['104', '201']);
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         Carbon::setTestNow('2026-10-06 12:00:00');
 
         $this->galat(fn () => $this->reservasi->checkIn($r, [], false, null, $this->akun('fo')),
@@ -99,6 +101,7 @@ class EarlyCheckInTest extends TestCase
         $r = $this->walkIn(['104']);
         Carbon::setTestNow('2026-10-06 15:00:00');
 
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         $this->reservasi->checkIn($r, [], false, null, $this->akun('fo'));
 
         $this->assertSame('checked_in', $r->fresh()->status);
@@ -113,6 +116,7 @@ class EarlyCheckInTest extends TestCase
         $r = $this->walkIn(['104'], '2026-10-05', '2026-10-08');
         Carbon::setTestNow('2026-10-06 03:00:00');
 
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         $this->reservasi->checkIn($r, [], false, null, $this->akun('fo'));
         $this->assertSame('checked_in', $r->fresh()->status);
         $this->assertDatabaseHas('reservation_logs', ['reservation_id' => $r->id, 'status' => 'checked_in', 'note' => null]);
@@ -128,6 +132,7 @@ class EarlyCheckInTest extends TestCase
         $this->galat(fn () => $this->reservasi->checkIn($r, [], false, null, $this->akun('fo')),
             'Kedatangan sebelum pukul 08.00 dihitung menginap malam sebelumnya. Ubah tanggal masuk reservasi terlebih dahulu.');
         Carbon::setTestNow('2026-10-06 08:00:00');
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         $this->reservasi->checkIn($r, [], false, null, $this->akun('fo'));
         $this->assertDatabaseHas('reservation_logs', ['reservation_id' => $r->id, 'note' => 'Early check-in pukul 08.00 WITA']);
     }
@@ -136,6 +141,7 @@ class EarlyCheckInTest extends TestCase
     {
         // Kamar 201 (Deluxe, kotor) ditetapkan; Deluxe lain yang Siap: 111, 113, …
         $r = $this->walkIn(['201']);
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         $baris = $r->rooms()->sole();
         $banner = 'Sebelum 14.00: early check-in hanya untuk kamar Siap.';
 
@@ -153,11 +159,14 @@ class EarlyCheckInTest extends TestCase
         $layar->set('penempatan.'.$baris->id, (string) $this->kamar('113')->id)->call('simpan')->assertHasNoErrors();
         $this->assertSame([$this->kamar('113')->id, 'checked_in'], [$baris->fresh()->room_id, $baris->fresh()->status]);
 
-        // Setelah 14.00 dan sebelum 06.00: tanpa banner; setelah 14.00 kamar belum siap tetap tampil dengan tanda
+        // Setelah 14.00 dan sebelum 06.00: tanpa banner; check-in perorangan berjenis kasur hanya menawarkan kamar Siap
+        // (kelompok "Sesuai pesanan" / "Jenis kasur berbeda"), jadi kamar yang ditetapkan tetapi kotor diganti usulan
         $r2 = $this->walkIn(['112']);
+        $baris2 = $r2->rooms()->sole();
         Carbon::setTestNow('2026-10-06 15:00:00');
         Livewire::actingAs($this->akun('fo'))->test(CheckIn::class)->assertDontSee($banner)
-            ->call('open', $r2->id)->assertDontSee('data-lencana-early', false)->assertSee('Kamar 112 · ')->assertSee('(belum siap)');
+            ->call('open', $r2->id)->assertDontSee('data-lencana-early', false)->assertDontSee('(belum siap)')
+            ->assertSet('penempatan.'.$baris2->id, fn ($v) => $v !== '' && $v !== (string) $this->kamar('112')->id);
         Carbon::setTestNow('2026-10-06 05:00:00');
         Livewire::actingAs($this->akun('fo'))->test(CheckIn::class)->assertDontSee($banner);
     }

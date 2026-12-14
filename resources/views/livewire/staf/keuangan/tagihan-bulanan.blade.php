@@ -36,13 +36,13 @@
 
     @if ($formSusun)
         <form wire:submit="susun" class="wt-card mb-4 grid gap-3 p-4 sm:grid-cols-[1fr_200px_auto] sm:items-end" novalidate>
-            <x-staf.isian nama="susunInstansi" label="Instansi (tagihan bulanan)">
-                <select wire:model="susunInstansi" @class(['wt-input', 'is-invalid' => $errors->has('susunInstansi')])>
+            <x-staf.isian nama="susunInstansi" label="Instansi (tagihan bulanan)" wajib>
+                <select wire:model="susunInstansi" aria-required="true" @class(['wt-input', 'is-invalid' => $errors->has('susunInstansi')])>
                     <option value="">Pilih instansi</option>
                     @foreach ($instansiBulanan as $i)<option value="{{ $i->id }}">{{ $i->name }}{{ $i->billing_day ? ' · tgl '.$i->billing_day : ' · tanggal tagih belum diatur' }}</option>@endforeach
                 </select>
             </x-staf.isian>
-            <x-staf.isian nama="susunTanggal" label="Tanggal dalam periode"><x-input-tanggal wire:model="susunTanggal" :value="$susunTanggal" :kelas-isian="$errors->has('susunTanggal') ? 'is-invalid' : ''" label="Tanggal dalam periode" /></x-staf.isian>
+            <x-staf.isian nama="susunTanggal" label="Tanggal dalam periode" wajib><x-input-tanggal wire:model="susunTanggal" :value="$susunTanggal" :kelas-isian="$errors->has('susunTanggal') ? 'is-invalid' : ''" label="Tanggal dalam periode" wajib /></x-staf.isian>
             <div class="flex gap-2 sm:pb-0.5">
                 <button class="h-10 rounded border-0 bg-brown-800 px-4 text-xs font-bold text-cream-50 hover:bg-brown-900">Susun draft</button>
                 <button type="button" wire:click="$set('formSusun', false)" class="wt-btn-sm h-10">Batal</button>

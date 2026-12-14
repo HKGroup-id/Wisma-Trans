@@ -27,7 +27,7 @@ final class Pelanggan
      */
     public static function dariIsian(array $data, ?User $user, string $kolomHp = 'phone'): Customer
     {
-        if ($punya = $user?->customer) {
+        if ($punya = $user?->customer()->first()) {
             return $punya;
         }
 

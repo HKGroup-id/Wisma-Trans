@@ -118,6 +118,12 @@ class Reservation extends Model implements BayarOnline
         return $this->rooms->whereNotIn('status', ['moved', 'cancelled'])->values();
     }
 
+    /** Malam menginap terpanjang di antara baris kamar yang berlaku (batas instansi Baru, Institution::perluVerifikasiUntuk). */
+    public function malamTerpanjang(): int
+    {
+        return (int) ($this->kamarBerlaku()->map(fn (ReservationRoom $k) => $k->malam())->max() ?? 0);
+    }
+
     /** Baris yang menentukan tanggal menginap: semua kecuali yang dibatalkan, atau semua baris bila reservasi sudah batal. */
     private function barisTanggal(): Collection
     {
@@ -224,9 +230,22 @@ class Reservation extends Model implements BayarOnline
      */
     public function catatanTamu(bool $tanpaInstansi = true): string
     {
-        $pola = $tanpaInstansi ? '/^(Jumlah peserta: \d+ orang|Instansi: .+)\R?/m' : '/^Jumlah peserta: \d+ orang\R?/m';
+        // Data kantor pengajuan (Alamat instansi, Telepon kantor, Email kantor; data lama Surel kantor) dan penanda untuk Manager bukan catatan tamu
+        $kantor = 'Alamat instansi: .+|Telepon kantor: .+|Email kantor: .+|Surel kantor: .+|Perlu dicek: .+';
+        $pola = $tanpaInstansi ? '/^(Jumlah peserta: \d+ orang|Instansi: .+|'.$kantor.')\R?/m' : '/^(Jumlah peserta: \d+ orang|'.$kantor.')\R?/m';
 
         return trim((string) preg_replace($pola, '', (string) $this->special_request));
+    }
+
+    /**
+     * Data kantor dari pengajuan situs (verifikasi Manager, isian awal "Buat instansi baru"): alamat, telepon, email
+     * ("Email kantor", pengajuan lama "Surel kantor"); null bila tidak ada.
+     */
+    public function dataKantor(string $jenis): ?string
+    {
+        $label = ['alamat' => 'Alamat instansi', 'telepon' => 'Telepon kantor', 'email' => 'Email kantor|Surel kantor', 'surel' => 'Email kantor|Surel kantor'][$jenis] ?? preg_quote($jenis, '/');
+
+        return preg_match('/^(?:'.$label.'): (.+)$/m', (string) $this->special_request, $m) ? trim($m[1]) : null;
     }
 
     /** Nama instansi yang ditulis pemohon di situs ("Instansi: …" di catatan), bila belum tertaut saat diajukan. */
@@ -264,6 +283,16 @@ class Reservation extends Model implements BayarOnline
     }
 
     /**
+     * Walk-in perorangan (Reservasi Langsung FO, tanpa instansi): biaya kamar di nota menginap utama (kamar semua malam,
+     * extra bed, sarapan tambahan) wajib lunas sebelum check-in. Layanan selama menginap tetap dibayar saat check-out.
+     * Satu-satunya penentu aturan ini: dipakai ReservasiService::checkIn, halaman Check-in, Reservasi Langsung, dan Detail Reservasi.
+     */
+    public function wajibLunasSebelumCheckIn(): bool
+    {
+        return $this->booking_channel === 'walk_in' && $this->institution_id === null;
+    }
+
+    /**
      * Reservasi instansi langsung: dibuat Manager saat rombongan datang tanpa pengajuan (pengajuan dan persetujuan sekaligus).
      * Dikenali dari booking_channel walk_in bersama data pengajuan; pengajuan biasa selalu online, walk-in biasa tanpa pengajuan.
      */
@@ -293,13 +322,23 @@ class Reservation extends Model implements BayarOnline
         return 'WT-'.str_replace('-', '', $this->reservation_code).'-DP';
     }
 
+    /** Uang muka yang ditagih online; reservasi instansi yang sudah terkonfirmasi lalu bertambah: kekurangannya saja. */
     public function jumlahBayar(): int
     {
+        if ($this->status === 'confirmed' && ($kurang = ReservasiService::kekuranganUangMuka($this)) > 0) {
+            return (int) round($kurang);
+        }
+
         return (int) round((float) $this->dp_amount_required);
     }
 
+    /** Kekurangan uang muka tanpa batas jam: tagihan online berlaku sampai jam check-in tanggal masuk. */
     public function batasBayar(): CarbonInterface
     {
+        if ($this->status === 'confirmed' && ReservasiService::kekuranganUangMuka($this) > 0 && ($masuk = $this->masuk())) {
+            return ReservasiService::jamCheckInPada($masuk)->max(now()->addHour());
+        }
+
         return $this->dp_due_at ?? now();
     }
 
@@ -331,7 +370,9 @@ class Reservation extends Model implements BayarOnline
     /** Uang muka dianggap dibayar bila sudah ada pembayaran uang muka yang berhasil. */
     public function sudahDibayar(): bool
     {
-        return $this->dpDibayar() >= $this->jumlahBayar() && $this->jumlahBayar() > 0;
+        $wajib = round((float) $this->dp_amount_required);
+
+        return $wajib > 0 && $this->dpDibayar() >= $wajib;
     }
 
     /** Jumlah uang muka yang sudah diterima (pembayaran berhasil). */

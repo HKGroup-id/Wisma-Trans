@@ -2,23 +2,30 @@
     'tipe',                    // Collection RoomType (urut tampil), dikunci id
     'perTipe',                 // Collection id tipe => kamar (objek: id, room_number, bed_type, status, terpakai?) yang ditampilkan
     'sisa' => [],              // id tipe => kamar yang masih bisa dijual pada tanggal itu
+    'ringkas' => [],           // formulir instansi: id tipe => "Standard: dipilih 3 dari sisa 3 · 1 dipesan tamu umum"
+    'aksiOtomatis' => null,    // formulir instansi: method Livewire "Pilih otomatis" per tipe (id tipe)
     'terpilih',                // Collection kamar terpilih, urut dipilih
     'pilihan' => [],           // id kamar => ['extra' => n, 'sarapan' => n]
     'layanan' => ['extra' => null, 'sarapan' => null], // TambahanKamar::layanan()
     'maksExtra' => 0,
     'maksSarapan' => [],       // id kamar => batas sarapan tambahan
+    'sarapanKamar' => [],      // id kamar => TambahanKamar::hitungSarapan (keterangan di bawah stepper sarapan)
+    'sarapanDipotong' => [],   // id kamar => true bila sarapan tambahan baru dipotong karena extra bed
+    'isiTamu' => true,         // formulir punya isian jumlah tamu per kamar (instansi: tidak)
     'aksiBatal' => 'hapusKamar', // method Livewire untuk melepas satu kamar (tombol ×)
     'potongan' => false,       // formulir instansi: kolom potongan per kamar di baris panel
     'harga' => [],             // id kamar => ['harga', 'jenis', 'nilai', 'sendiri'] (PengajuanInstansi)
     'hitung' => null,          // id kamar => ['kotor', 'potong', 'bersih']
     'malam' => 0,
     'sembunyikanKosong' => false, // lewati tipe tanpa kamar yang ditampilkan (saat disaring jenis kasur)
-    'legenda' => true,         // legenda status di kanan atas (Reservasi Langsung menampilkannya di kepala langkah)
+    'legenda' => false,        // tidak dipakai lagi: label status kamar hanya di Papan Status Kamar dan Housekeeping
+    'wajib' => false,
 ])
 {{--
-    Pilih kamar bersama Reservasi Langsung dan formulir instansi (Setujui / Reservasi instansi langsung): legenda status,
-    judul tiap tipe dengan lencana "n tersedia", grid kartu kamar (garis kiri dan label berwarna RoomStatus::gaya(); terpilih
-    cokelat tua dengan centang dan segitiga penunjuk), lalu panel tambahan per kamar terpilih tipe itu: Extra bed, Sarapan
+    Pilih kamar bersama Reservasi Langsung dan formulir instansi (Setujui / Reservasi instansi langsung): hanya kamar yang
+    tersedia untuk rentang tanggal (KetersediaanKamar), tanpa label status kamar saat ini. Judul tiap tipe dengan lencana
+    "n tersedia", grid kartu kamar (terpilih cokelat tua dengan centang dan segitiga penunjuk; kamar terpilih yang ternyata
+    sudah terpakai reservasi lain ditandai merah "Sudah terpakai"), lalu panel tambahan per kamar terpilih tipe itu: Extra bed, Sarapan
     tambahan (aturan TambahanKamar), potongan per kamar (instansi), dan tombol ×. Lebar kolom mengikuti lebar wadah
     (container query), jadi seragam di halaman sempit (kolom kiri Reservasi Langsung) maupun lebar (formulir instansi).
 --}}
@@ -29,16 +36,6 @@
     use App\Services\Reservasi\TambahanKamar;
 
     $rp = fn ($n) => 'Rp'.number_format((float) $n, 0, ',', '.');
-    // Status kamar yang bisa muncul di kamar bebas: [teks legenda, label kartu]. Maintenance tidak dijual.
-    $statusUbin = [
-        'available' => ['Siap', 'Siap'],
-        'occupied_clean' => ['Tamu check-out hari ini', 'Check-out hari ini'],
-        'occupied_dirty' => ['Tamu check-out hari ini, kamar kotor', 'Check-out, kotor'],
-        'vacant_dirty' => ['Kotor', 'Kotor'],
-        'cleaning' => ['Sedang dibersihkan', 'Dibersihkan'],
-    ];
-    $adaStatus = $perTipe->flatten()->pluck('status')->unique();
-    $daftarLegenda = collect($statusUbin)->filter(fn ($v, $s) => $s !== 'occupied_dirty' || $adaStatus->contains($s));
     $adaLayanan = $layanan['extra'] || $layanan['sarapan'];
     // Extra bed per kamar di Pengaturan bernilai 1 (atau 0): pilihan nyala/mati; lebih dari 1: stepper. Nilai tetap jumlah (0/1).
     $extraToggle = TambahanKamar::maksExtraBed() <= 1;
@@ -52,14 +49,6 @@
     $tombolStepper = "relative flex h-full w-9 items-center justify-center border-0 bg-transparent p-0 text-lg font-bold text-brown-800 before:absolute before:-inset-x-1 before:-inset-y-1 before:content-[''] disabled:cursor-not-allowed disabled:opacity-30";
 @endphp
 <div {{ $attributes->merge(['class' => '@container']) }} data-pilih-kamar-bersama>
-    @if ($legenda)
-        <ul class="m-0 mb-3 flex list-none flex-wrap justify-end gap-x-4 gap-y-1.5 p-0 text-[12px] text-ink-500" aria-label="Keterangan warna status kamar" data-legenda>
-            @foreach ($daftarLegenda as $s => [$teks])
-                <li class="inline-flex items-center gap-1.5" style="{{ RoomStatus::from($s)->gaya() }}"><span class="wt-st-titik h-2.5 w-2.5 rounded-full" aria-hidden="true"></span>{{ $teks }}</li>
-            @endforeach
-        </ul>
-    @endif
-
     <div class="divide-y divide-cream-300">
         @foreach ($tipe as $t)
             @php
@@ -74,8 +63,15 @@
                         <div class="text-[15px] font-bold text-ink-900">{{ $t->name }}</div>
                         <div class="mt-0.5 text-[13px] text-ink-500">{{ $rp($t->base_price) }}/malam · hingga {{ RoomType::teksBatas($t->kapasitasTerbesar()) }}</div>
                     </div>
-                    <span @class(['wt-lencana flex-none', 'wt-lencana-aktif' => $n > 0, 'wt-lencana-nonaktif' => $n === 0]) data-tersedia>{{ $n }} tersedia</span>
+                    @if ($aksiOtomatis && $n > 0)
+                        <button type="button" wire:click="{{ $aksiOtomatis }}({{ $t->id }})" class="wt-btn-sm flex-none" data-pilih-otomatis="{{ $t->code }}">Pilih otomatis</button>
+                    @else
+                        <span @class(['wt-lencana flex-none', 'wt-lencana-aktif' => $n > 0, 'wt-lencana-nonaktif' => $n === 0]) data-tersedia>{{ $n }} tersedia</span>
+                    @endif
                 </div>
+                @if ($ringkas[$t->id] ?? null)
+                    <p class="-mt-1.5 mb-3 text-[12px] font-semibold tabular-nums text-ink-900" data-penghitung-tipe="{{ $t->code }}">{{ $ringkas[$t->id] }}</p>
+                @endif
                 @if ($kamarTipe->isEmpty())
                     <p class="m-0 text-[12px] text-ink-500">Tidak ada kamar kosong.</p>
                 @else
@@ -83,19 +79,31 @@
                         @foreach ($kamarTipe as $k)
                             @php
                                 $terpakai = (bool) ($k->terpakai ?? false);
-                                $st = RoomStatus::tryFrom((string) $k->status) ?? RoomStatus::Available;
-                                $labelSt = $terpakai ? 'Sudah terpakai' : ($statusUbin[$st->value][1] ?? $st->label());
+                                // Formulir instansi: kamar yang tidak bisa dipilih tetap tampil abu-abu dengan alasan singkat;
+                                // kamar terpilih yang ternyata terpakai tetap aktif supaya bisa dilepas
+                                $alasan = $k->alasan ?? null;
+                                $nonaktif = $alasan !== null && ! $terpakai;
                             @endphp
-                            {{-- Garis kiri 4px dan label kecil berwarna status (sama dengan Papan Status Kamar); terpilih: latar cokelat tua --}}
-                            <label wire:key="kmr-{{ $k->id }}" style="{{ ($terpakai ? RoomStatus::VacantDirty : $st)->gaya() }}" data-kasur="{{ $k->bed_type }}" data-ubin-kamar data-kamar-bebas="{{ $k->room_number }}"
-                                   title="{{ $terpakai ? 'Kamar ini sudah terpakai reservasi lain' : '' }}"
-                                   @class(['group relative flex min-h-[98px] min-w-0 cursor-pointer flex-col justify-center rounded-md border border-l-4 border-l-[color:var(--st)] px-3 py-2.5 transition-colors hover:border-y-brown-800 hover:border-r-brown-800 has-[:checked]:border-y-brown-900 has-[:checked]:border-r-brown-900 has-[:checked]:bg-brown-900 has-[:checked]:text-cream-50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-clay-500 has-[:focus-visible]:ring-offset-1',
+                            {{-- Tanpa label status kamar (hanya di Papan Status Kamar dan Housekeeping); terpilih: latar cokelat tua --}}
+                            <label wire:key="kmr-{{ $k->id }}" data-kasur="{{ $k->bed_type }}" data-ubin-kamar
+                                   @if ($nonaktif) data-kamar-nonaktif="{{ $k->room_number }}" @else data-kamar-bebas="{{ $k->room_number }}" @endif
+                                   title="{{ $terpakai ? 'Kamar ini sudah terpakai reservasi lain' : ($alasan ?? '') }}"
+                                   @class(['group relative flex min-h-[84px] min-w-0 flex-col justify-center rounded-md border px-3 py-2.5 transition-colors',
+                                       'cursor-pointer hover:border-y-brown-800 hover:border-r-brown-800 has-[:checked]:border-y-brown-900 has-[:checked]:border-r-brown-900 has-[:checked]:bg-brown-900 has-[:checked]:text-cream-50 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-clay-500 has-[:focus-visible]:ring-offset-1' => ! $nonaktif,
                                        "after:pointer-events-none after:absolute after:left-1/2 after:top-[calc(100%+8px)] after:hidden after:h-0 after:w-0 after:-translate-x-1/2 after:border-x-8 after:border-b-8 after:border-t-0 after:border-x-transparent after:border-b-[#F3E8DA] after:content-[''] has-[:checked]:after:block",
-                                       'border-cream-300 bg-cream-50' => ! $terpakai, 'border-[rgba(212,81,74,.4)] bg-[rgba(212,81,74,.06)]' => $terpakai])>
-                                <input type="checkbox" wire:model.live="kamar" value="{{ $k->id }}" class="sr-only">
+                                       'cursor-not-allowed border-dashed border-cream-300 bg-cream-150 text-ink-500' => $nonaktif,
+                                       'border-cream-300 bg-cream-50' => ! $terpakai && ! $nonaktif, 'border-[rgba(212,81,74,.4)] bg-[rgba(212,81,74,.06)]' => $terpakai])>
+                                <input type="checkbox" wire:model.live="kamar" value="{{ $k->id }}" @if ($wajib) aria-required="true" @endif @disabled($nonaktif) class="sr-only">
                                 <span class="pr-5 font-display text-xl font-extrabold leading-none tabular-nums">{{ $k->room_number }}</span>
                                 <span class="mt-1 text-xs leading-tight text-ink-500 group-has-[:checked]:text-sand-300">{{ Room::labelKasur($k->bed_type) }}</span>
-                                <span class="wt-st-teks mt-1 text-[11px] font-semibold leading-tight group-has-[:checked]:text-cream-50" data-status-ubin>{{ $labelSt }}</span>
+                                @if ($k->menyambung ?? false)
+                                    <span class="mt-1 self-start rounded-full bg-cream-200 px-1.5 py-px text-[10px] font-bold uppercase tracking-[.08em] text-brown-800 group-has-[:checked]:bg-cream-50" data-menyambung>Menyambung</span>
+                                @endif
+                                @if ($terpakai)
+                                    <span class="mt-1 text-[11px] font-semibold leading-tight text-status-dirty group-has-[:checked]:text-cream-50" data-kamar-terpakai>{{ $alasan ?? 'Sudah terpakai' }}</span>
+                                @elseif ($nonaktif)
+                                    <span class="mt-1 text-[11px] font-medium leading-tight" data-alasan-kamar>{{ $alasan }}</span>
+                                @endif
                                 <span class="absolute right-1.5 top-1.5 hidden h-5 w-5 items-center justify-center rounded-full bg-clay-500 text-cream-50 group-has-[:checked]:flex" aria-hidden="true">
                                     <x-staf.ikon nama="centang" ukuran="12" />
                                 </span>
@@ -111,11 +119,14 @@
                         @foreach ($terpilihTipe as $k)
                             @php
                                 $p = $pilihan[$k->id] ?? ['extra' => 0, 'sarapan' => 0];
-                                $mS = (int) ($maksSarapan[$k->id] ?? 0);
+                                $hS = $sarapanKamar[$k->id] ?? null;
+                                $mS = (int) ($hS['maks'] ?? $maksSarapan[$k->id] ?? 0);
+                                // Satu sumber angka (TambahanKamar::hitungSarapan): kurang berapa, atau sudah termasuk semua
+                                $ketSarapan = $hS ? TambahanKamar::keteranganSarapanStaf($hS, (int) $p['sarapan'], $maksExtra, $isiTamu) : null;
                                 $stepper = $adaLayanan ? [
                                     'extra' => ['Extra bed', $layanan['extra'], $p['extra'], $maksExtra,
                                         $maksExtra > 0 ? ($extraToggle ? null : 'Maks '.$maksExtra.' per kamar') : 'Extra bed habis untuk tanggal ini', '/malam'],
-                                    'sarapan' => ['Sarapan tambahan', $layanan['sarapan'], $p['sarapan'], $mS, 'Termasuk '.$t->sarapan().' orang', '/orang'],
+                                    'sarapan' => ['Sarapan tambahan', $layanan['sarapan'], $p['sarapan'], $mS, null, '/orang'],
                                 ] : [];
                                 $h = $harga[(string) $k->id] ?? $harga[$k->id] ?? null;
                                 $hk = $hitung?->get((string) $k->id) ?? $hitung?->get($k->id) ?? ['kotor' => 0, 'potong' => 0, 'bersih' => 0];
@@ -159,7 +170,9 @@
                                                 <span class="sr-only">Kamar {{ $k->room_number }}</span>
                                             </button>
                                         @else
-                                            <div class="inline-flex h-[38px] items-center rounded-lg border border-[#E1D3BF] bg-white">
+                                            {{-- Sarapan tambahan dengan batas 0 (semua tamu sudah termasuk sarapan): stepper nonaktif --}}
+                                            <div @class(['inline-flex h-[38px] items-center rounded-lg border border-[#E1D3BF] bg-white', 'opacity-50' => $jenis === 'sarapan' && $maks === 0])
+                                                 @if ($jenis === 'sarapan' && $maks === 0) aria-disabled="true" data-sarapan-nonaktif @endif>
                                                 <button type="button" wire:click="aturTambahan({{ $k->id }}, '{{ $jenis }}', {{ $nilai - 1 }})" @disabled($nilai <= 0)
                                                         class="{{ $tombolStepper }}" aria-label="Kurangi {{ Str::lower($label) }} Kamar {{ $k->room_number }}">−</button>
                                                 <span class="w-8 text-center font-display text-[15px] font-bold tabular-nums" aria-live="polite" data-nilai-{{ $jenis }}>{{ $nilai }}</span>
@@ -170,6 +183,9 @@
                                         <div class="mt-1 text-[11px] leading-snug text-ink-500">{{ $lay ? $rp($lay->price).$satuan : 'Tidak tersedia' }}@if ($ket && ! $habis) · {{ $ket }}@endif</div>
                                         @if ($habis)
                                             <div class="text-[11px] font-semibold leading-snug text-status-dirty">{{ $ket }}</div>
+                                        @endif
+                                        @if ($jenis === 'sarapan' && $lay && $ketSarapan)
+                                            <div class="text-[11px] leading-snug text-ink-900" data-keterangan-sarapan-staf>{{ $ketSarapan }}</div>
                                         @endif
                                     </div>
                                 @endforeach
@@ -201,6 +217,10 @@
                                         </div>
                                         @error('harga.'.$k->id.'.nilai')<div class="mt-1 text-[11px] font-medium text-status-dirty" role="alert" data-error>{{ $message }}</div>@enderror
                                     </div>
+                                @endif
+                                @if ($sarapanDipotong[$k->id] ?? false)
+                                    {{-- Bukan toast global: catatan di baris kamar ini sampai pilihannya berubah lagi --}}
+                                    <p class="col-span-full m-0 text-[11px] font-semibold leading-snug text-[#7A520C]" role="status" data-sarapan-dikurangi>{{ \App\Services\Reservasi\TambahanKamar::TEKS_SARAPAN_DIKURANGI }}</p>
                                 @endif
                                 {{-- Tampil 28px di baris lebar dengan area sentuh 44px (::before); di baris tumpuk 44px di kanan atas --}}
                                 <button type="button" wire:click="{{ $aksiBatal }}({{ $k->id }})" aria-label="Batalkan pilihan Kamar {{ $k->room_number }}"

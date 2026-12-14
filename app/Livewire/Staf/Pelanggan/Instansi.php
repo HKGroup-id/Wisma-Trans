@@ -4,17 +4,23 @@ namespace App\Livewire\Staf\Pelanggan;
 
 use App\Models\Customer;
 use App\Models\Institution;
+use App\Models\Reservation;
 use App\Rules\EmailWajar;
 use App\Rules\NomorHp;
 use App\Services\Keuangan\PiutangService;
 use App\Services\Laporan\PeringkatPelanggan;
 use App\Services\Laporan\Periode;
 use App\Services\Pelanggan\GabungInstansi;
+use App\Services\Pelanggan\HitunganPelanggan;
 use App\Services\Pelanggan\ProfilPelanggan;
+use App\Services\Pelanggan\VerifikasiInstansi;
 use App\Support\NamaInstansi;
 use App\Support\PersonName;
 use App\Support\Phone;
+use App\Support\SegmenPelanggan;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -46,8 +52,32 @@ class Instansi extends Component
     #[Url(except: '')]
     public string $cari = '';
 
+    /** Saring status (Institution::STATUS): '' semua, baru, belum (belum terverifikasi), terverifikasi. */
+    #[Url(except: '')]
+    public string $status = '';
+
+    /** Isian verifikasi di detail instansi (Manager): '' tertutup, verifikasi, batal. */
+    public string $formVerifikasi = '';
+
+    public string $catatanVerifikasi = '';
+
+    /* Konfirmasi PIC sebagai pegawai instansi (Manager, verifikasi dua tingkat): pelanggan, jenis isian, cara, dan catatan */
+    #[Locked]
+    public ?int $picId = null;
+
+    /** '' tertutup, konfirmasi, batal */
+    public string $formPic = '';
+
+    public string $caraKonfirmasi = 'telepon';
+
+    public string $catatanPic = '';
+
     #[Locked]
     public ?int $instansiId = null;
+
+    /** Detail instansi yang terbuka di alamat (?buka=id), misalnya dari baris instansi di Daftar Pelanggan. */
+    #[Url(except: null)]
+    public ?int $buka = null;
 
     /** '' | tambah | ubah */
     #[Locked]
@@ -89,6 +119,9 @@ class Instansi extends Component
     public function mount(): void
     {
         Gate::authorize('manage-institutions');
+        if ($this->buka) {
+            $this->open($this->buka);
+        }
     }
 
     /* ---------- Detail ---------- */
@@ -96,6 +129,7 @@ class Instansi extends Component
     public function open(int $id): void
     {
         $this->instansiId = Institution::findOrFail($id)->id;
+        $this->buka = $this->instansiId;
         $this->tutupFormulir();
         $this->tutupNarahubung();
         $this->tutupGabung();
@@ -104,6 +138,7 @@ class Instansi extends Component
     public function close(): void
     {
         $this->instansiId = null;
+        $this->buka = null;
         $this->tutupFormulir();
         $this->tutupNarahubung();
         $this->tutupGabung();
@@ -384,6 +419,96 @@ class Instansi extends Component
         };
     }
 
+    /** Buka isian Verifikasi atau Batalkan verifikasi di detail instansi (hanya Manager). */
+    public function mulaiVerifikasi(string $jenis): void
+    {
+        Gate::authorize('verify-institution');
+        $this->formVerifikasi = $jenis === 'batal' ? 'batal' : 'verifikasi';
+        $this->reset('catatanVerifikasi');
+        $this->resetValidation(['catatanVerifikasi', 'alasanVerifikasi']);
+    }
+
+    public function tutupVerifikasi(): void
+    {
+        $this->reset('formVerifikasi', 'catatanVerifikasi');
+        $this->resetValidation(['catatanVerifikasi', 'alasanVerifikasi']);
+    }
+
+    public function simpanVerifikasi(VerifikasiInstansi $layanan): void
+    {
+        Gate::authorize('verify-institution');
+        $i = Institution::findOrFail((int) $this->instansiId);
+        if ($this->formVerifikasi === 'batal') {
+            $layanan->batalkanVerifikasi($i, $this->catatanVerifikasi, Auth::user());
+            $teks = "Verifikasi {$i->name} dibatalkan.";
+        } else {
+            $layanan->verifikasi($i, $this->catatanVerifikasi, Auth::user());
+            $teks = "{$i->name} terverifikasi.";
+        }
+        $this->tutupVerifikasi();
+        $this->dispatch('toast', teks: $teks);
+    }
+
+    /** Buka isian Konfirmasi atau Batalkan konfirmasi PIC (hanya Manager) untuk pelanggan $customerId di detail instansi. */
+    public function mulaiKonfirmasiPic(int $customerId, string $jenis): void
+    {
+        Gate::authorize('verify-institution');
+        $this->picId = $this->picInstansi($customerId)->id;
+        $this->formPic = $jenis === 'batal' ? 'batal' : 'konfirmasi';
+        $this->caraKonfirmasi = 'telepon';
+        $this->reset('catatanPic');
+        $this->resetValidation(['catatanKonfirmasi', 'alasanKonfirmasi', 'caraKonfirmasi']);
+    }
+
+    public function tutupKonfirmasiPic(): void
+    {
+        $this->reset('picId', 'formPic', 'catatanPic');
+        $this->caraKonfirmasi = 'telepon';
+        $this->resetValidation(['catatanKonfirmasi', 'alasanKonfirmasi', 'caraKonfirmasi']);
+    }
+
+    public function simpanKonfirmasiPic(VerifikasiInstansi $layanan): void
+    {
+        Gate::authorize('verify-institution');
+        $i = Institution::findOrFail((int) $this->instansiId);
+        $c = $this->picInstansi((int) $this->picId);
+        if ($this->formPic === 'batal') {
+            $layanan->batalkanKonfirmasiPic($c, $this->catatanPic, Auth::user());
+            $teks = "Konfirmasi {$c->full_name} dibatalkan.";
+        } else {
+            $layanan->konfirmasiPic($c, $i, $this->caraKonfirmasi, $this->catatanPic, Auth::user());
+            $teks = "{$c->full_name} dikonfirmasi sebagai pegawai {$i->name}.";
+        }
+        $this->tutupKonfirmasiPic();
+        $this->dispatch('toast', teks: $teks);
+    }
+
+    /** PIC instansi yang terbuka: narahubungnya, pemohon reservasinya, atau yang dikonfirmasi untuknya. */
+    private function picInstansi(int $customerId): Customer
+    {
+        return $this->daftarPic((int) $this->instansiId)->firstWhere('id', $customerId) ?? abort(404);
+    }
+
+    /** @return Collection<int, Customer> */
+    private function daftarPic(int $instansiId)
+    {
+        return Customer::with('picConfirmedBy:id,name')
+            ->where(fn ($q) => $q->where('institution_id', $instansiId)->orWhere('pic_confirmed_institution_id', $instansiId)
+                ->orWhereIn('id', Reservation::where('institution_id', $instansiId)->select('customer_id')))
+            ->withCount(['reservations as pengajuan' => fn ($q) => $q->whereHas('request')])
+            ->orderByDesc('is_active')->orderBy('full_name')->get();
+    }
+
+    /** Reservasi atas nama instansi (aturan HitunganPelanggan), terbaru dulu, dengan total nota yang tidak batal. */
+    public static function riwayat(int $instansiId): Collection
+    {
+        return Reservation::with(['rooms.roomType:id,name', 'customer:id,full_name'])
+            ->whereRaw('('.SegmenPelanggan::ekspresiReservasi('reservations').') = 1 AND '.HitunganPelanggan::sqlInstansiReservasi('reservations').' = ?', [$instansiId])
+            ->selectRaw("reservations.*, (SELECT COALESCE(SUM(iv.total_amount), 0) FROM invoices iv WHERE iv.reservation_id = reservations.id AND iv.status <> 'cancelled') AS total_nota")
+            ->orderByRaw('(SELECT MIN(rr.check_in_date) FROM reservation_rooms rr WHERE rr.reservation_id = reservations.id) DESC')
+            ->orderByDesc('id')->limit(50)->get();
+    }
+
     public function render(PeringkatPelanggan $peringkat, PiutangService $piutang): View
     {
         $p = $this->periodeTerpilih();
@@ -393,6 +518,7 @@ class Instansi extends Component
 
         $daftar = Institution::with('primaryContact:id,full_name,phone')
             ->when($kata !== '', fn ($q) => $q->where(fn ($q) => $q->where('name', 'like', "%{$kata}%")->orWhere('code', 'like', "%{$kata}%")))
+            ->denganJumlahReservasi()->berstatus($this->status)
             ->orderBy('name')->get()
             ->map(fn (Institution $i) => [
                 'instansi' => $i,
@@ -402,7 +528,7 @@ class Instansi extends Component
                 'piutang' => (float) ($sisa[$i->id] ?? 0),
             ]);
 
-        $i = $this->instansiId ? Institution::find($this->instansiId) : null;
+        $i = $this->instansiId ? Institution::with('verifiedBy:id,name')->find($this->instansiId) : null;
         $gabung = $i && $this->gabung;
 
         return view('livewire.staf.pelanggan.instansi', [
@@ -410,10 +536,18 @@ class Instansi extends Component
             'p' => $p,
             'labelPeriode' => $this->labelPeriode($p),
             'i' => $i,
-            'pola' => $i ? app(ProfilPelanggan::class)->untukInstansi($i) : null,
+            'bolehVerifikasi' => Gate::allows('verify-institution'),
+            // Kartu profil instansi dan ringkasan Kunjungan / Total malam / Terakhir / Total belanja (HitunganPelanggan)
+            'profil' => $i ? app(ProfilPelanggan::class)->untukInstansi($i) : null,
+            // Piutang berjalan: angka yang sama dengan kolom daftar (PiutangService::sisaPerInstansi)
+            'piutangIni' => $i ? (float) ($sisa[$i->id] ?? 0) : 0.0,
+            // Riwayat reservasi atas nama instansi ini dari PIC mana pun ("Dipesan oleh"); menginap pribadi PIC tidak masuk
+            'riwayat' => $i ? self::riwayat($i->id) : collect(),
             // Jumlah pengajuan instansi yang diajukan tiap narahubung
-            'narahubung' => $i ? Customer::where('institution_id', $i->id)->withCount(['reservations as pengajuan' => fn ($q) => $q->whereHas('request')])
-                ->orderByDesc('is_active')->orderBy('full_name')->get() : collect(),
+            // PIC instansi ini (narahubung, pemohon reservasinya, atau yang dikonfirmasi untuknya) dengan status konfirmasi pegawai
+            // Urutan tampil: narahubung utama, lalu yang aktif, lalu yang nonaktif
+            'narahubung' => $i ? $this->daftarPic($i->id)->sortBy(fn (Customer $n) => [$n->id === $i->primary_contact_id ? 0 : 1, $n->is_active ? 0 : 1, $n->full_name])->values() : collect(),
+            'caraKonfirmasiPic' => Arr::except(VerifikasiInstansi::CARA_KONFIRMASI, ['ditempat']),
             'saranGabung' => $gabung ? NamaInstansi::saran($i->name, 3, $i->id) : collect(),
             'hasilGabung' => $gabung && ! $this->tujuanGabung ? NamaInstansi::cari($this->cariGabung, 8, $i->id) : collect(),
             'tujuan' => $gabung && $this->tujuanGabung ? Institution::find($this->tujuanGabung) : null,

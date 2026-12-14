@@ -19,7 +19,7 @@ class KataSandiDiubah extends Notification
     {
         return (new MailMessage)
             ->subject('Kata sandi akun Wisma Trans diubah')
-            ->greeting('Halo, '.Str::before($notifiable->name, ' ').'.')
+            ->greeting('Halo '.Str::before($notifiable->name, ' ').',')
             ->line('Kata sandi akun Wisma Trans Anda baru saja diubah. Bila ini bukan Anda, segera hubungi resepsionis.')
             ->line('Resepsionis: '.KontakWisma::telepon().' (telepon atau WhatsApp).')
             ->salutation('Salam hangat, Wisma Trans');

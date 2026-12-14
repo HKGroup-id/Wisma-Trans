@@ -42,8 +42,9 @@ class InstansiGandaTest extends TestCase
     /** Pengajuan dari situs oleh narahubung B. */
     private function ajukan(string $instansi, string $nama = 'Budi Hartono', string $hp = '081355500202'): Reservation
     {
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => $instansi, 'name' => $nama, 'phone' => $hp,
+            'instansi' => $instansi, 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => $nama, 'phone' => $hp,
             'masuk' => '2026-10-12', 'keluar' => '2026-10-14', 'jumlah' => 1, 'peserta' => 2,
         ])->assertRedirect();
 
@@ -75,8 +76,7 @@ class InstansiGandaTest extends TestCase
     {
         $r = $this->ajukan('PT. Vale');
         $this->assertNull($r->institution_id);
-        $this->assertSame('Jumlah peserta: 2 orang
-Instansi: PT. Vale', $r->special_request);
+        $this->assertSame("Jumlah peserta: 2 orang\nInstansi: PT. Vale\nAlamat instansi: Jl. Andi Djemma No. 1, Palopo\nTelepon kantor: 0474321456\nEmail kantor: kantor@instansi.contoh.id", $r->special_request);
         // Tamu tidak pernah melihat daftar instansi terdaftar
         $this->get(route('instansi'))->assertDontSee('PT Vale Indonesia Tbk');
 
@@ -111,7 +111,8 @@ Instansi: PT. Vale', $r->special_request);
 
         $r->refresh();
         $b = $r->customer;
-        $this->assertSame(['confirmed', $this->vale->id], [$r->status, $r->institution_id]);
+        // Disetujui: menunggu uang muka (semua reservasi instansi)
+        $this->assertSame(['pending_payment', $this->vale->id], [$r->status, $r->institution_id]);
         $this->assertSame($this->vale->id, $b->institution_id);
         $this->assertSame($this->a->id, $this->vale->fresh()->primary_contact_id);
 

@@ -247,7 +247,7 @@
             <div class="font-display text-[11px] font-bold uppercase tracking-[.22em] text-sand-300">Untuk instansi dan perusahaan</div>
             <h2 class="m-0 max-w-[560px] font-display text-[26px] leading-[1.2] font-extrabold uppercase tracking-[.05em] text-balance text-cream-150 sm:text-[30px]">Rencanakan kunjungan kerja tim Anda</h2>
             <p class="m-0 max-w-[480px] text-[15px] text-[rgba(242,235,220,.82)]">Ajukan kebutuhan kamar tanpa pembayaran di muka. Tim kami menghubungi Anda dalam 1×24 jam.</p>
-            <a href="{{ route('instansi') }}" class="wt-btn-primary mt-2 h-11 px-7 text-xs tracking-[.1em]">Ajukan reservasi instansi</a>
+            <a href="{{ route('instansi') }}"{!! \App\Support\MasukInstansi::klik() !!} class="wt-btn-primary mt-2 h-11 px-7 text-xs tracking-[.1em]">Ajukan reservasi instansi</a>
         </div>
     </section>
 </div>
@@ -269,7 +269,7 @@
             ubahTamu(i, jenis, delta) {
                 const k = this.kamar[i], baru = k[jenis] + delta;
                 if (baru < (jenis === 'dewasa' ? 1 : 0)) return;
-                // Dewasa dan anak dibatasi terpisah (RoomType::ATURAN_KAPASITAS); anak tidak dihitung ke kapasitas dewasa
+                // Batas per kamar dari RoomType::batasPencarian (dewasa maks 4, anak maks 2); muat tidaknya per kamar dihitung server (total orang)
                 if (delta > 0 && baru > this.batasTamu[jenis]) return;
                 k[jenis] = baru;
             },

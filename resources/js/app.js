@@ -6,6 +6,8 @@ import { pasangPantauStatus } from './pantau-status';
 import { pasangKunciKirim } from './kunci-kirim';
 import { pilihBank } from './pilih-bank';
 import { pilihMetodeBayar } from './pilih-metode-bayar';
+import { pindaiQr } from './pindai-qr';
+import { grafikPertumbuhan } from './grafik';
 import { pasangInputTanggal } from './input-tanggal';
 
 pasangInputTanggal();
@@ -96,12 +98,16 @@ pasangPantauStatus();
 document.addEventListener('alpine:init', () => {
     window.Alpine.data('pilihMetodeBayar', pilihMetodeBayar);
     window.Alpine.data('pilihBank', pilihBank);
+    window.Alpine.data('pindaiQr', pindaiQr);
+    window.Alpine.data('grafikPertumbuhan', grafikPertumbuhan);
 
     window.Alpine.data('tambahanKamar', (cfg) => ({
         extra: cfg.extra,
         sarapan: cfg.sarapan,
+        // Pemberitahuan sarapan tambahan yang dipotong karena extra bed; kosong lagi saat pilihan berubah
+        potong: cfg.potong || '',
 
-        // Rincian untuk extra bed yang sedang dipilih: maks, kurangKamar, kurangExtra, keterangan, catatan
+        // Rincian untuk extra bed yang sedang dipilih: maks, orang, termasuk, keterangan, catatan, cukup
         get h() {
             return cfg.hitung[this.extra] ?? cfg.hitung[0];
         },
@@ -110,19 +116,28 @@ document.addEventListener('alpine:init', () => {
             return this.h.maks;
         },
 
+        // Petunjuk "pilih salah satu" hanya selama extra bed belum dipilih
+        get petunjuk() {
+            return this.extra === 0 && cfg.petunjuk ? cfg.petunjuk : '';
+        },
+
         aturExtra(n) {
+            const sebelum = this.sarapan;
             this.extra = Math.min(Math.max(n, cfg.wajib, 0), cfg.maksExtra);
             // Batas turun: sarapan dipotong ke batas baru (0 bila pilihannya disembunyikan); batas naik: nilainya tetap
+            // (melepas extra bed tidak memilih ulang sarapan tambahan)
             this.sarapan = Math.min(this.sarapan, this.maks);
+            this.potong = this.sarapan < sebelum ? (this.sarapan === 0 ? cfg.teksDilepas : cfg.teksDikurangi) : '';
             this.$wire.aturTambahan(cfg.kunci, 'extra', this.extra);
         },
 
-        // Dicentang: mulai dari kekurangan di kamar; bila kamarnya sudah cukup, dari batasnya
+        // Dicentang: mulai dari jumlah orang yang belum termasuk sarapan (batasnya)
         centangSarapan(pakai) {
-            this.aturSarapan(pakai ? (this.h.kurangKamar > 0 ? this.h.kurangKamar : this.maks) : 0);
+            this.aturSarapan(pakai ? this.maks : 0);
         },
 
         aturSarapan(n) {
+            this.potong = '';
             this.sarapan = Math.min(Math.max(n, 0), this.maks);
             this.$wire.aturTambahan(cfg.kunci, 'sarapan', this.sarapan);
         },

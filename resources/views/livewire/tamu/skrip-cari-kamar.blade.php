@@ -17,6 +17,8 @@
             init() {
                 window.addEventListener('kamar-gagal', () => { this.gagal = true; });
                 window.addEventListener('offline', () => { this.gagal = true; });
+                // "Pesan untuk … saja" atau Batalkan di bar pilihan: susunan tamu diganti server, kotak Tamu ikut berubah
+                window.addEventListener('tamu-diubah', (e) => { if (Array.isArray(e.detail?.kamar)) this.kamar = e.detail.kamar.map(k => ({ ...k })); });
             },
             // Teks untuk server; susunan bawaan (1 kamar, 2 dewasa) dikirim kosong seperti di URL
             get teksTamu() {
@@ -46,7 +48,7 @@
             ubahTamu(i, jenis, delta) {
                 const k = this.kamar[i], baru = k[jenis] + delta;
                 if (baru < (jenis === 'dewasa' ? 1 : 0)) return;
-                // Dewasa dan anak dibatasi terpisah (RoomType::ATURAN_KAPASITAS); anak tidak dihitung ke kapasitas dewasa
+                // Batas per kamar dari RoomType::batasPencarian (dewasa maks 4, anak maks 2); muat tidaknya per kamar dihitung server (total orang)
                 if (delta > 0 && baru > this.batasTamu[jenis]) return;
                 k[jenis] = baru;
             },

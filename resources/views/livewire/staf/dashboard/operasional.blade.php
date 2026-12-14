@@ -10,8 +10,8 @@
     $judul = 'm-0 font-display text-[13px] font-bold uppercase tracking-[.08em]';
 @endphp
 
-{{-- Dimuat ulang tiap 60 detik, berhenti saat tab tidak terlihat --}}
-<div wire:poll.60s.visible class="flex flex-col gap-4">
+{{-- Dimuat ulang otomatis (IntervalPantau, bawaan 10 detik) --}}
+<div wire:poll.{{ \App\Support\IntervalPantau::teks() }} class="flex flex-col gap-4" data-pantau-staf="{{ \App\Support\IntervalPantau::teks() }}">
   @if ($bacaSaja && $manager)
     {{-- Admin tanpa peran Manager: satu kartu ringkas "Operasional" (Hari ini / Bulan ini) --}}
     <div>@include('livewire.staf.dashboard.partials.operasional-ringkas')</div>

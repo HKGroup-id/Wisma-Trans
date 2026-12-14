@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Staf\Admin;
 
+use App\Models\Institution;
 use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -23,6 +24,12 @@ class PengaturanController extends MasterController
         'Reservasi dan uang muka' => [
             'dp_min_percent' => ['Uang muka minimum', '%', 0, 100, 'Persentase dari total biaya kamar yang wajib dibayar saat memesan.'],
             'dp_due_hours' => ['Batas bayar uang muka', 'jam', 1, 168, 'Dihitung sejak memesan. Bila jam check-in lebih dulu, batasnya jam check-in.'],
+            // Aturan instansi sendiri (baris dari database/sql/struktur-dan-data-tetap.sql; bawaan 7 malam, 72 jam, 7 hari)
+            'dp_instansi_nights' => ['Uang muka instansi', 'malam', 1, 30, 'Biaya sekian malam pertama dibayar di muka setelah disetujui. Menginap tidak lebih dari itu dibayar lunas di muka.'],
+            'dp_instansi_due_hours' => ['Batas bayar uang muka instansi', 'jam', 24, 168, 'Dihitung sejak disetujui. Bila jam check-in lebih dulu, batasnya jam check-in.'],
+            'instansi_free_cancel_days' => ['Batal gratis instansi', 'hari', 1, 30, 'Batal paling lambat sekian × 24 jam sebelum jam check-in: uang muka kembali penuh. Sesudahnya atau tidak datang: uang muka hangus.'],
+            // database/sql/struktur-dan-data-tetap.sql (Institution::batasMalamBaru)
+            'instansi_baru_max_nights' => ['Batas malam instansi Baru', 'malam', 1, 60, 'Tanpa hak penuh (instansi belum diverifikasi atau PIC belum dikonfirmasi) hanya bisa disetujui sampai sekian malam dan lunas di depan. Bawaannya sama dengan malam uang muka, supaya tidak ada piutang. Lebih dari itu, verifikasi instansi dan PIC dulu.'],
             'extra_bed_max_qty' => ['Extra bed per kamar', 'unit', 0, 5, 'Jumlah maksimum extra bed di satu kamar.'],
         ],
         'Check-in dan check-out' => [
@@ -41,12 +48,12 @@ class PengaturanController extends MasterController
         'Tagihan instansi' => [
             'reminder_days_before' => ['Pengingat tagihan', 'hari', 0, 60, 'Manager mulai diingatkan sekian hari sebelum tagihan jatuh tempo.'],
             'institution_letter_threshold' => ['Batas surat tagihan resmi', 'Rp', 0, 10000000000, 'Tagihan di atas nilai ini juga dibuatkan surat tagihan resmi.'],
-            // Rekening tujuan yang tercetak di PDF tagihan bulanan dan surat tagihan (baris dari database/sql/2026-10-12-rekening-tagihan.sql)
+            // Rekening tujuan yang tercetak di PDF tagihan bulanan dan surat tagihan (baris dari database/sql/struktur-dan-data-tetap.sql)
             'bank_name' => ['Nama bank', 'teks', 0, 60, 'Bank rekening tujuan yang tercetak di tagihan bulanan dan surat tagihan.'],
             'bank_account_number' => ['Nomor rekening', 'teks', 0, 40, 'Rekening tujuan pembayaran tagihan instansi.'],
             'bank_account_name' => ['Atas nama rekening', 'teks', 0, 100, 'Nama pemilik rekening sesuai buku tabungan.'],
         ],
-        // Batas beban otomatis Smart Cleaning (baris dari database/sql/2026-10-13-batas-beban-hk.sql)
+        // Batas beban otomatis Smart Cleaning (baris dari database/sql/struktur-dan-data-tetap.sql)
         'Housekeeping' => [
             'hk_max_workload' => ['Batas beban staf HK murni', 'poin', 0.5, 20, 'Total poin tugas pembersihan paling banyak untuk staf yang hanya bertugas housekeeping.'],
             'hk_max_workload_multirole' => ['Batas beban staf multi-role', 'poin', 0.5, 20, 'Untuk staf yang juga bertugas di bagian lain. Biasanya lebih kecil dari batas HK murni.'],
@@ -67,7 +74,7 @@ class PengaturanController extends MasterController
             'fnb_pay_now_minutes' => ['Batas bayar pesan sekarang', 'menit', 5, 30, 'Pesanan makanan yang dibayar online dibatalkan otomatis bila belum dibayar sekian menit setelah dibuat.'],
             'fnb_pay_later_minutes' => ['Batas bayar pesan nanti', 'menit', 15, 240, 'Untuk pesan nanti dan pra-pesan. Paling lambat 30 menit sebelum jam siap, dan tidak kurang dari batas pesan sekarang.'],
         ],
-        // Kisaran harga yang tampil di beranda dan halaman /aula (baris dari database/sql/2026-10-22-harga-aula.sql)
+        // Kisaran harga yang tampil di beranda dan halaman /aula (baris dari database/sql/struktur-dan-data-tetap.sql)
         'Sewa aula' => [
             'hall_price_min' => ['Harga sewa mulai dari', 'Rp', 0, 100000000, 'Harga sewa per hari (full day) paling rendah.'],
             'hall_price_max' => ['Harga sewa paling tinggi', 'Rp', 0, 100000000, 'Harga sewa per hari (full day) paling tinggi.'],
@@ -76,7 +83,7 @@ class PengaturanController extends MasterController
 
     /** Satu kalimat penjelasan di kepala kartu tiap kelompok. */
     private const KETERANGAN_KELOMPOK = [
-        'Reservasi dan uang muka' => 'Aturan pembayaran saat tamu memesan kamar.',
+        'Reservasi dan uang muka' => 'Aturan pembayaran saat tamu memesan kamar.', // Termasuk uang muka dan batal gratis instansi
         'Check-in dan check-out' => 'Jam kedatangan, kepulangan, dan biaya keterlambatan. Semua jam memakai WITA.',
         'Ubah tanggal dan pembatalan' => 'Batas yang berlaku saat tamu mengubah tanggal atau membatalkan reservasi.',
         'Tagihan instansi' => 'Pengingat, surat tagihan, dan rekening yang tercetak di tagihan instansi.',
@@ -92,14 +99,20 @@ class PengaturanController extends MasterController
      */
     private const BARIS_BAWAAN = [
         'early_check_in_from' => ['06:00', 'time', 'Jam mulai early check-in, hanya untuk kamar berstatus Siap'],
-        // database/sql/2026-10-31-ubah-tanggal.sql
+        // database/sql/struktur-dan-data-tetap.sql (bawaan sama dengan ReservasiService::malamUangMukaInstansi,
+        // jamBatasBayarInstansi, dan hariBatalGratisInstansi)
+        'dp_instansi_nights' => ['7', 'integer', 'jumlah malam pertama yang dibayar di muka oleh instansi'],
+        'dp_instansi_due_hours' => ['72', 'integer', 'batas bayar uang muka instansi sejak disetujui (jam)'],
+        'instansi_free_cancel_days' => ['7', 'integer', 'batas batal gratis instansi, hari sebelum check-in'],
+        'instansi_baru_max_nights' => [Institution::BATAS_MALAM_BAWAAN, 'integer', 'batas malam menginap instansi yang belum diverifikasi'],
+        // database/sql/struktur-dan-data-tetap.sql
         'reschedule_min_days' => ['1', 'integer', 'Ubah tanggal oleh tamu paling lambat N hari sebelum kedatangan, pukul jam check-in'],
         'reschedule_max_days' => ['30', 'integer', 'Tanggal masuk baru saat ubah tanggal paling lambat N hari setelah tanggal masuk awal'],
-        // database/sql/2026-11-01-kontak-wisma.sql
+        // database/sql/struktur-dan-data-tetap.sql
         'hotel_address' => ['Jln. Soekarno Hatta No. 17, Malili, Luwu Timur, Sulawesi Selatan', 'string', 'Alamat lengkap wisma di email dan nota'],
         'hotel_phone' => ['0822-9222-4111', 'string', 'Telepon/WhatsApp resepsionis di email'],
         'maps_url' => ['https://maps.app.goo.gl/1zgjjPLge9yRiE4Y6', 'string', 'Tautan Google Maps; kosong = tombol Petunjuk arah disembunyikan'],
-        // database/sql/2026-11-01-pengembalian-penuh.sql
+        // database/sql/struktur-dan-data-tetap.sql
         'cancellation_refund_percent' => ['100', 'integer', 'Persentase uang muka yang dikembalikan bila batal sebelum batas pembatalan'],
         'cancellation_min_days' => ['0', 'integer', 'Batal dengan pengembalian uang muka paling lambat (tanggal masuk - N - 1 hari) pukul jam check-in'],
         // Bawaan sama dengan JadwalResto::JAM_BUKA dan JAM_TUTUP

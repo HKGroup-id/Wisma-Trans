@@ -5,6 +5,7 @@ namespace App\Services\Reservasi;
 use App\Models\Reservation;
 use App\Models\ReservationRoom;
 use App\Models\User;
+use App\Support\Phone;
 use App\Support\TokenAkses;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\RateLimiter;
@@ -18,6 +19,11 @@ use Illuminate\Validation\ValidationException;
  * cocokkanToken() (hanya reservasi terkonfirmasi atau check-in). Tautan atau token yang cocok menyimpan id reservasi di session,
  * jadi tamu bisa berpindah Resto ↔ Laundry tanpa token ulang. Akun yang masuk dan memiliki reservasi tetap bisa memesan
  * tanpa tautan. Setiap pesanan memeriksa ulang status reservasi dan baris kamarnya di server (lihat tahap()).
+ *
+ * Verifikasi nomor WhatsApp: setelah token cocok, pengunjung yang bukan akun pemilik reservasi diminta nomor WhatsApp pemesan
+ * (customers.phone, dinormalkan seperti Phone::normalize). Sekali cocok, status terverifikasi disimpan di session untuk
+ * reservasi itu (Resto dan Laundry tidak meminta ulang). Batas 5 nomor salah per reservasi per 15 menit. Nomor WhatsApp tamu
+ * yang dikirimi tautan saat check-in hanya tercatat tersamar, jadi tidak dipakai. baris() menolak pesanan sebelum terverifikasi.
  *
  * | Status reservasi                          | Resto                          | Laundry                         |
  * |-------------------------------------------|--------------------------------|---------------------------------|
@@ -46,6 +52,22 @@ class AksesReservasi
     public const TOKEN_TIDAK_BISA = 'Token ini tidak bisa dipakai untuk memesan saat ini.';
 
     public const TANPA_AKSES = 'Token ada di email/WhatsApp bukti pemesanan dan halaman reservasi.';
+
+    public const SESI_HP = 'akses_reservasi_hp';
+
+    /** Batas nomor WhatsApp salah per reservasi dalam DETIK_HP detik. */
+    public const BATAS_HP = 5;
+
+    public const DETIK_HP = 900;
+
+    public const MINTA_HP = 'Masukkan nomor WhatsApp pemesan';
+
+    /** Batal, ubah tanggal, dan rekening pengembalian lewat token: nomor WhatsApp pemesan harus dikonfirmasi dulu. */
+    public const PERLU_HP_KELOLA = 'Konfirmasi nomor WhatsApp pemesan terlebih dahulu.';
+
+    public const HP_SALAH = 'Nomor tidak cocok dengan data reservasi.';
+
+    public const PERLU_HP = 'Konfirmasi nomor WhatsApp pemesan dulu.';
 
     public const TIDAK_BOLEH = 'Kamar ini tidak bisa dipakai untuk memesan. Buka ulang tautan reservasi Anda.';
 
@@ -208,6 +230,63 @@ class AksesReservasi
         session()->forget(self::SESI);
     }
 
+    public static function pemilik(Reservation $r, ?User $user): bool
+    {
+        return $user !== null && $r->customer?->user_id === $user->id;
+    }
+
+    /** Nomor WhatsApp pemesan sudah dikonfirmasi di session ini untuk reservasi $r. */
+    public function hpTerverifikasi(Reservation $r): bool
+    {
+        return in_array($r->id, array_map('intval', (array) session(self::SESI_HP, [])), true);
+    }
+
+    /** Akses lewat token (bukan akun pemilik) yang belum mengonfirmasi nomor WhatsApp pemesan. */
+    public function perluVerifikasiHp(Reservation $r, ?User $user): bool
+    {
+        return ! self::pemilik($r, $user) && ! $this->hpTerverifikasi($r);
+    }
+
+    /** Petunjuk tersamar nomor pemesan, misalnya "0852•••••090"; null bila nomor tidak ada. */
+    public static function petunjukHp(Reservation $r): ?string
+    {
+        $hp = Phone::normalize((string) $r->customer?->phone);
+
+        return strlen($hp) >= 8 ? substr($hp, 0, 4).str_repeat('•', strlen($hp) - 7).substr($hp, -3) : null;
+    }
+
+    /**
+     * Cocokkan nomor WhatsApp yang diketik dengan nomor pemesan (hash_equals setelah dinormalkan). Cocok: disimpan di session.
+     *
+     * @throws ValidationException kunci "hp"; status 429 bila sudah 5 kali salah dalam 15 menit
+     */
+    public function verifikasiHp(Reservation $r, string $isian, ?User $user): void
+    {
+        if (! $this->perluVerifikasiHp($r, $user)) {
+            return;
+        }
+        $kunci = 'verifikasi-hp:'.$r->id;
+        if (RateLimiter::tooManyAttempts($kunci, self::BATAS_HP)) {
+            throw ValidationException::withMessages(['hp' => 'Terlalu banyak percobaan. Coba lagi dalam '.max(1, (int) ceil(RateLimiter::availableIn($kunci) / 60)).' menit.'])->status(429);
+        }
+        $hp = Phone::normalize($isian);
+        $sah = array_filter([Phone::normalize((string) $r->customer?->phone)], fn ($n) => strlen($n) >= 8);
+        if (strlen($hp) < 8 || ! collect($sah)->contains(fn (string $n) => hash_equals($n, $hp))) {
+            RateLimiter::hit($kunci, self::DETIK_HP);
+            throw ValidationException::withMessages(['hp' => self::HP_SALAH]);
+        }
+        self::tandaiHp($r);
+    }
+
+    /**
+     * Tandai nomor WhatsApp pemesan sudah dikonfirmasi di session ini: setelah verifikasiHp cocok, atau di perangkat yang
+     * baru saja membuat reservasi/pengajuan (pemesan baru mengetik nomornya sendiri, jadi tidak ditanya lagi).
+     */
+    public static function tandaiHp(Reservation $r): void
+    {
+        session()->put(self::SESI_HP, array_values(array_unique([...array_map('intval', (array) session(self::SESI_HP, [])), $r->id])));
+    }
+
     /** Id reservasi dari tautan yang tersimpan di session (statusnya belum tentu masih berhak). */
     public function reservasiSesi(): ?int
     {
@@ -237,7 +316,8 @@ class AksesReservasi
             return null;
         }
 
-        return $this->reservasiSesi() === $r->id || ($user !== null && $r->customer?->user_id === $user->id) ? $baris : null;
+        // Lewat token: nomor WhatsApp pemesan harus sudah dikonfirmasi; akun pemilik tidak perlu
+        return ($this->reservasiSesi() === $r->id && $this->hpTerverifikasi($r)) || self::pemilik($r, $user) ? $baris : null;
     }
 
     public static function barisBerlaku(Reservation $r, ReservationRoom $baris): bool

@@ -62,9 +62,13 @@
         mulai(a) {
             this.aksi = a; this.galat = {};
             if (a === 'lengkapi') { this.isi = { ...this.b.lengkapi }; this.pengerja = this.isi.pengerja; }
+            // Status kamar setelah perbaikan selalu kembali ke bawaan (Kosong kotor) setiap form dibuka
+            this.$refs['f-' + a]?.querySelectorAll('input[name=status_kamar]').forEach((r) => r.checked = r.defaultChecked);
             this.$nextTick(() => this.$refs['f-' + a]?.querySelector('input:not([type=hidden]), textarea, select')?.focus());
         },
-     })" @keydown.escape.window="pilih !== null && tutup()">
+     })" @keydown.escape.window="pilih !== null && tutup()"
+     {{-- Dari Riwayat "Lengkapi biaya": satu laporan jalur cepat hasil saringan langsung dibuka di form Lengkapi --}}
+     @if (request('lengkapi') && $laporan->count() === 1 && $laporan->first()->isJalurCepat()) x-init="buka(0); $nextTick(() => mulai('lengkapi'))" @endif>
 
     {{-- Tab status --}}
     <div class="mb-4 flex flex-wrap items-center gap-3">
@@ -206,9 +210,12 @@
                     {{-- Jalur cepat: konfirmasi kata sandi Manager yang sedang masuk --}}
                     <form x-show="aksi === 'jalur'" x-ref="f-jalur" :action="b.url.jalur" @submit.prevent="kirim($el)" novalidate class="mt-5 flex flex-col gap-4 rounded-md border border-cream-300 bg-cream-100 p-4">
                         @csrf
-                        <p class="m-0 text-[13px]">Semua laporan yang membuat <span x-text="'Kamar ' + b.kamar?.nomor"></span> tidak bisa dipakai ditutup sekarang, lalu kamar menjadi Siap. Biaya dan pengerja dilengkapi nanti lewat Lengkapi.</p>
-                        <x-staf.field nama="sandi_manager" label="Kata sandi Anda">
-                            <input type="password" name="sandi_manager" autocomplete="current-password" class="wt-input" :class="pesan('sandi_manager') && 'is-invalid'" @input="hapus('sandi_manager')">
+                        <p class="m-0 text-[13px]">Semua laporan yang membuat <span x-text="'Kamar ' + b.kamar?.nomor"></span> tidak bisa dipakai ditutup sekarang, lalu kamar dibuka dengan status yang dipilih. Biaya dan pengerja dilengkapi nanti lewat Lengkapi.</p>
+                        <x-staf.field nama="status_kamar" label="Status kamar setelah dibuka" tag="div" bantuan="Lihat kondisi kamar dulu sebelum memilih.">
+                            @include('staf.maintenance.partials.pilihan-status-kamar')
+                        </x-staf.field>
+                        <x-staf.field nama="sandi_manager" label="Kata sandi Anda" wajib>
+                            <input type="password" name="sandi_manager" autocomplete="current-password" aria-required="true" class="wt-input" :class="pesan('sandi_manager') && 'is-invalid'" @input="hapus('sandi_manager')">
                         </x-staf.field>
                         <div class="flex gap-2">
                             <button type="submit" :disabled="proses" :aria-busy="proses" class="h-10 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70">Buka kamar</button>
@@ -219,28 +226,28 @@
                     {{-- Lengkapi laporan jalur cepat --}}
                     <form x-show="aksi === 'lengkapi'" x-ref="f-lengkapi" :action="b.url.lengkapi" @submit.prevent="kirim($el)" novalidate class="mt-5 flex flex-col gap-4 rounded-md border border-cream-300 bg-cream-100 p-4">
                         @csrf
-                        <x-staf.field nama="pengerja" label="Dikerjakan oleh" tag="div">
+                        <x-staf.field nama="pengerja" label="Dikerjakan oleh" wajib tag="div">
                             <input type="hidden" name="pengerja" :value="pengerja">
-                            <div class="inline-flex rounded-md border border-cream-300 bg-cream-50 p-0.5">
+                            <div class="inline-flex rounded-md border border-cream-300 bg-cream-50 p-0.5" role="radiogroup" aria-label="Dikerjakan oleh" aria-required="true">
                                 @foreach (['staf' => 'Staf internal', 'vendor' => 'Vendor luar'] as $v => $l)
                                     <button type="button" @click="pengerja = '{{ $v }}'; hapus('pengerja')" :class="pengerja === '{{ $v }}' ? 'bg-brown-800 text-cream-50' : 'bg-transparent text-ink-500'"
                                             class="h-8 rounded border-0 px-3.5 text-[13px] font-semibold">{{ $l }}</button>
                                 @endforeach
                             </div>
                         </x-staf.field>
-                        <x-staf.field nama="handled_by" label="Staf" tag="div" x-show="pengerja === 'staf'">
-                            <select name="handled_by" x-model="isi.handled_by" class="wt-input" :class="pesan('handled_by') && 'is-invalid'" @change="hapus('handled_by')">
+                        <x-staf.field nama="handled_by" label="Staf" wajib tag="div" x-show="pengerja === 'staf'">
+                            <select name="handled_by" x-model="isi.handled_by" :aria-required="pengerja === 'staf' ? 'true' : null" class="wt-input" :class="pesan('handled_by') && 'is-invalid'" @change="hapus('handled_by')">
                                 <option value="">Pilih staf</option>
                                 @foreach ($staf as $s)<option value="{{ $s->id }}">{{ $s->name }}</option>@endforeach
                             </select>
                         </x-staf.field>
-                        <x-staf.field nama="vendor_name" label="Nama vendor" x-show="pengerja === 'vendor'">
-                            <input type="text" name="vendor_name" x-model="isi.vendor_name" maxlength="100" placeholder="Contoh: CV Sejuk Teknik" class="wt-input" :class="pesan('vendor_name') && 'is-invalid'" @input="hapus('vendor_name')">
+                        <x-staf.field nama="vendor_name" label="Nama vendor" wajib x-show="pengerja === 'vendor'">
+                            <input type="text" name="vendor_name" x-model="isi.vendor_name" maxlength="100" placeholder="Contoh: CV Sejuk Teknik" :aria-required="pengerja === 'vendor' ? 'true' : null" class="wt-input" :class="pesan('vendor_name') && 'is-invalid'" @input="hapus('vendor_name')">
                         </x-staf.field>
-                        <x-staf.field nama="cost" label="Biaya" bantuan="Tulis 0 bila tanpa biaya.">
+                        <x-staf.field nama="cost" label="Biaya" wajib bantuan="Tulis 0 bila tanpa biaya.">
                             <span class="relative block">
                                 <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-ink-500">Rp</span>
-                                <input type="text" name="cost" x-model="isi.cost" inputmode="numeric" placeholder="250.000" class="wt-input pl-9 tabular-nums" :class="pesan('cost') && 'is-invalid'" @input="hapus('cost')">
+                                <input type="text" name="cost" x-model="isi.cost" inputmode="numeric" placeholder="250.000" aria-required="true" class="wt-input pl-9 tabular-nums" :class="pesan('cost') && 'is-invalid'" @input="hapus('cost')">
                             </span>
                         </x-staf.field>
                         <x-staf.field nama="catatan" label="Catatan tambahan (opsional)" bantuan="Disimpan setelah penanda Jalur cepat.">
@@ -255,23 +262,23 @@
                     {{-- Kerjakan --}}
                     <form x-show="aksi === 'kerjakan'" x-ref="f-kerjakan" :action="b.url.kerjakan" @submit.prevent="kirim($el)" novalidate class="mt-5 flex flex-col gap-4 rounded-md border border-cream-300 bg-cream-100 p-4">
                         @csrf
-                        <x-staf.field nama="pengerja" label="Dikerjakan oleh" tag="div">
+                        <x-staf.field nama="pengerja" label="Dikerjakan oleh" wajib tag="div">
                             <input type="hidden" name="pengerja" :value="pengerja">
-                            <div class="inline-flex rounded-md border border-cream-300 bg-cream-50 p-0.5">
+                            <div class="inline-flex rounded-md border border-cream-300 bg-cream-50 p-0.5" role="radiogroup" aria-label="Dikerjakan oleh" aria-required="true">
                                 @foreach (['staf' => 'Staf internal', 'vendor' => 'Vendor luar'] as $v => $l)
                                     <button type="button" @click="pengerja = '{{ $v }}'; hapus('pengerja')" :class="pengerja === '{{ $v }}' ? 'bg-brown-800 text-cream-50' : 'bg-transparent text-ink-500'"
                                             class="h-8 rounded border-0 px-3.5 text-[13px] font-semibold">{{ $l }}</button>
                                 @endforeach
                             </div>
                         </x-staf.field>
-                        <x-staf.field nama="handled_by" label="Staf" tag="div" x-show="pengerja === 'staf'">
-                            <select name="handled_by" class="wt-input" :class="pesan('handled_by') && 'is-invalid'" @change="hapus('handled_by')">
+                        <x-staf.field nama="handled_by" label="Staf" wajib tag="div" x-show="pengerja === 'staf'">
+                            <select name="handled_by" :aria-required="pengerja === 'staf' ? 'true' : null" class="wt-input" :class="pesan('handled_by') && 'is-invalid'" @change="hapus('handled_by')">
                                 <option value="">Pilih staf</option>
                                 @foreach ($staf as $s)<option value="{{ $s->id }}">{{ $s->name }}</option>@endforeach
                             </select>
                         </x-staf.field>
-                        <x-staf.field nama="vendor_name" label="Nama vendor" x-show="pengerja === 'vendor'">
-                            <input type="text" name="vendor_name" maxlength="100" placeholder="Contoh: CV Sejuk Teknik" class="wt-input" :class="pesan('vendor_name') && 'is-invalid'" @input="hapus('vendor_name')">
+                        <x-staf.field nama="vendor_name" label="Nama vendor" wajib x-show="pengerja === 'vendor'">
+                            <input type="text" name="vendor_name" maxlength="100" placeholder="Contoh: CV Sejuk Teknik" :aria-required="pengerja === 'vendor' ? 'true' : null" class="wt-input" :class="pesan('vendor_name') && 'is-invalid'" @input="hapus('vendor_name')">
                         </x-staf.field>
                         <div class="flex gap-2">
                             <button type="submit" :disabled="proses" :aria-busy="proses" class="h-10 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70">Mulai kerjakan</button>
@@ -282,8 +289,8 @@
                     {{-- Selesai --}}
                     <form x-show="aksi === 'selesai'" x-ref="f-selesai" :action="b.url.selesai" @submit.prevent="kirim($el)" novalidate class="mt-5 flex flex-col gap-4 rounded-md border border-cream-300 bg-cream-100 p-4">
                         @csrf
-                        <x-staf.field nama="resolution_note" label="Catatan perbaikan">
-                            <textarea name="resolution_note" rows="3" maxlength="1000" placeholder="Contoh: freon diisi ulang dan saluran air dibersihkan." class="wt-input" :class="pesan('resolution_note') && 'is-invalid'" @input="hapus('resolution_note')"></textarea>
+                        <x-staf.field nama="resolution_note" label="Catatan perbaikan" wajib>
+                            <textarea name="resolution_note" rows="3" maxlength="1000" placeholder="Contoh: freon diisi ulang dan saluran air dibersihkan." aria-required="true" class="wt-input" :class="pesan('resolution_note') && 'is-invalid'" @input="hapus('resolution_note')"></textarea>
                         </x-staf.field>
                         <x-staf.field nama="cost" label="Biaya (opsional)" bantuan="Kosongkan bila tanpa biaya.">
                             <span class="relative block">
@@ -292,14 +299,7 @@
                             </span>
                         </x-staf.field>
                         <x-staf.field nama="status_kamar" label="Status kamar setelah perbaikan" tag="div" x-show="b.kamar?.perbaikan && !b.kamar?.tetap">
-                            <div class="grid gap-2 sm:grid-cols-2">
-                                @foreach (['vacant_dirty' => ['Perlu dibersihkan', 'Masuk antrean pembersihan'], 'available' => ['Siap dipakai', 'Langsung bisa dijual']] as $v => [$l, $k])
-                                    <label class="flex cursor-pointer items-start gap-2.5 rounded-md border border-cream-300 bg-cream-50 p-3 has-[:checked]:border-clay-500 has-[:checked]:bg-[rgba(181,113,74,.06)]">
-                                        <input type="radio" name="status_kamar" value="{{ $v }}" class="mt-0.5 accent-clay-500" @change="hapus('status_kamar')">
-                                        <span><span class="block text-[13px] font-semibold">{{ $l }}</span><span class="block text-[11px] text-ink-500">{{ $k }}</span></span>
-                                    </label>
-                                @endforeach
-                            </div>
+                            @include('staf.maintenance.partials.pilihan-status-kamar')
                         </x-staf.field>
                         <p x-show="b.kamar?.tetap" x-text="b.kamar?.tetap" class="m-0 rounded-md border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-3 py-2 text-xs text-[#7A520C]"></p>
                         <p x-show="b.kamar?.info" x-text="b.kamar?.info" class="m-0 text-xs text-ink-500"></p>
@@ -312,8 +312,8 @@
                     {{-- Batalkan --}}
                     <form x-show="aksi === 'batal'" x-ref="f-batal" :action="b.url.batal" @submit.prevent="kirim($el)" novalidate class="mt-5 flex flex-col gap-4 rounded-md border border-cream-300 bg-cream-100 p-4">
                         @csrf
-                        <x-staf.field nama="alasan" label="Alasan pembatalan">
-                            <input type="text" name="alasan" maxlength="500" placeholder="Contoh: laporan ganda dengan MNT-0003" class="wt-input" :class="pesan('alasan') && 'is-invalid'" @input="hapus('alasan')">
+                        <x-staf.field nama="alasan" label="Alasan pembatalan" wajib>
+                            <input type="text" name="alasan" maxlength="500" placeholder="Contoh: laporan ganda dengan MNT-0003" aria-required="true" class="wt-input" :class="pesan('alasan') && 'is-invalid'" @input="hapus('alasan')">
                         </x-staf.field>
                         <p x-show="b.kamar?.perbaikan && !b.kamar?.tetap" class="m-0 text-xs text-ink-500">Bila kamar ditutup karena laporan kerusakan, kamar dibuka kembali (Siap).</p>
                         <p x-show="b.kamar?.tetap" x-text="b.kamar?.tetap" class="m-0 rounded-md border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-3 py-2 text-xs text-[#7A520C]"></p>

@@ -42,7 +42,7 @@ class PengingatJadwalTest extends TestCase
         return MaintenanceSchedule::create($isi + ['facility_id' => $fasilitas, 'area_label' => $area, 'interval_months' => 3, 'next_due_date' => $jatuhTempo]);
     }
 
-    public function test_manager_diingatkan_jadwal_lewat_dan_segera_lewat_whatsapp_dan_email(): void
+    public function test_manager_diingatkan_jadwal_lewat_dan_segera_lewat_whatsapp_saja(): void
     {
         $this->jadwal(1, 'Lantai 2', '2026-09-20', ['vendor_name' => 'CV Sejuk Teknik']); // lewat 16 hari
         $this->jadwal(1, 'Aula', '2026-10-10');      // 4 hari lagi
@@ -71,10 +71,8 @@ class PengingatJadwalTest extends TestCase
                 && str_contains($teks, "Catat perawatan:\n".route('staf.maintenance.jadwal'));
         });
 
-        Notification::assertSentTo(User::find(2), PesanReservasi::class, fn (PesanReservasi $n) => str_contains($n->subjek, '3 jadwal perlu dirawat')
-            && $n->url === route('staf.maintenance.jadwal'));
-        // Peran lain tidak menerima
-        Notification::assertNotSentTo(User::find(6), PesanReservasi::class);
+        // Pengingat rutin harian cukup lewat WhatsApp: tidak ada email ke Manager maupun peran lain
+        Notification::assertNothingSent();
     }
 
     public function test_hanya_manager_aktif_yang_menerima(): void
@@ -127,14 +125,15 @@ class PengingatJadwalTest extends TestCase
         Http::assertSentCount(3);
     }
 
-    public function test_whatsapp_gagal_email_tetap_terkirim(): void
+    public function test_whatsapp_gagal_tidak_menggagalkan_perintah_dan_tanpa_email(): void
     {
         Http::fake(['api.fonnte.com/*' => Http::response('galat', 500)]);
         $this->jadwal(1, 'Aula', '2026-10-08');
 
         $this->artisan('maintenance:pengingat-jadwal')->assertSuccessful();
 
-        Notification::assertSentTo(User::find(2), PesanReservasi::class);
+        Http::assertSentCount(1);
+        Notification::assertNothingSent();
     }
 
     public function test_terjadwal_tiap_hari_pukul_tujuh(): void

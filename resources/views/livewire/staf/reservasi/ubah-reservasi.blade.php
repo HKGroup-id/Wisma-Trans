@@ -15,7 +15,7 @@
             <legend class="px-1 text-xs font-semibold uppercase tracking-[.06em] text-ink-500">Kamar {{ $i + 1 }}{{ $b->room ? ' · sekarang '.$b->room->room_number : '' }}</legend>
             <label class="block"><span class="wt-field-label mb-1.5 block">Tipe kamar dan jenis kasur</span>
                 <select wire:model.live="kamar.{{ $b->id }}.pilihan" class="wt-input">
-                    @foreach ($pilihan as $nilai => $p)
+                    @foreach ($pilihanBaris[$b->id] ?? $pilihan as $nilai => $p)
                         <option value="{{ $nilai }}">{{ $p['label'] }}</option>
                     @endforeach
                 </select></label>
@@ -34,18 +34,26 @@
                             @for ($n = 0; $n <= $extraTersedia; $n++)<option value="{{ $n }}">{{ $n }}</option>@endfor
                         </select></label>
                 @endif
-                @if ($batas[$b->id]['sarapan'] > 0)
-                    <label class="block"><span class="wt-field-label mb-1.5 block">Sarapan tambahan</span>
-                        <select wire:model.live="kamar.{{ $b->id }}.sarapan" class="wt-input">
+                @if ($batas[$b->id]['ketSarapan'] !== null)
+                    {{-- Batas 0 (semua tamu sudah termasuk sarapan): isian nonaktif dengan keterangan "Sudah termasuk semua (...)" --}}
+                    <label class="block min-w-0"><span class="wt-field-label mb-1.5 block">Sarapan tambahan</span>
+                        <select wire:model.live="kamar.{{ $b->id }}.sarapan" class="wt-input" @disabled($batas[$b->id]['sarapan'] === 0) data-sarapan-ubah="{{ $batas[$b->id]['sarapan'] }}">
                             @for ($n = 0; $n <= $batas[$b->id]['sarapan']; $n++)<option value="{{ $n }}">{{ $n }} orang</option>@endfor
-                        </select></label>
+                        </select>
+                        <span class="mt-1 block text-[11px] leading-snug text-ink-900" data-keterangan-sarapan-staf>{{ $batas[$b->id]['ketSarapan'] }}</span></label>
                 @endif
             </div>
-            <p class="m-0 text-xs text-ink-500">Muat {{ $batas[$b->id]['kapasitas'] }}{{ $extraTersedia > 0 ? ', ditambah extra bed untuk 1 dewasa' : '' }}. Extra bed belum termasuk sarapan.</p>
+            @if ($sarapanDipotong[$b->id] ?? false)
+                <p class="m-0 text-[11px] font-semibold leading-snug text-[#7A520C]" role="status" data-sarapan-dikurangi>{{ \App\Services\Reservasi\TambahanKamar::TEKS_SARAPAN_DIKURANGI }}</p>
+            @endif
+            <p class="m-0 text-xs text-ink-500">Muat {{ $batas[$b->id]['kapasitas'] }}{{ $extraTersedia > 0 ? ', ditambah 1 orang per extra bed' : '' }}. Extra bed termasuk sarapan untuk 1 orang.</p>
         </fieldset>
     @endforeach
 
     {{-- Pilihan yang tidak tersedia: tipe/kasur lain yang kosong dan tanggal terdekat (maks 14 hari ke depan) --}}
+    @if ($tanpaKamar)
+        <p class="m-0 rounded bg-[rgba(212,81,74,.08)] px-3 py-2 text-xs font-medium text-status-dirty" role="status" data-tanpa-kamar>Tidak ada kamar tersedia untuk tanggal ini. Ubah tanggal atau pilih tipe lain.</p>
+    @endif
     @if ($tidakTersedia)
         <div class="rounded bg-[rgba(232,172,69,.14)] px-3 py-2.5 text-xs text-[#7A520C]" role="status" data-pilihan-lain>
             <div class="font-semibold">Kamar tidak tersedia. Pilihan lain:</div>

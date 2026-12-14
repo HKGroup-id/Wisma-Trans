@@ -13,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -90,7 +91,14 @@ class PenangananController extends MaintenanceController
     public function jalurCepat(Request $request, MaintenanceRequest $laporan, MaintenanceService $layanan): JsonResponse|RedirectResponse
     {
         Gate::authorize('manage-maintenance');
-        $request->validate(['sandi_manager' => ['required', 'string']], ['sandi_manager.required' => 'Isi kata sandi Anda.']);
+        $request->validate([
+            'sandi_manager' => ['required', 'string'],
+            'status_kamar' => ['required', Rule::in(array_keys(MaintenanceService::PILIHAN_STATUS_KAMAR))],
+        ], [
+            'sandi_manager.required' => 'Isi kata sandi Anda.',
+            'status_kamar.required' => 'Pilih status kamar setelah dibuka.',
+            'status_kamar.in' => 'Pilih status kamar setelah dibuka.',
+        ]);
         $kamar = $laporan->kamar();
         if (! $kamar || ! $laporan->terbuka() || (MaintenanceRequest::adaKolomMenahan() && ! $laporan->blocks_room)) {
             throw ValidationException::withMessages(['sandi_manager' => 'Jalur cepat hanya untuk laporan terbuka yang membuat kamar tidak bisa dipakai.']);
@@ -98,7 +106,7 @@ class PenangananController extends MaintenanceController
 
         $manager = $layanan->verifikasiManager((string) $request->user()->email, (string) $request->input('sandi_manager'), $request->user());
 
-        return $this->selesai($request, $layanan->selesaikanCepat($kamar, $manager, $request->user()));
+        return $this->selesai($request, $layanan->selesaikanCepat($kamar, $manager, $request->user(), (string) $request->input('status_kamar')));
     }
 
     public function lengkapi(LengkapiRequest $request, MaintenanceRequest $laporan, MaintenanceService $layanan): JsonResponse|RedirectResponse

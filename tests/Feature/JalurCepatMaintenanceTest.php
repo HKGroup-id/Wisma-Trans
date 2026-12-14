@@ -114,7 +114,7 @@ class JalurCepatMaintenanceTest extends TestCase
             ->call('bukaJalurCepat')->assertSee('MNT-0001')->assertSee('AC tidak menyala')
             ->set('emailManager', 'manager@wismatrans.id')->set('sandiManager', 'password')
             ->call('simpanJalurCepat')->assertHasNoErrors()
-            ->assertDispatched('toast', teks: 'Kamar 201 dibuka lewat jalur cepat. MNT-0001, MNT-0002 ditutup atas persetujuan Lina.');
+            ->assertDispatched('toast', teks: 'Kamar 201 dibuka lewat jalur cepat dan menjadi Kosong kotor. MNT-0001, MNT-0002 ditutup atas persetujuan Lina.');
 
         // Sesi FO tidak berganti
         $this->assertAuthenticatedAs($this->akun('fo'));
@@ -127,9 +127,10 @@ class JalurCepatMaintenanceTest extends TestCase
         // Laporan yang tidak menahan kamar tetap terbuka
         $this->assertSame('reported', $this->laporan('MNT-0003')->status);
 
-        $this->assertSame(RoomStatus::Available, $this->kamar('201')->status);
+        // Bawaan jalur cepat: Kosong kotor
+        $this->assertSame(RoomStatus::VacantDirty, $this->kamar('201')->status);
         $log = RoomStatusLog::where('room_id', $this->kamar('201')->id)->latest('id')->first();
-        $this->assertSame([RoomStatus::Available, 2, 'Jalur cepat MNT-0001, MNT-0002 oleh Lina Hartono, diminta Yusuf Ramadhan'],
+        $this->assertSame([RoomStatus::VacantDirty, 2, 'Jalur cepat MNT-0001, MNT-0002 oleh Lina Hartono, diminta Yusuf Ramadhan, kamar menjadi Kosong kotor'],
             [$log->status, $log->changed_by, $log->note]);
         $this->assertSame(2, MaintenanceRequest::jalurCepat()->count());
     }
@@ -160,7 +161,7 @@ class JalurCepatMaintenanceTest extends TestCase
     {
         $layanan = app(MaintenanceService::class);
         try {
-            $layanan->selesaikanCepat($this->kamar('105'), $this->akun('manager'), $this->akun('fo'));
+            $layanan->selesaikanCepat($this->kamar('105'), $this->akun('manager'), $this->akun('fo'), 'available');
             $this->fail('Kamar yang bukan Perbaikan seharusnya ditolak.');
         } catch (ValidationException $e) {
             $this->assertSame('Jalur cepat hanya untuk kamar berstatus Perbaikan.', collect($e->errors())->flatten()->first());
@@ -177,20 +178,21 @@ class JalurCepatMaintenanceTest extends TestCase
         $this->kamarTertahan();
         $url = route('staf.maintenance.jalur-cepat', $this->laporan('MNT-0001'));
 
-        $this->actingAs($this->akun('manager'))->postJson($url, ['sandi_manager' => 'salah'])->assertStatus(422)
+        $this->actingAs($this->akun('manager'))->postJson($url, ['sandi_manager' => 'salah', 'status_kamar' => 'available'])->assertStatus(422)
             ->assertJsonPath('errors.sandi_manager.0', 'Email atau kata sandi Manager salah.');
-        $this->actingAs($this->akun('fo'))->postJson($url, ['sandi_manager' => 'password'])->assertForbidden();
+        $this->actingAs($this->akun('fo'))->postJson($url, ['sandi_manager' => 'password', 'status_kamar' => 'available'])->assertForbidden();
         $this->assertSame(RoomStatus::Maintenance, $this->kamar('201')->status);
 
-        $this->actingAs($this->akun('manager'))->postJson($url, ['sandi_manager' => 'password'])->assertOk()
-            ->assertJsonPath('pesan', 'Kamar 201 dibuka lewat jalur cepat. MNT-0001, MNT-0002 ditutup atas persetujuan Lina.');
+        $this->actingAs($this->akun('manager'))->postJson($url, ['sandi_manager' => 'password', 'status_kamar' => 'available'])->assertOk()
+            ->assertJsonPath('pesan', 'Kamar 201 dibuka lewat jalur cepat dan menjadi Siap. MNT-0001, MNT-0002 ditutup atas persetujuan Lina.');
         $this->assertSame(RoomStatus::Available, $this->kamar('201')->status);
-        $this->assertSame('Jalur cepat MNT-0001, MNT-0002 oleh Lina Hartono, diminta Lina Hartono',
+        $this->assertSame('Jalur cepat MNT-0001, MNT-0002 oleh Lina Hartono, diminta Lina Hartono, kamar menjadi Siap',
             RoomStatusLog::where('room_id', $this->kamar('201')->id)->latest('id')->value('note'));
 
-        // Lencana di Penanganan dan Riwayat; biaya kosong tampil "Belum diisi"
+        // Lencana di Penanganan; di Riwayat biaya kosong tampil tombol "Lengkapi biaya" (saringan lengkapi=1)
         $this->actingAs($this->akun('manager'))->get(route('staf.maintenance.index', ['tab' => 'completed']))->assertSee('Jalur cepat')->assertSee('Belum diisi');
-        $this->actingAs($this->akun('manager'))->get(route('staf.maintenance.riwayat', ['jalur' => 'ya']))->assertSee('MNT-0001')->assertSee('Belum diisi');
+        $this->actingAs($this->akun('manager'))->get(route('staf.maintenance.riwayat', ['lengkapi' => '1']))->assertSee('MNT-0001')->assertSee('Lengkapi biaya')
+            ->assertSee('Perlu dilengkapi ✕')->assertViewHas('perluLengkapi', 2);
     }
 
     /* ---------- R6. Lengkapi laporan jalur cepat ---------- */

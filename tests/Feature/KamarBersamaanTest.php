@@ -59,6 +59,8 @@ class KamarBersamaanTest extends TestCase
 
     private function formulir(string $hp)
     {
+        $this->pastikanTamuMasuk();
+
         return Livewire::withQueryParams(self::CARI)->test(PesanKamar::class, ['kode' => 'vip'])
             ->set('nama', 'Rizky Pratama')->set('hp', $hp)->set('metode', 'bca_va');
     }

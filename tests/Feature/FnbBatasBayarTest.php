@@ -73,6 +73,8 @@ class FnbBatasBayarTest extends TestCase
         Service::firstOrCreate(['code' => 'F-NGK'], ['name' => 'Nasi Goreng Kampung', 'category' => 'fnb', 'menu_group' => 'Makanan Utama',
             'department' => 'fnb', 'unit' => 'porsi', 'price' => 35000, 'is_active' => true]);
 
+        $this->pastikanTamuMasuk();
+
         return $this->postJson(route('resto.pesan'), array_filter([
             'items' => [['id' => Service::where('code', 'F-NGK')->value('id'), 'qty' => 1]],
             'name' => 'Dian Permata', 'phone' => $hp, 'serving_type' => 'dine_in', 'metode' => $metode, 'jadwal' => $jadwal,
@@ -93,19 +95,21 @@ class FnbBatasBayarTest extends TestCase
         // Midtrans menerima kedaluwarsa yang sama: 15 menit sejak transaksi dibuat (termasuk virtual account)
         $this->assertSame(['order_time' => '2026-11-09 10:00:00 +0800', 'expiry_duration' => 15, 'unit' => 'minute'], $this->midtrans->dikirim[0]['custom_expiry']);
 
-        // Halaman tamu: "Bayar sebelum 10.15 WITA" dan kotak pemberitahuan dengan jam yang sama
-        $this->get($o->urlStatus())->assertOk()->assertSee('10.15 WITA')
-            ->assertSee('Pesanan belum diproses.')
-            ->assertSee('Dapur mulai menyiapkan setelah pembayaran berhasil. Bila belum dibayar sampai 10.15 WITA, pesanan dibatalkan otomatis.');
+        // Halaman tamu: bar batas bayar "Bayar sebelum 10.15 WITA" dengan keterangan batal otomatis
+        $this->get($o->urlStatus())->assertOk()->assertSee('data-bar-batas', false)
+            ->assertSee('Bayar sebelum 10.15 WITA')
+            ->assertSee('Pesanan baru disiapkan setelah dibayar. Lewat batas, pesanan batal otomatis.');
 
         // Ganti metode 10 menit kemudian: transaksi baru tetap berakhir pukul 10.15 (tidak diperpanjang)
         $this->travelTo(CarbonImmutable::parse('2026-11-09 10:10:00'));
+        $this->pastikanTamuMasuk();
         $this->postJson(route('pesanan.bayar', $this->tautan($o)), ['metode' => 'bri_va'])->assertOk();
         $this->assertSame(5, end($this->midtrans->dikirim)['custom_expiry']['expiry_duration']);
         $this->assertSame('2026-11-09 10:15:00', $o->fresh()->batasBayar()->format('Y-m-d H:i:s'));
 
         // Lewat batas (dalam tenggang): tidak bisa membuat transaksi baru, belum dibatalkan
         $this->travelTo(CarbonImmutable::parse('2026-11-09 10:16:00'));
+        $this->pastikanTamuMasuk();
         $this->postJson(route('pesanan.bayar', $this->tautan($o)), ['metode' => 'bca_va'])->assertStatus(409);
         $this->assertSame('pending', $o->fresh()->status);
 
@@ -156,8 +160,10 @@ class FnbBatasBayarTest extends TestCase
         // Ganti metode di halaman pesanan juga menolak gerai; metode lain tetap
         $this->pesan()->assertOk();
         $o = ServiceOrder::sole();
+        $this->pastikanTamuMasuk();
         $this->postJson(route('pesanan.bayar', $this->tautan($o)), ['metode' => 'indomaret'])->assertStatus(422);
         $this->get($o->urlStatus())->assertOk()->assertDontSee('Indomaret');
+        $this->pastikanTamuMasuk();
         $this->postJson(route('pesanan.bayar', $this->tautan($o)), ['metode' => 'qris'])->assertOk();
     }
 

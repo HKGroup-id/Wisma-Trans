@@ -153,7 +153,7 @@ class PembayaranMidtrans
     /** Kunci settings: kode metode yang aktif, dipisah koma (Admin › Pengaturan › Pembayaran online). */
     public const KUNCI_AKTIF = 'payment_methods_enabled';
 
-    /** Metode aktif bila baris settings belum ada (database/sql/2026-10-31-metode-bayar.sql). */
+    /** Metode aktif bila baris settings belum ada (database/sql/struktur-dan-data-tetap.sql). */
     public const BAWAAN_AKTIF = [
         'qris', 'gopay', 'shopeepay', 'bca_va', 'bni_va', 'bri_va', 'echannel', 'permata_va', 'indomaret', 'alfamart',
         'credit_card', 'debit_card',
@@ -470,7 +470,7 @@ class PembayaranMidtrans
             ]);
             $bayar->fill([
                 'invoice_id' => $nota?->id,
-                'payment_purpose' => self::tujuan($x),
+                'payment_purpose' => self::tujuan($x, (float) $jumlah),
                 'amount' => $jumlah,
                 'method' => $metode === null ? ($bayar->method ?? 'bank_transfer') : self::kolomMetode($metode),
                 'status' => 'pending',
@@ -588,10 +588,12 @@ class PembayaranMidtrans
         return $hasil + ['refund_key' => $parameter['refund_key']];
     }
 
-    private static function tujuan(BayarOnline $x): string
+    private static function tujuan(BayarOnline $x, ?float $jumlah = null): string
     {
         return match (true) {
             $x instanceof Reservation => 'down_payment',
+            // Nota aula: uang muka atau pelunasan menurut jadwal bayar (AulaService::tujuanBayar)
+            $x instanceof Invoice && $x->invoice_type === 'hall' => PembayaranService::tujuan($x, $jumlah),
             $x instanceof Invoice => 'settlement',
             default => 'service',
         };
@@ -731,7 +733,7 @@ class PembayaranMidtrans
                 'payment_code' => Nomor::pembayaran(),
                 'invoice_id' => $nota->id,
                 'transaction_type' => 'payment',
-                'payment_purpose' => self::tujuan($x),
+                'payment_purpose' => self::tujuan($x, (float) ($st['gross_amount'] ?? $diharapkan)),
                 'channel' => 'online',
                 'midtrans_order_id' => $st['order_id'],
             ]);
@@ -755,10 +757,8 @@ class PembayaranMidtrans
 
         // Dikirim setelah respons (halaman tamu langsung berganti); memuat ulang reservasi dari id saat dikirim
         // Penanda terkirim (cache 30 hari): notifikasi yang sama tidak dikirim dua kali walau statusnya diterapkan ulang
-        if ($baruBerhasil && $x instanceof Reservation && Cache::add('terkirim:uang-muka:'.$x->id, true, now()->addDays(30))) {
-            $id = $x->id;
-            // static: hanya membawa id, sehingga bisa dijalankan di proses latar (KirimLatar)
-            KirimNanti::jalankan(static fn () => app(NotifikasiReservasi::class)->uangMukaDiterima(Reservation::findOrFail($id)), 'uang-muka-'.$id);
+        if ($baruBerhasil && $x instanceof Reservation) {
+            NotifikasiReservasi::setelahUangMuka($x->id);
         }
         // Pesanan makanan bayar sekarang yang baru lunas: bukti pembayaran ke pemesan (WhatsApp dan email), tepat sekali per
         // pesanan walau notifikasi webhook dan pemeriksaan status sama-sama memprosesnya. Lunas terlambat (pesanan sudah
@@ -768,9 +768,22 @@ class PembayaranMidtrans
             $id = $x->id;
             KirimNanti::jalankan(static fn () => app(NotifikasiLayanan::class)->pesananLunas(ServiceOrder::findOrFail($id)), 'lunas-pesanan-'.$id);
         }
+        // Laundry bayar sekarang yang baru lunas: "Pembayaran diterima, cucian sedang kami kerjakan" (sekali per pesanan)
+        if ($baruBerhasil && $x instanceof ServiceOrder && $x->jenisLayanan() === 'laundry' && $x->invoice_id) {
+            NotifikasiLayanan::laundryDibayar((int) $x->invoice_id);
+        }
         // Pelunasan nota menginap lewat QRIS di meja check-out: dicatat di riwayat reservasi
+        // QRIS meja untuk uang muka reservasi instansi yang menunggu uang muka (ReservasiService::uangMukaDiNota): konfirmasi
         if ($baruBerhasil && $x instanceof Invoice && $x->invoice_type === 'stay' && $x->reservation_id) {
-            $this->pelunasanDiterima($x, Payment::where('midtrans_order_id', $st['order_id'])->first());
+            $bayar = Payment::where('midtrans_order_id', $st['order_id'])->first();
+            $bayar?->payment_purpose === 'down_payment'
+                ? NotifikasiReservasi::setelahUangMuka((int) $x->reservation_id)
+                : $this->pelunasanDiterima($x, $bayar);
+        }
+
+        // Sewa aula dibayar online: uang muka diterima atau lunas ke penyewa
+        if ($baruBerhasil && $x instanceof Invoice && $x->invoice_type === 'hall') {
+            NotifikasiLayanan::aulaDibayar((int) $x->id);
         }
 
         return $x->fresh();
@@ -859,6 +872,7 @@ class PembayaranMidtrans
             $bayar->update(['note' => self::CATATAN_PERLU_REFUND]);
             app(PembayaranService::class)->ajukanKelebihan($nota, 'QRIS terbayar melebihi sisa nota '.$nota->invoice_number, $bayar);
         }
+        app(ReservasiService::class)->uangMukaDiNota($nota, $bayar);
         Cache::forget(self::kunci($nota, 'tagihan'));
 
         return true;
@@ -889,6 +903,14 @@ class PembayaranMidtrans
             app(ReservasiService::class)->uangMukaDiterima($r, 'Uang muka diterima lewat Midtrans ('.$bayar->labelMetode().')');
 
             return true;
+        }
+        // Kekurangan uang muka setelah perubahan reservasi instansi (sudah terkonfirmasi, belum check-in)
+        if ($r->status === 'confirmed' && ReservasiService::aturanInstansiBaru($r)) {
+            $kurang = ReservasiService::kekuranganUangMuka($r);
+            app(ReservasiService::class)->catat($r, $r->status, null, 'Kekurangan uang muka Rp'.number_format((float) $bayar->amount, 0, ',', '.')
+                .' diterima lewat Midtrans ('.$bayar->labelMetode().')'.($kurang > 0 ? '; masih kurang Rp'.number_format($kurang, 0, ',', '.') : '; lunas'));
+
+            return false;
         }
         // Dibayar setelah reservasi dibatalkan: uang tetap tercatat, resepsionis menindaklanjuti pengembaliannya
         app(ReservasiService::class)->catat($r, $r->status, null, 'Uang muka '.number_format((float) $bayar->amount, 0, ',', '.').' diterima setelah reservasi '.$r->label().'; perlu ditindaklanjuti');

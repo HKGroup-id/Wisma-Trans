@@ -20,7 +20,8 @@ class RoomRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        $this->merge(['room_number' => strtoupper(trim((string) $this->input('room_number')))]);
+        $luas = trim(str_replace(',', '.', (string) $this->input('area_m2')));
+        $this->merge(['room_number' => strtoupper(trim((string) $this->input('room_number'))), 'area_m2' => $luas === '' ? null : $luas]);
     }
 
     public function rules(): array
@@ -30,6 +31,8 @@ class RoomRequest extends FormRequest
             'room_type_id' => ['required', 'integer', 'exists:room_types,id'],
             'floor' => ['required', 'integer', 'min:1', 'max:10'],
             'bed_type' => ['required', Rule::in(array_keys(Room::BED_TYPES))],
+            // Luas kamar termasuk kamar mandi (opsional), kelipatan 0,5 m²
+            'area_m2' => ['nullable', 'numeric', 'min:1', 'max:200', 'multiple_of:0.5'],
         ];
     }
 
@@ -57,6 +60,10 @@ class RoomRequest extends FormRequest
             'room_number.unique' => 'Nomor kamar sudah dipakai.',
             'room_type_id.exists' => 'Tipe kamar tidak ditemukan.',
             'bed_type.in' => 'Pilih salah satu jenis kasur: '.implode(', ', Room::BED_TYPES).'.',
+            'area_m2.numeric' => 'Luas harus berupa angka, misalnya 18 atau 22,5.',
+            'area_m2.min' => 'Luas antara 1 dan 200 m².',
+            'area_m2.max' => 'Luas antara 1 dan 200 m².',
+            'area_m2.multiple_of' => 'Luas dalam kelipatan 0,5 m², misalnya 22 atau 22,5.',
         ];
     }
 
@@ -67,6 +74,7 @@ class RoomRequest extends FormRequest
             'room_type_id' => 'tipe kamar',
             'floor' => 'lantai',
             'bed_type' => 'jenis kasur',
+            'area_m2' => 'luas',
         ];
     }
 }

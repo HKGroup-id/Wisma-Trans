@@ -39,10 +39,10 @@ class KonfirmasiKeluarTest extends TestCase
         $modal = Str::after($html, 'data-konfirmasi-keluar="staf"');
         $this->assertStringContainsString('role="dialog" aria-modal="true" aria-labelledby="judul-konfirmasi-keluar"', $modal);
         $this->assertStringContainsString('id="judul-konfirmasi-keluar"', $modal);
-        // Gaya ringkas rata tengah: ikon keluar, judul "Keluar", satu kalimat; lebar maksimal 340px
+        // Gaya ringkas rata tengah: ikon keluar, judul "Keluar dari akun", satu kalimat; lebar maksimal 340px
         $this->assertStringContainsString('data-ikon-keluar', $modal);
-        $this->assertStringContainsString('>Keluar</h2>', $modal);
-        $this->assertStringContainsString('>Apakah Anda yakin ingin keluar?</p>', $modal);
+        $this->assertStringContainsString('>Keluar dari akun</h2>', $modal);
+        $this->assertStringContainsString('>Apakah Anda yakin ingin keluar dari akun Anda?</p>', $modal);
         $this->assertStringContainsString('max-w-[340px]', $modal);
         $this->assertStringContainsString('grid grid-cols-2', $modal);
         $this->assertMatchesRegularExpression('/<form x-ref="form" method="POST" action="'.preg_quote(route('logout'), '/').'"[^>]*>\s*<input type="hidden" name="_token"/', $modal);
@@ -57,10 +57,10 @@ class KonfirmasiKeluarTest extends TestCase
 
         $this->assertSame(1, substr_count($html, 'data-konfirmasi-keluar="tamu"'));
         // Teks sama dengan panel staf
-        $this->assertStringContainsString('>Apakah Anda yakin ingin keluar?</p>', $html);
+        $this->assertStringContainsString('>Keluar dari akun</h2>', $html);
+        $this->assertStringContainsString('>Apakah Anda yakin ingin keluar dari akun Anda?</p>', $html);
         $this->assertStringContainsString('data-menu-keluar', $html);
         $this->assertStringContainsString('data-laci-keluar', $html);
-        $this->assertStringNotContainsString('Keluar dari akun?', $html);
 
         // Pengunjung tanpa akun: tidak ada modal keluar
         auth()->logout();

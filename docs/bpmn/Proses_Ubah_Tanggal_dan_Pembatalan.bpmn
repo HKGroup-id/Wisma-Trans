@@ -1,0 +1,466 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_UbahTanggalPembatalan"
+                  targetNamespace="http://bpmn.io/schema/bpmn"
+                  exporter="Antigravity"
+                  exporterVersion="1.0">
+  <bpmn:collaboration id="Collaboration_UbahTanggalPembatalan">
+    <bpmn:participant id="Participant_ProsesUbahBatal" name="Proses Ubah Tanggal dan Pembatalan" processRef="Process_UbahTanggalPembatalan" />
+  </bpmn:collaboration>
+
+  <bpmn:process id="Process_UbahTanggalPembatalan" isExecutable="false">
+    <bpmn:laneSet id="LaneSet_1">
+      <bpmn:lane id="Lane_Tamu" name="Tamu">
+        <bpmn:flowNodeRef>StartEvent_Tamu</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_BukaTautan</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_JenisPerubahan</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_PilihTanggal</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_IsiAlasan</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_FrontOffice" name="Front Office">
+        <bpmn:flowNodeRef>Task_ProsesRefund</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_Sistem" name="Sistem">
+        <bpmn:flowNodeRef>StartEvent_NoShow</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_TandaiNoShow</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>EndEvent_NoShow</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_PeriksaUbah</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_BolehDiubah</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_SimpanTanggal</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_GabungUbah</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_Batalkan</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_AdaDana</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gateway_Gabung</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_KirimNotifikasi</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>EndEvent_Selesai</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+
+    <!-- Alur Tamu -->
+    <bpmn:startEvent id="StartEvent_Tamu" name="Ingin mengubah atau membatalkan reservasi">
+      <bpmn:outgoing>Flow_1</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <bpmn:userTask id="Task_BukaTautan" name="Buka tautan reservasi">
+      <bpmn:incoming>Flow_1</bpmn:incoming>
+      <bpmn:outgoing>Flow_2</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:exclusiveGateway id="Gateway_JenisPerubahan" name="Jenis perubahan?">
+      <bpmn:incoming>Flow_2</bpmn:incoming>
+      <bpmn:outgoing>Flow_Ubah</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Batal</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:userTask id="Task_PilihTanggal" name="Pilih tanggal baru">
+      <bpmn:incoming>Flow_Ubah</bpmn:incoming>
+      <bpmn:outgoing>Flow_KePeriksaUbah</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:userTask id="Task_IsiAlasan" name="Isi alasan pembatalan">
+      <bpmn:incoming>Flow_Batal</bpmn:incoming>
+      <bpmn:outgoing>Flow_KeBatalkan</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <!-- Alur Front Office -->
+    <bpmn:userTask id="Task_ProsesRefund" name="Proses pengembalian dana">
+      <bpmn:incoming>Flow_AdaDanaYa</bpmn:incoming>
+      <bpmn:outgoing>Flow_RefundKeGabung</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <!-- Alur Sistem: Penjadwal No-show -->
+    <bpmn:startEvent id="StartEvent_NoShow" name="Pukul 12.00 sehari setelah tanggal masuk">
+      <bpmn:outgoing>Flow_NoShow_1</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="TimerEventDefinition_NoShow" />
+    </bpmn:startEvent>
+
+    <bpmn:serviceTask id="Task_TandaiNoShow" name="Tandai reservasi belum check-in sebagai no-show">
+      <bpmn:incoming>Flow_NoShow_1</bpmn:incoming>
+      <bpmn:outgoing>Flow_NoShow_2</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="DataOutputAssociation_NoShow">
+        <bpmn:targetRef>DataStore_NoShow</bpmn:targetRef>
+      </bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+
+    <bpmn:endEvent id="EndEvent_NoShow" name="No-show">
+      <bpmn:incoming>Flow_NoShow_2</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:dataStoreReference id="DataStore_NoShow" name="reservations" />
+
+    <!-- Alur Sistem: Ubah Tanggal -->
+    <bpmn:serviceTask id="Task_PeriksaUbah" name="Periksa batas ubah dan ketersediaan kamar">
+      <bpmn:incoming>Flow_KePeriksaUbah</bpmn:incoming>
+      <bpmn:outgoing>Flow_KeGatewayBoleh</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:exclusiveGateway id="Gateway_BolehDiubah" name="Boleh diubah?">
+      <bpmn:incoming>Flow_KeGatewayBoleh</bpmn:incoming>
+      <bpmn:outgoing>Flow_BolehYa</bpmn:outgoing>
+      <bpmn:outgoing>Flow_BolehTidak</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:serviceTask id="Task_SimpanTanggal" name="Simpan tanggal baru">
+      <bpmn:incoming>Flow_BolehYa</bpmn:incoming>
+      <bpmn:outgoing>Flow_SimpanKeGabungUbah</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="DataOutputAssociation_SimpanTanggal">
+        <bpmn:targetRef>DataStore_SimpanTanggal</bpmn:targetRef>
+      </bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+
+    <bpmn:dataStoreReference id="DataStore_SimpanTanggal" name="reservations, reservation_rooms, stay_invoices" />
+
+    <bpmn:exclusiveGateway id="Gateway_GabungUbah">
+      <bpmn:incoming>Flow_SimpanKeGabungUbah</bpmn:incoming>
+      <bpmn:incoming>Flow_BolehTidak</bpmn:incoming>
+      <bpmn:outgoing>Flow_GabungUbahKeGabung</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <!-- Alur Sistem: Pembatalan -->
+    <bpmn:serviceTask id="Task_Batalkan" name="Batalkan reservasi dan hitung pengembalian dana">
+      <bpmn:incoming>Flow_KeBatalkan</bpmn:incoming>
+      <bpmn:outgoing>Flow_BatalkanKeAdaDana</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="DataOutputAssociation_Batalkan">
+        <bpmn:targetRef>DataStore_Batalkan</bpmn:targetRef>
+      </bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+
+    <bpmn:dataStoreReference id="DataStore_Batalkan" name="reservations, payments" />
+
+    <bpmn:exclusiveGateway id="Gateway_AdaDana" name="Ada dana dikembalikan?">
+      <bpmn:incoming>Flow_BatalkanKeAdaDana</bpmn:incoming>
+      <bpmn:outgoing>Flow_AdaDanaYa</bpmn:outgoing>
+      <bpmn:outgoing>Flow_AdaDanaTidak</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <!-- Gabung dan Kirim Notifikasi -->
+    <bpmn:exclusiveGateway id="Gateway_Gabung">
+      <bpmn:incoming>Flow_RefundKeGabung</bpmn:incoming>
+      <bpmn:incoming>Flow_AdaDanaTidak</bpmn:incoming>
+      <bpmn:incoming>Flow_GabungUbahKeGabung</bpmn:incoming>
+      <bpmn:outgoing>Flow_GabungKeKirim</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:sendTask id="Task_KirimNotifikasi" name="Kirim hasil permintaan (email dan WhatsApp)">
+      <bpmn:incoming>Flow_GabungKeKirim</bpmn:incoming>
+      <bpmn:outgoing>Flow_KirimKeSelesai</bpmn:outgoing>
+    </bpmn:sendTask>
+
+    <bpmn:endEvent id="EndEvent_Selesai" name="Selesai">
+      <bpmn:incoming>Flow_KirimKeSelesai</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <!-- Sequence Flows -->
+    <bpmn:sequenceFlow id="Flow_1" sourceRef="StartEvent_Tamu" targetRef="Task_BukaTautan" />
+    <bpmn:sequenceFlow id="Flow_2" sourceRef="Task_BukaTautan" targetRef="Gateway_JenisPerubahan" />
+    <bpmn:sequenceFlow id="Flow_Ubah" name="Ubah tanggal" sourceRef="Gateway_JenisPerubahan" targetRef="Task_PilihTanggal" />
+    <bpmn:sequenceFlow id="Flow_Batal" name="Batalkan" sourceRef="Gateway_JenisPerubahan" targetRef="Task_IsiAlasan" />
+    <bpmn:sequenceFlow id="Flow_KePeriksaUbah" sourceRef="Task_PilihTanggal" targetRef="Task_PeriksaUbah" />
+    <bpmn:sequenceFlow id="Flow_KeBatalkan" sourceRef="Task_IsiAlasan" targetRef="Task_Batalkan" />
+    <bpmn:sequenceFlow id="Flow_KeGatewayBoleh" sourceRef="Task_PeriksaUbah" targetRef="Gateway_BolehDiubah" />
+    <bpmn:sequenceFlow id="Flow_BolehYa" name="Ya" sourceRef="Gateway_BolehDiubah" targetRef="Task_SimpanTanggal" />
+    <bpmn:sequenceFlow id="Flow_BolehTidak" name="Tidak" sourceRef="Gateway_BolehDiubah" targetRef="Gateway_GabungUbah" />
+    <bpmn:sequenceFlow id="Flow_SimpanKeGabungUbah" sourceRef="Task_SimpanTanggal" targetRef="Gateway_GabungUbah" />
+    <bpmn:sequenceFlow id="Flow_GabungUbahKeGabung" sourceRef="Gateway_GabungUbah" targetRef="Gateway_Gabung" />
+    <bpmn:sequenceFlow id="Flow_BatalkanKeAdaDana" sourceRef="Task_Batalkan" targetRef="Gateway_AdaDana" />
+    <bpmn:sequenceFlow id="Flow_AdaDanaYa" name="Ya" sourceRef="Gateway_AdaDana" targetRef="Task_ProsesRefund" />
+    <bpmn:sequenceFlow id="Flow_AdaDanaTidak" name="Tidak" sourceRef="Gateway_AdaDana" targetRef="Gateway_Gabung" />
+    <bpmn:sequenceFlow id="Flow_RefundKeGabung" sourceRef="Task_ProsesRefund" targetRef="Gateway_Gabung" />
+    <bpmn:sequenceFlow id="Flow_GabungKeKirim" sourceRef="Gateway_Gabung" targetRef="Task_KirimNotifikasi" />
+    <bpmn:sequenceFlow id="Flow_KirimKeSelesai" sourceRef="Task_KirimNotifikasi" targetRef="EndEvent_Selesai" />
+    <bpmn:sequenceFlow id="Flow_NoShow_1" sourceRef="StartEvent_NoShow" targetRef="Task_TandaiNoShow" />
+    <bpmn:sequenceFlow id="Flow_NoShow_2" sourceRef="Task_TandaiNoShow" targetRef="EndEvent_NoShow" />
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_1" bpmnElement="Collaboration_UbahTanggalPembatalan">
+      <bpmndi:BPMNShape id="Participant_ProsesUbahBatal_di" bpmnElement="Participant_ProsesUbahBatal" isHorizontal="true">
+        <dc:Bounds x="160" y="80" width="1510" height="750" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Lane_Tamu_di" bpmnElement="Lane_Tamu" isHorizontal="true">
+        <dc:Bounds x="190" y="80" width="1480" height="220" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Lane_FrontOffice_di" bpmnElement="Lane_FrontOffice" isHorizontal="true">
+        <dc:Bounds x="190" y="300" width="1480" height="170" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Lane_Sistem_di" bpmnElement="Lane_Sistem" isHorizontal="true">
+        <dc:Bounds x="190" y="470" width="1480" height="360" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+
+      <!-- Shapes: Tamu -->
+      <bpmndi:BPMNShape id="StartEvent_Tamu_di" bpmnElement="StartEvent_Tamu">
+        <dc:Bounds x="242" y="132" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="216" y="175" width="88" height="40" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Task_BukaTautan_di" bpmnElement="Task_BukaTautan">
+        <dc:Bounds x="340" y="110" width="110" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Gateway_JenisPerubahan_di" bpmnElement="Gateway_JenisPerubahan" isMarkerVisible="true">
+        <dc:Bounds x="505" y="125" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="485" y="101" width="90" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Task_PilihTanggal_di" bpmnElement="Task_PilihTanggal">
+        <dc:Bounds x="615" y="110" width="110" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Task_IsiAlasan_di" bpmnElement="Task_IsiAlasan">
+        <dc:Bounds x="755" y="205" width="110" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+
+      <!-- Shapes: Front Office -->
+      <bpmndi:BPMNShape id="Task_ProsesRefund_di" bpmnElement="Task_ProsesRefund">
+        <dc:Bounds x="1140" y="345" width="120" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+
+      <!-- Shapes: Sistem (No-show) -->
+      <bpmndi:BPMNShape id="StartEvent_NoShow_di" bpmnElement="StartEvent_NoShow">
+        <dc:Bounds x="242" y="542" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="215" y="585" width="90" height="40" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Task_TandaiNoShow_di" bpmnElement="Task_TandaiNoShow">
+        <dc:Bounds x="330" y="520" width="120" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="EndEvent_NoShow_di" bpmnElement="EndEvent_NoShow">
+        <dc:Bounds x="502" y="542" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="498" y="585" width="45" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="DataStore_NoShow_di" bpmnElement="DataStore_NoShow">
+        <dc:Bounds x="365" y="655" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="360" y="712" width="60" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Shapes: Sistem (Ubah Tanggal & Pembatalan) -->
+      <bpmndi:BPMNShape id="Task_PeriksaUbah_di" bpmnElement="Task_PeriksaUbah">
+        <dc:Bounds x="615" y="645" width="120" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Gateway_BolehDiubah_di" bpmnElement="Gateway_BolehDiubah" isMarkerVisible="true">
+        <dc:Bounds x="785" y="660" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="774" y="636" width="72" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Task_SimpanTanggal_di" bpmnElement="Task_SimpanTanggal">
+        <dc:Bounds x="900" y="645" width="110" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="DataStore_SimpanTanggal_di" bpmnElement="DataStore_SimpanTanggal">
+        <dc:Bounds x="1050" y="715" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1015" y="770" width="120" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Gateway_GabungUbah_di" bpmnElement="Gateway_GabungUbah" isMarkerVisible="true">
+        <dc:Bounds x="1240" y="660" width="50" height="50" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Task_Batalkan_di" bpmnElement="Task_Batalkan">
+        <dc:Bounds x="835" y="490" width="120" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="DataStore_Batalkan_di" bpmnElement="DataStore_Batalkan">
+        <dc:Bounds x="955" y="575" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="940" y="630" width="80" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Gateway_AdaDana_di" bpmnElement="Gateway_AdaDana" isMarkerVisible="true">
+        <dc:Bounds x="1045" y="505" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1034" y="562" width="72" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Gateway_Gabung_di" bpmnElement="Gateway_Gabung" isMarkerVisible="true">
+        <dc:Bounds x="1330" y="505" width="50" height="50" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Task_KirimNotifikasi_di" bpmnElement="Task_KirimNotifikasi">
+        <dc:Bounds x="1425" y="490" width="120" height="80" />
+        <bpmndi:BPMNLabel />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="EndEvent_Selesai_di" bpmnElement="EndEvent_Selesai">
+        <dc:Bounds x="1592" y="512" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1592" y="555" width="37" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Edges -->
+      <bpmndi:BPMNEdge id="Flow_1_di" bpmnElement="Flow_1">
+        <di:waypoint x="278" y="150" />
+        <di:waypoint x="340" y="150" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_2_di" bpmnElement="Flow_2">
+        <di:waypoint x="450" y="150" />
+        <di:waypoint x="505" y="150" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_Ubah_di" bpmnElement="Flow_Ubah">
+        <di:waypoint x="555" y="150" />
+        <di:waypoint x="615" y="150" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="552" y="132" width="66" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_Batal_di" bpmnElement="Flow_Batal">
+        <di:waypoint x="530" y="175" />
+        <di:waypoint x="530" y="245" />
+        <di:waypoint x="755" y="245" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="540" y="227" width="44" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_KePeriksaUbah_di" bpmnElement="Flow_KePeriksaUbah">
+        <di:waypoint x="670" y="190" />
+        <di:waypoint x="670" y="645" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_KeBatalkan_di" bpmnElement="Flow_KeBatalkan">
+        <di:waypoint x="865" y="245" />
+        <di:waypoint x="895" y="245" />
+        <di:waypoint x="895" y="490" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_KeGatewayBoleh_di" bpmnElement="Flow_KeGatewayBoleh">
+        <di:waypoint x="735" y="685" />
+        <di:waypoint x="785" y="685" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_BolehYa_di" bpmnElement="Flow_BolehYa">
+        <di:waypoint x="835" y="685" />
+        <di:waypoint x="900" y="685" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="860" y="667" width="15" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_BolehTidak_di" bpmnElement="Flow_BolehTidak">
+        <di:waypoint x="810" y="710" />
+        <di:waypoint x="810" y="800" />
+        <di:waypoint x="1265" y="800" />
+        <di:waypoint x="1265" y="710" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="820" y="782" width="28" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_SimpanKeGabungUbah_di" bpmnElement="Flow_SimpanKeGabungUbah">
+        <di:waypoint x="1010" y="685" />
+        <di:waypoint x="1240" y="685" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_GabungUbahKeGabung_di" bpmnElement="Flow_GabungUbahKeGabung">
+        <di:waypoint x="1290" y="685" />
+        <di:waypoint x="1355" y="685" />
+        <di:waypoint x="1355" y="555" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_BatalkanKeAdaDana_di" bpmnElement="Flow_BatalkanKeAdaDana">
+        <di:waypoint x="955" y="530" />
+        <di:waypoint x="1045" y="530" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_AdaDanaYa_di" bpmnElement="Flow_AdaDanaYa">
+        <di:waypoint x="1070" y="505" />
+        <di:waypoint x="1070" y="385" />
+        <di:waypoint x="1140" y="385" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1078" y="438" width="15" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_AdaDanaTidak_di" bpmnElement="Flow_AdaDanaTidak">
+        <di:waypoint x="1095" y="530" />
+        <di:waypoint x="1330" y="530" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1198" y="512" width="28" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_RefundKeGabung_di" bpmnElement="Flow_RefundKeGabung">
+        <di:waypoint x="1260" y="385" />
+        <di:waypoint x="1355" y="385" />
+        <di:waypoint x="1355" y="505" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_GabungKeKirim_di" bpmnElement="Flow_GabungKeKirim">
+        <di:waypoint x="1380" y="530" />
+        <di:waypoint x="1425" y="530" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_KirimKeSelesai_di" bpmnElement="Flow_KirimKeSelesai">
+        <di:waypoint x="1545" y="530" />
+        <di:waypoint x="1592" y="530" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_NoShow_1_di" bpmnElement="Flow_NoShow_1">
+        <di:waypoint x="278" y="560" />
+        <di:waypoint x="330" y="560" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Flow_NoShow_2_di" bpmnElement="Flow_NoShow_2">
+        <di:waypoint x="450" y="560" />
+        <di:waypoint x="502" y="560" />
+      </bpmndi:BPMNEdge>
+
+      <!-- Data Associations -->
+      <bpmndi:BPMNEdge id="DataOutputAssociation_NoShow_di" bpmnElement="DataOutputAssociation_NoShow">
+        <di:waypoint x="390" y="600" />
+        <di:waypoint x="390" y="655" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="DataOutputAssociation_SimpanTanggal_di" bpmnElement="DataOutputAssociation_SimpanTanggal">
+        <di:waypoint x="1010" y="715" />
+        <di:waypoint x="1050" y="732" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="DataOutputAssociation_Batalkan_di" bpmnElement="DataOutputAssociation_Batalkan">
+        <di:waypoint x="935" y="570" />
+        <di:waypoint x="955" y="588" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

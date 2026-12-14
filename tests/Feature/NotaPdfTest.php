@@ -70,7 +70,7 @@ class NotaPdfTest extends TestCase
         return Customer::create(['full_name' => 'Rizky Pratama', 'phone' => '081299110022', 'email' => 'rizky@contoh.id']);
     }
 
-    /** Menginap 10–13 Okt: 2 Standard, 2 Deluxe, 1 Family Twin Queen (4 dewasa 2 anak) dengan extra bed dan sarapan tambahan 2 orang. */
+    /** Menginap 10–13 Okt: 2 Standard, 2 Deluxe, 1 Family Twin Queen (5 dewasa 2 anak, extra bed wajib dan termasuk sarapan 1 orang) dengan sarapan tambahan 2 orang. */
     private function menginapLimaKamar(): Reservation
     {
         $std = $this->tipe('STD')->id;
@@ -78,7 +78,7 @@ class NotaPdfTest extends TestCase
         $fam = $this->tipe('FAM')->id;
         $r = app(ReservasiService::class)->buatOnline($this->tamu(), CarbonImmutable::parse('2026-10-10'), CarbonImmutable::parse('2026-10-13'),
             [$std => 2, $dlx => 2, $fam => 1], null, [$fam => [['extra' => 1, 'sarapan' => 2]]], [$fam => ['twin_queen']],
-            [$std => [['dewasa' => 2, 'anak' => 0], ['dewasa' => 2, 'anak' => 0]], $dlx => [['dewasa' => 2, 'anak' => 0], ['dewasa' => 2, 'anak' => 1]], $fam => [['dewasa' => 4, 'anak' => 2]]]);
+            [$std => [['dewasa' => 2, 'anak' => 0], ['dewasa' => 2, 'anak' => 0]], $dlx => [['dewasa' => 2, 'anak' => 0], ['dewasa' => 2, 'anak' => 1]], $fam => [['dewasa' => 5, 'anak' => 2]]]);
         (new PembayaranMidtrans)->terapkan(['order_id' => 'WT-RSV0001-DP-AAAA', 'transaction_status' => 'settlement',
             'gross_amount' => (string) $r->dp_amount_required, 'payment_type' => 'bank_transfer', 'settlement_time' => '2026-10-06 10:05:00']);
 
@@ -180,8 +180,9 @@ class NotaPdfTest extends TestCase
         $this->assertSame(1, $halaman);
         $this->assertStringContainsString('Nota Sewa Aula', $teks);
         $this->assertStringContainsString("Pemesanan aula {$b->booking_code} Jatuh tempo 19 Okt 2026", $teks);
-        $this->assertStringContainsString('Aula Aula Utama Tanggal acara Sel, 20 Okt 2026 · 08.00–16.00 WITA Peserta 80 orang', $teks);
-        $this->assertStringContainsString('Sewa aula 01 Sewa Aula Utama 20 Okt, 80 peserta 1 acara Rp2.000.000', $teks);
+        $this->assertStringContainsString('Mohon bayar uang muka Rp1.000.000 paling lambat Jumat, 9 Okt 2026 pukul 12.00 WITA.', $teks);
+        $this->assertStringContainsString('Aula Aula Utama Tanggal acara Sel, 20 Okt 2026 · acara 08.00–16.00 WITA Peserta 80 orang', $teks);
+        $this->assertStringContainsString('Sewa aula 01 Sewa Aula Utama HB-0001 (20 Okt), 80 peserta 1 acara Rp2.000.000', $teks);
         $this->assertStringContainsString('Terima kasih telah menyewa aula Wisma Trans.', $teks);
     }
 

@@ -73,7 +73,7 @@ class EmailRingkasanTest extends TestCase
         $r = $this->terkonfirmasi();
         Carbon::setTestNow('2026-10-18 09:00:00');
 
-        $this->assertSame('Batas ubah tanggal (Sabtu, 17 Okt 2026 pukul 14.00 WITA) sudah lewat; perubahan lewat resepsionis. '
+        $this->assertSame('Batas ubah tanggal (Sabtu, 17 Okt 2026 pukul 14.00 WITA) sudah lewat. '
             .'Batal paling lambat Senin, 19 Okt 2026 pukul 14.00 WITA: uang muka dikembalikan penuh.', ReservasiService::teksUbahBatal($r));
     }
 
@@ -128,8 +128,11 @@ class EmailRingkasanTest extends TestCase
 
         $pesan = Mail::mailer('array')->getSymfonyTransport()->messages()->first()->getOriginalMessage();
         $inline = collect($pesan->getAttachments())->filter(fn ($a) => $a->getDisposition() === 'inline');
-        $this->assertCount(1, $inline);
-        $this->assertSame('image/png', $inline->first()->getMediaType().'/'.$inline->first()->getMediaSubtype());
+        // Logo dan QR reservasi (PNG inline/CID, bukan data URI)
+        $this->assertCount(2, $inline);
+        $this->assertSame(['image/png', 'image/png'], $inline->map(fn ($a) => $a->getMediaType().'/'.$a->getMediaSubtype())->values()->all());
+        $this->assertStringContainsString('alt="QR reservasi '.$r->reservation_code.'"', $pesan->getHtmlBody());
+        $this->assertStringNotContainsString('data:image', $pesan->getHtmlBody());
         $this->assertStringContainsString('src="cid:', $pesan->getHtmlBody());
         $this->assertStringContainsString('alt="Wisma Trans"', $pesan->getHtmlBody());
         $this->assertStringNotContainsString('localhost/ds/logo', $pesan->getHtmlBody());
@@ -151,7 +154,7 @@ class EmailRingkasanTest extends TestCase
         $this->assertStringContainsString('Wisma Trans · Jl. Contoh No. 1, Malili', $teks);
     }
 
-    /** Reservasi online Standard Twin Single 2 dewasa dengan extra bed dan 1 sarapan tambahan, belum dibayar. */
+    /** Reservasi online Standard Twin Single 3 dewasa + 1 anak dengan extra bed (termasuk sarapan 1 orang) dan 1 sarapan tambahan, belum dibayar. */
     private function menungguBayar(): Reservation
     {
         Service::create(['code' => 'EXB01', 'name' => 'Extra Bed', 'category' => 'amenity', 'department' => 'housekeeping', 'unit' => 'malam', 'price' => 100000, 'is_active' => true]);
@@ -160,7 +163,7 @@ class EmailRingkasanTest extends TestCase
         $std = $this->tipe('STD')->id;
 
         return app(ReservasiService::class)->buatOnline($tamu, CarbonImmutable::parse('2026-10-20'), CarbonImmutable::parse('2026-10-22'), [$std => 1], null,
-            [$std => [['extra' => 1, 'sarapan' => 1]]], [$std => ['twin_single']], [$std => [['dewasa' => 2, 'anak' => 0]]]);
+            [$std => [['extra' => 1, 'sarapan' => 1]]], [$std => ['twin_single']], [$std => [['dewasa' => 3, 'anak' => 1]]]);
     }
 
     /** Kirim lewat transport array (bukan Mail::fake) supaya HTML dan teks biasanya bisa diperiksa. */
@@ -195,7 +198,7 @@ class EmailRingkasanTest extends TestCase
             'Uang muka 50%', $dp, 'Bayar sebelum Rabu, 7 Okt 2026 pukul 10.00 WITA', 'Bayar uang muka',
             'QRIS, virtual account, kartu kredit/debit, e-wallet, atau gerai ritel',
             'Jadwal menginap', 'Selasa, 20 Okt 2026', 'Kamis, 22 Okt 2026',
-            'Standard Room · Twin Single', '2 dewasa · sarapan untuk 3 orang', 'Extra bed × 1', 'Sarapan tambahan 1 orang',
+            'Standard Room · Twin Single', '3 dewasa, 1 anak · sarapan untuk 4 orang', 'Extra bed × 1', 'Sarapan tambahan 1 orang',
             'Pembayaran', 'Total menginap', 'Uang muka (bayar sekarang)', 'Sisa dibayar di resepsionis',
             'Akses cek pesanan', 'Kode reservasi', $r->reservation_code,
             'Token untuk cek pesanan dan memesan layanan dikirim setelah reservasi terkonfirmasi.',

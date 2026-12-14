@@ -18,8 +18,8 @@ use Tests\Concerns\DataContohWisma;
 use Tests\TestCase;
 
 /**
- * Tamu datang terlambat: FO mencatat perkiraan tiba, batas tidak datang mundur ke sehari setelah perkiraan tiba pukul
- * jam check-out (paling lambat tanggal keluar). Reservasi acuan: walk-in kamar 104, 30 Okt – 1 Nov 2026 (2 malam).
+ * Tamu datang terlambat: FO mencatat perkiraan tiba; tamu umum ditahan sampai jam check-out tanggal keluar (perkiraan tiba
+ * hanya catatan, ReservasiService::batasTidakDatang). Reservasi acuan: walk-in kamar 104, 30 Okt – 1 Nov 2026 (2 malam).
  */
 class DatangTerlambatTest extends TestCase
 {
@@ -84,7 +84,8 @@ class DatangTerlambatTest extends TestCase
         $this->assertSame('confirmed', $r->fresh()->status);
 
         Carbon::setTestNow('2026-10-31 20:00:00');
-        $this->assertSame('Malam 30 Okt tetap ditagihkan karena kamar ditahan untuk tamu.', ReservasiService::teksMalamDitahan($r->fresh()));
+        $this->assertSame('Malam 30 Okt tetap ditagihkan karena kamar ditahan untuk tamu (ditahan sampai Minggu, 1 Nov 2026 pukul 12.00 WITA).', ReservasiService::teksMalamDitahan($r->fresh()));
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         $this->reservasi->checkIn($r->fresh(), [], false, null, $this->akun('fo'));
 
         $r->refresh()->load('rooms');
@@ -118,7 +119,7 @@ class DatangTerlambatTest extends TestCase
         $t = $r->fresh()->datangTerlambat();
         $this->assertSame('2026-10-31 23:30', $t['tiba']->format('Y-m-d H:i'));
         $this->assertSame('Bus mogok', $t['catatan']);
-        // Sehari setelah perkiraan tiba = 1 Nov 12.00, sama dengan jam check-out tanggal keluar
+        // Tamu umum dengan kabar: jam check-out tanggal keluar (1 Nov 12.00)
         $this->assertSame('2026-11-01 12:00', ReservasiService::batasTidakDatang($r->fresh())->format('Y-m-d H:i'));
 
         Carbon::setTestNow('2026-11-01 12:00:00');
@@ -164,7 +165,7 @@ class DatangTerlambatTest extends TestCase
             ->assertHasNoErrors();
         $this->assertSame('2026-10-31 21:30', $r->fresh()->datangTerlambat()['tiba']->format('Y-m-d H:i'));
 
-        $this->get($r->fresh()->urlStatus())->assertOk()
-            ->assertSee('Kami mencatat Anda akan tiba Sabtu, 31 Okt sekitar pukul 21.30. Kamar tetap kami siapkan.');
+        $this->sebagaiTamu()->get($r->fresh()->urlStatus())->assertOk()
+            ->assertSee('Kami mencatat Anda akan tiba Sabtu, 31 Okt sekitar pukul 21.30. Kamar tetap kami tahan sampai Minggu, 1 Nov 2026 pukul 12.00 WITA.');
     }
 }

@@ -173,6 +173,7 @@ class CheckInMendatangTest extends TestCase
         $daftar->call('reservasiDiubah', "Reservasi {$r->reservation_code} diubah.", $r->reservation_code)
             ->assertRedirect(route('staf.check-in', ['sorot' => $r->reservation_code]));
         Livewire::withQueryParams([])->actingAs($this->akun('fo'));
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         $l = $this->layar(['sorot' => $r->reservation_code])->assertSet('saring', 'hari-ini')->assertSee('data-disorot', false);
         $this->assertSame([$r->reservation_code], $l->viewData('daftar')->pluck('reservation_code')->all());
         $l->call('open', $r->id)->assertSet('selectedId', $r->id)->call('simpan')->assertHasNoErrors();
@@ -185,16 +186,18 @@ class CheckInMendatangTest extends TestCase
 
     public function test_CM05_instansi_mendatang_diverifikasi_dulu(): void
     {
+        $this->instansiTerverifikasi('PT PLN UP3 Palopo');
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => 'PT PLN UP3 Palopo', 'name' => 'Fajar Nugroho', 'phone' => '081455500006', 'email' => 'fajar@pln.test',
+            'instansi' => 'PT PLN UP3 Palopo', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006', 'email' => 'fajar@pln.test',
             'masuk' => '2026-10-08', 'keluar' => '2026-10-10', 'jumlah' => 1, 'peserta' => 2, 'kegiatan' => 'Pemeliharaan jaringan',
         ])->assertRedirect();
         $r = Reservation::latest('id')->first();
+        $this->lampirkanSurat($r);
         Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)->call('open', $r->id, 'setuju')
-            ->set('pilihan', 'baru')->set('alamatBaru', 'Jl. Andi Djemma No. 1, Palopo')
             ->set('skema', 'due_after_checkout')->set('jatuhTempo', '7')
             ->set('kamar', [(string) $this->kamar('106')->id])->call('setujui')->assertHasNoErrors();
-        $r = $r->fresh();
+        $r = $this->bayarUangMukaInstansi($r);
 
         $l = $this->layar(['tab' => 'mendatang']);
         $k = $this->kartu($l, $r);

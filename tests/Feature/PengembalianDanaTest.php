@@ -75,13 +75,18 @@ class PengembalianDanaTest extends TestCase
         return $r->fresh();
     }
 
+    /** Pemesan lewat token yang sudah mengonfirmasi nomor WhatsApp (AksesReservasi::verifikasiHp). */
     private function batalkan(Reservation $r)
     {
+        $this->konfirmasiHp($r);
+
         return $this->post(route('reservasi.batal', ['kode' => $r->reservation_code]), ['t' => $r->access_token, 'alasan' => 'Jadwal berubah']);
     }
 
     private function kirimRekening(Reservation $r, array $isi)
     {
+        $this->konfirmasiHp($r);
+
         return $this->post(route('reservasi.rekening', ['kode' => $r->reservation_code]), $isi + ['t' => $r->access_token]);
     }
 
@@ -93,6 +98,8 @@ class PengembalianDanaTest extends TestCase
             ['payment_type' => 'qris'],
         ] as $i => $st) {
             $r = $this->dibayar($st, '08129911002'.$i);
+            // Pemesan yang sudah mengonfirmasi nomor WhatsApp (AksesReservasi::verifikasiHp)
+            $this->konfirmasiHp($r);
             $dp = $r->dpDibayar();
             $asal = Payment::where('midtrans_order_id', $r->awalanMidtrans().'-AAAA')->sole();
             Carbon::setTestNow('2026-10-07 09:00:00');
@@ -149,8 +156,8 @@ class PengembalianDanaTest extends TestCase
         $this->assertTrue(PengembalianDana::gagalOtomatis($refund));
         $this->get($r->urlStatus())->assertOk()->assertSee('Sedang diproses')->assertDontSee('Kirim data rekening')->assertDontSee('Isi rekening tujuan');
 
-        $layar = Livewire::actingAs($this->akun('fo'))->test(Pembayaran::class)->set('tab', 'refund')
-            ->assertSee('Refund Midtrans gagal')->assertSee('Coba refund lagi');
+        $layar = Livewire::actingAs($this->akun('manager'))->test(Pembayaran::class)->set('tab', 'refund')
+            ->assertSee('Midtrans gagal')->assertSee('Coba refund lagi');
         // Masih gagal: pesan tampil, tetap di antrean
         $layar->call('cobaLagi', $refund->id)->assertHasErrors('refund')->assertSee('Midtrans menolak pengembalian ini lagi.');
         $this->assertSame('pending', $refund->fresh()->status);
@@ -158,7 +165,7 @@ class PengembalianDanaTest extends TestCase
         $this->midtrans->gagal = false;
         $layar->call('cobaLagi', $refund->id)->assertHasNoErrors()->assertSee('Tidak ada dana yang perlu dikembalikan.');
         $refund->refresh();
-        $this->assertSame(['success', 'qris', 3], [$refund->status, $refund->method, (int) $refund->received_by]);
+        $this->assertSame(['success', 'qris', $this->akun('manager')->id], [$refund->status, $refund->method, (int) $refund->received_by]);
         $this->assertTrue(PengembalianDana::otomatis($refund));
         $this->assertCount(3, $this->midtrans->refund);
         $this->get($r->urlStatus())->assertOk()->assertSee('Dikembalikan ke GoPay pada 6 Okt 2026.');
@@ -186,22 +193,25 @@ class PengembalianDanaTest extends TestCase
             ->assertSee('Data rekening diterima. Dana dikirim ke BCA ****4321 a.n. Rizky Pratama.')->assertSee('Ubah rekening')->getContent();
         $this->assertStringNotContainsString('12345678904321', $html);
 
-        // Manager dan Front Office diberi tahu
+        // Hanya Manager yang diberi tahu (pengembalian dana diproses Manager)
         $pesan = "*PENGEMBALIAN DANA · RSV-0001*\nTamu sudah mengisi rekening tujuan. Pengembalian dana siap ditransfer.\n\n"
             ."*RINCIAN*\nJumlah: Rp".number_format($refund->amount, 0, ',', '.')."\nTujuan: BCA ****4321 a.n. Rizky Pratama";
-        foreach (['manager', 'fo'] as $peran) {
-            Http::assertSent(fn (Request $q) => $q['target'] === $this->akun($peran)->phone && str_starts_with($q['message'], $pesan));
-        }
+        Http::assertSent(fn (Request $q) => $q['target'] === $this->akun('manager')->phone && str_starts_with($q['message'], $pesan));
+        Http::assertNotSent(fn (Request $q) => $q['target'] === $this->akun('fo')->phone);
 
         // Tamu mengubah rekening selama belum dikembalikan
         $this->kirimRekening($r, ['bank' => 'Bank Jago', 'nomor_rekening' => '9988776655', 'nama_rekening' => 'Rizky Pratama'])->assertRedirect();
         $this->assertSame('Bank Jago', PengembalianDana::rekening($refund->fresh())['bank']);
-        $this->assertSame(1, substr_count((string) $refund->fresh()->note, 'Rekening tujuan:'));
+        // Rekening disimpan di kolom refund_*, tidak lagi di catatan
+        $this->assertSame(['Bank Jago', '9988776655', 'Rizky Pratama'], [$refund->fresh()->refund_bank_name, $refund->fresh()->refund_account_number, $refund->fresh()->refund_account_name]);
+        $this->assertStringNotContainsString('Rekening tujuan:', (string) $refund->fresh()->note);
 
-        // Staf (sehari kemudian): daftar tersamar, nomor lengkap hanya di formulir; tanggal transfer tidak boleh setelah hari ini
+        // Manager (sehari kemudian): rekening lengkap untuk ditransfer (Front Office tetap tersamar); tanggal transfer tidak boleh setelah hari ini
         Carbon::setTestNow('2026-10-08 09:00:00');
-        $layar = Livewire::actingAs($this->akun('fo'))->test(Pembayaran::class)->set('tab', 'refund')
-            ->assertSee('Bank Jago ****6655')->assertDontSee('9988776655')->assertSee('Tandai sudah ditransfer');
+        $layar = Livewire::actingAs($this->akun('manager'))->test(Pembayaran::class)->set('tab', 'refund')
+            ->assertSee('Transfer manual')->assertSee('9988776655')->assertSee('Tandai sudah ditransfer');
+        Livewire::actingAs($this->akun('fo'))->test(Pembayaran::class)->set('tab', 'refund')->assertSee('Bank Jago ****6655')->assertDontSee('9988776655');
+        $this->actingAs($this->akun('manager'));
         $layar->call('mulai', $refund->id, 'selesai')->assertSee('Bank Jago 9988776655')->assertSet('metodeRefund', 'bank_transfer')
             ->set('tanggalTransfer', '2026-10-09')->call('selesaikan')->assertHasErrors(['tanggalTransfer' => 'before_or_equal'])
             ->set('tanggalTransfer', '2026-10-07')->set('catatan', 'REF123456')->call('selesaikan')->assertHasNoErrors();
@@ -210,7 +220,8 @@ class PengembalianDanaTest extends TestCase
         $this->assertSame(['success', 'bank_transfer', '2026-10-07'], [$refund->status, $refund->method, $refund->paid_at->toDateString()]);
         $this->get($r->urlStatus())->assertOk()->assertSee('Sudah dikembalikan 7 Okt 2026')->assertSee('ke Bank Jago ****6655 a.n. Rizky Pratama')
             ->assertDontSee('Kirim data rekening');
-        Http::assertSent(fn (Request $q) => $q['target'] === '081299110022' && str_contains($q['message'], 'sudah kami transfer ke Bank Jago ****6655 a.n. Rizky Pratama pada 7 Okt 2026. Nomor bukti transfer: REF123456.'));
+        Http::assertSent(fn (Request $q) => $q['target'] === '081299110022' && str_contains($q['message'], 'pengembalian dana reservasi Anda sudah kami transfer.')
+            && str_contains($q['message'], "Tujuan: Bank Jago ****6655 a.n. Rizky Pratama\nTanggal: Rab, 7 Okt 2026\nNomor bukti transfer: REF123456"));
 
         // Sudah dikembalikan: rekening tidak bisa diubah lagi
         $this->kirimRekening($r, ['bank' => 'BCA', 'nomor_rekening' => '1234567890', 'nama_rekening' => 'Rizky Pratama'])
@@ -272,6 +283,6 @@ class PengembalianDanaTest extends TestCase
         $this->assertCount(2, $this->midtrans->refund);
         $this->assertSame([(int) round($lebih), 'Perubahan reservasi '.$b->reservation_code], [$this->midtrans->refund[1]['amount'], $this->midtrans->refund[1]['reason']]);
         $this->assertSame((float) $b->fresh()->stayInvoice->total_amount, (float) $b->fresh()->stayInvoice->paid_amount);
-        $this->get($b->urlStatus())->assertOk()->assertSee('Pengembalian dana')->assertSee('Dikembalikan ke GoPay pada 6 Okt 2026.');
+        $this->sebagaiTamu()->get($b->urlStatus())->assertOk()->assertSee('Pengembalian dana')->assertSee('Dikembalikan ke GoPay pada 6 Okt 2026.');
     }
 }

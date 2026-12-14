@@ -95,7 +95,7 @@
                                 @continue(! $s)
                                 <div class="grid grid-cols-1 gap-3 px-5 py-4 sm:px-6 lg:grid-cols-[1fr_260px] lg:items-center lg:gap-6" data-baris="{{ $kunci }}">
                                     <div class="min-w-0">
-                                        <label @if ($s->type !== 'time') for="atur-{{ $kunci }}" @endif class="block text-[14.5px] font-medium text-[#2B211A]">{{ $label }}</label>
+                                        <label @if ($s->type !== 'time') for="atur-{{ $kunci }}" @endif class="block text-[14.5px] font-medium text-[#2B211A]">{{ $label }} <x-tanda-wajib /></label>
                                         <p class="m-0 mt-0.5 line-clamp-2 text-[12.5px] leading-snug text-[#8C7764]" title="{{ $penjelasan }}">{{ $penjelasan }}</p>
                                         @if (in_array($kunci, ['reschedule_min_days', 'reschedule_max_days', 'cancellation_min_days'], true))
                                             <p class="m-0 mt-1 text-[12.5px] font-medium text-clay-600" x-text="saatIni('{{ $kunci }}')" data-saat-ini>{{ $teksSaatIni }}</p>
@@ -108,17 +108,17 @@
                                             <div class="relative [&_button.wt-input]:h-11 [&_button.wt-input]:rounded-xl [&_button.wt-input]:border-[#E5DACB] [&_button.wt-input]:bg-white [&_button.wt-input]:pr-16"
                                                  :class="beda('{{ $kunci }}') && '[&_button.wt-input]:!border-clay-500 [&_button.wt-input]:shadow-[0_0_0_3px_rgba(181,113,74,.14)]'">
                                                 <x-staf.jam :name="$kunci" :nilai="$s->value" :model="'isi.'.$kunci" :label="$label" :langkah="15"
-                                                            :galat="'pesan(\''.$kunci.'\')'" @change="hapus('{{ $kunci }}')" />
+                                                            :galat="'pesan(\''.$kunci.'\')'" @change="hapus('{{ $kunci }}')" wajib />
                                                 <span class="pointer-events-none absolute right-3.5 top-[22px] -translate-y-1/2 text-[13px] text-[#8C7764]">{{ $satuan }}</span>
                                             </div>
                                         @elseif ($s->type === 'string')
-                                            <input type="text" id="atur-{{ $kunci }}" name="{{ $kunci }}" value="{{ $s->value }}" x-model="isi.{{ $kunci }}" @input="hapus('{{ $kunci }}')" maxlength="{{ $maks }}"
+                                            <input type="text" id="atur-{{ $kunci }}" name="{{ $kunci }}" value="{{ $s->value }}" x-model="isi.{{ $kunci }}" @input="hapus('{{ $kunci }}')" maxlength="{{ $maks }}" aria-required="true"
                                                    class="wt-input {{ $isian }}" :class="[pesan('{{ $kunci }}') && 'is-invalid', beda('{{ $kunci }}') && '{{ $diubah }}']">
                                         @elseif ($satuan === 'Rp')
                                             {{-- Tampil 250.000; nilai yang dikirim tetap angka --}}
                                             <div class="relative">
                                                 <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[13px] text-[#8C7764]">Rp</span>
-                                                <input type="text" inputmode="numeric" id="atur-{{ $kunci }}" autocomplete="off" value="{{ number_format((float) $s->value, 0, ',', '.') }}"
+                                                <input type="text" inputmode="numeric" id="atur-{{ $kunci }}" autocomplete="off" value="{{ number_format((float) $s->value, 0, ',', '.') }}" aria-required="true"
                                                        :value="rupiah(isi.{{ $kunci }})" @input="ketikRupiah('{{ $kunci }}', $event)"
                                                        class="wt-input {{ $isian }} pl-10 tabular-nums" :class="[pesan('{{ $kunci }}') && 'is-invalid', beda('{{ $kunci }}') && '{{ $diubah }}']">
                                                 <input type="hidden" name="{{ $kunci }}" value="{{ $s->value }}" :value="isi.{{ $kunci }}">
@@ -126,7 +126,7 @@
                                         @else
                                             <div class="relative">
                                                 <input type="number" id="atur-{{ $kunci }}" name="{{ $kunci }}" value="{{ $s->value }}" x-model="isi.{{ $kunci }}" @input="hapus('{{ $kunci }}')"
-                                                       step="{{ $s->type === 'integer' ? 1 : 'any' }}" min="{{ $min ?? 0 }}" @if ($maks !== null) max="{{ $maks }}" @endif
+                                                       step="{{ $s->type === 'integer' ? 1 : 'any' }}" min="{{ $min ?? 0 }}" @if ($maks !== null) max="{{ $maks }}" @endif aria-required="true"
                                                        inputmode="{{ $s->type === 'integer' ? 'numeric' : 'decimal' }}"
                                                        class="wt-input {{ $isian }} {{ $padKanan }} {{ $tanpaPutar }} tabular-nums" :class="[pesan('{{ $kunci }}') && 'is-invalid', beda('{{ $kunci }}') && '{{ $diubah }}']">
                                                 <span class="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[13px] text-[#8C7764]">{{ $satuan }}</span>

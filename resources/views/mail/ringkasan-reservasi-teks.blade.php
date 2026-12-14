@@ -6,6 +6,10 @@
 @if ($kodeAtas)
 
 Kode reservasi: {!! $kode !!}
+@if ($qr ?? null)
+{!! \App\Support\QrReservasi::TEKS_WA !!}
+{!! $qr['url'] !!}
+@endif
 @endif
 @if ($uangMuka)
 

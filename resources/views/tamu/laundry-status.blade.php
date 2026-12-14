@@ -1,5 +1,7 @@
 @php
     use App\Models\Payment;
+    use App\Services\Layanan\LaundryService;
+    use App\Support\InfoLaundry;
 
     $rp = fn ($n) => 'Rp'.number_format((float) $n, 0, ',', '.');
     // Dari Cek Pesanan: lihat saja, token tidak boleh muncul di halaman ini
@@ -13,13 +15,16 @@
     $urutan = ['pending' => 0, 'in_progress' => 1, 'ready' => 2, 'delivered' => 3];
     $posisi = $urutan[$order->status] ?? -1;
     $langkah = [
-        ['Diterima', $menginap ? 'Dijemput dari kamar '.$kamar : 'Diantar ke resepsionis'],
+        ['Diterima', $menginap ? 'Diambil dari kamar '.$kamar : 'Diantar ke resepsionis'],
         ['Ditimbang', 'Dicuci dan disetrika'],
         [$menginap ? 'Siap diantar' : 'Siap diambil', $menginap ? 'Diantar ke kamar' : 'Ambil di resepsionis'],
         ['Selesai', 'Terima kasih'],
     ];
     $bayarBerhasil = $order->invoice?->payments->firstWhere('status', 'success');
     $pantau = ! $batal && $order->status !== 'delivered' && ! $bayar;
+    $menungguBayar = LaundryService::menungguBayar($order);
+    $selesaiKira = LaundryService::perkiraanSelesai($order);
+    $luarJam = $order->created_by === null && InfoLaundry::diLuarJam($order->order_date);
 @endphp
 
 <x-layouts.guest :title="$title">
@@ -39,10 +44,10 @@
         <div>
             <div class="wt-eyebrow">Laundry</div>
             <h1 class="mb-0 mt-1.5 font-display text-2xl font-extrabold tracking-[.02em] tabular-nums">{{ $order->order_code }}</h1>
-            <div class="mt-1 text-sm text-ink-500">{{ $order->order_date->translatedFormat('l, j F Y · H.i') }} WITA · {{ $menginap ? 'Kamar '.$kamar : 'Tamu luar' }}</div>
+            <div class="mt-1 text-sm text-ink-500">{{ $order->order_date->translatedFormat('l, j F Y · H.i') }} WITA · {{ $menginap ? 'Kamar '.$kamar : 'Tamu dari luar' }}</div>
         </div>
         @if ($urlNota)
-            <a href="{{ $urlNota }}" target="_blank" rel="noopener" class="inline-flex h-9 items-center gap-2 rounded-full bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900 hover:text-cream-50 hover:no-underline">Unduh nota (PDF)</a>
+            <a href="{{ $urlNota }}" target="_blank" rel="noopener" class="inline-flex h-9 items-center gap-2 rounded-full bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900 hover:text-cream-50 hover:no-underline">Unduh tagihan (PDF)</a>
         @endif
     </div>
 
@@ -56,11 +61,11 @@
                         :url-cek="route('pesanan.cek', array_filter(['kode' => $order->kodeUrl(), 't' => $hanyaLihat ? null : $order->access_token]))"
                         :jumlah="(int) $order->invoice->total_amount" :batas="$order->batasBayar()" :tagihan="$tagihan"
                         judul="Bayar laundry" label-jumlah="Tagihan laundry"
-                        keterangan="Atau bayar tunai saat {{ $menginap ? 'cucian diantar' : 'mengambil cucian' }}.">
+                        keterangan="Atau bayar tunai/QRIS di resepsionis. Cucian kami kerjakan setelah tagihan dibayar.">
             <dl class="m-0 mt-5 flex flex-col gap-1.5 border-t border-cream-300 pt-4 text-xs">
                 <div class="flex justify-between gap-3"><dt class="text-ink-500">{{ $item?->service?->name }}</dt><dd class="m-0 text-right font-semibold">{{ $item?->note }}</dd></div>
                 <div class="flex justify-between gap-3"><dt class="text-ink-500">Harga</dt><dd class="m-0 font-semibold tabular-nums">{{ $rp($item?->unit_price) }}/kg</dd></div>
-                <div class="flex justify-between gap-3"><dt class="text-ink-500">Nomor nota</dt><dd class="m-0 font-semibold tabular-nums">{{ $order->invoice->invoice_number }}</dd></div>
+                <div class="flex justify-between gap-3"><dt class="text-ink-500">Nomor tagihan</dt><dd class="m-0 font-semibold tabular-nums">{{ $order->invoice->invoice_number }}</dd></div>
             </dl>
         </x-bayar-online>
     @else
@@ -71,13 +76,13 @@
             <div class="font-display text-base font-bold">{{ $label }}</div>
             <p class="mb-0 mt-1 text-sm text-ink-900/80">
                 @switch($order->status)
-                    @case('pending') {{ $menginap ? 'Petugas kami segera menjemput cucian ke kamar '.$kamar.'.' : 'Antar cucian ke resepsionis Wisma Trans. Kami menimbangnya lalu mengirim tagihan ke WhatsApp Anda.' }} @break
-                    @case('in_progress') Cucian sedang dicuci, perkiraan selesai {{ $order->updated_at->copy()->addDay()->translatedFormat('l, j M · H.i') }} WITA. @break
-                    @case('ready') {{ $menginap ? 'Petugas kami segera mengantar cucian ke kamar Anda.' : 'Silakan ambil di resepsionis Wisma Trans.' }} @break
+                    @case('pending') {{ $luarJam ? InfoLaundry::teksLuarJam($menginap, $kamar) : ($menginap ? 'Petugas kami segera mengambil cucian ke kamar '.$kamar.'.' : 'Antar cucian ke resepsionis Wisma Trans. Kami menimbang cucian Anda, lalu mengirim tagihan ke WhatsApp Anda.') }} @break
+                    @case('in_progress') @if ($menungguBayar) Cucian sudah ditimbang. Mohon dibayar agar cucian segera kami kerjakan. @else Cucian sedang dicuci.@if ($selesaiKira) Perkiraan selesai {{ $selesaiKira->translatedFormat('l, j M · H.i') }} WITA.@endif @endif @break
+                    @case('ready') {{ $menginap ? 'Petugas kami segera mengantar cucian ke kamar Anda.' : 'Cucian Anda siap diambil di resepsionis Wisma Trans. '.InfoLaundry::BATAS_SIMPAN }} @break
                     @case('delivered') Terima kasih sudah memakai layanan laundry Wisma Trans. @break
                     @default Pesanan laundry ini dibatalkan.
                 @endswitch
-                @if ($kunci === 'belum-bayar' && ! $bayar) Tagihan dibayar tunai saat {{ $menginap ? 'cucian diantar' : 'mengambil cucian' }}. @endif
+                @if ($kunci === 'belum-bayar' && ! $bayar) Anda juga bisa membayar tunai/QRIS di resepsionis. @endif
             </p>
         </div>
     @endif
@@ -132,7 +137,7 @@
                 </div>
             </div>
             @if ($perkiraan)
-                <div class="border-t border-cream-300 px-5 py-2.5 text-xs text-ink-500">Hanya perkiraan; tagihan mengikuti hasil timbang (minimal {{ \App\Services\Layanan\LaundryService::kg(\App\Services\Layanan\LaundryService::MIN_KG) }}).</div>
+                <div class="border-t border-cream-300 px-5 py-2.5 text-xs text-ink-500">Ini hanya perkiraan. Tagihan akhir mengikuti hasil timbang, minimal {{ \App\Services\Layanan\LaundryService::kg(\App\Services\Layanan\LaundryService::MIN_KG) }}.</div>
             @endif
             @if ($order->note)
                 <div class="border-t border-cream-300 px-5 py-3 text-sm"><span class="text-ink-500">Catatan:</span> {{ $order->note }}</div>
@@ -141,7 +146,7 @@
                 <span class="text-ink-500">Pembayaran</span>
                 <span class="font-semibold">
                     @if ($order->payment_mode === 'charge_to_room')
-                        Ditagihkan ke kamar {{ $kamar }}
+                        Digabung ke tagihan kamar {{ $kamar }}
                     @elseif ($bayarBerhasil)
                         Lunas · {{ $bayarBerhasil->labelMetode() }}
                     @elseif ($order->invoice)

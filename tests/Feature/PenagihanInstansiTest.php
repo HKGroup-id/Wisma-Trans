@@ -13,6 +13,7 @@ use App\Models\Hall;
 use App\Models\HallBooking;
 use App\Models\Institution;
 use App\Models\Invoice;
+use App\Models\InvoiceItem;
 use App\Models\Reservation;
 use App\Models\User;
 use App\Notifications\PesanReservasi;
@@ -91,7 +92,14 @@ class PenagihanInstansiTest extends TestCase
     {
         $layanan = app(ReservasiService::class);
         $r = $layanan->ajukanInstansi($i->primaryContact, $i, CarbonImmutable::parse($masuk), CarbonImmutable::parse($keluar), 1, 'Proyek jaringan', null);
+        // Skema kredit: instansi terverifikasi dan pengajuan bersurat (Institution::bolehKredit)
+        $i->update(['verified_at' => now()]);
+        $this->picOtomatisDikonfirmasi($i);
+        $this->lampirkanSurat($r);
+        $r->load('request');
         $layanan->setujui($r, $i, [['room_id' => $this->kamar($kamar)->id, 'price' => 300000]], null, 'satu_nota', null, $this->akun('manager'));
+        // Semua reservasi instansi membayar uang muka setelah disetujui
+        $this->bayarUangMukaInstansi($r);
         $layanan->checkIn($r->fresh(), [], false, null, $this->akun('fo'), $r->fresh()->kodeBuktiMentah());
 
         return $r->fresh();
@@ -240,30 +248,38 @@ class PenagihanInstansiTest extends TestCase
 
     public function test_P05_nota_aula_instansi_tepat_sekali_dan_upfront_sebelum_acara(): void
     {
+        // Penagihan harian tidak lagi membuat nota aula (jalur lama "tagihkan ke instansi tanpa reservasi" dihapus)
         $jt = $this->instansi('due_after_checkout', jatuhTempo: 10);
         $selesai = $this->aula($jt, '2026-10-03 08:00:00', '2026-10-03 16:00:00', 'completed');
-        $nanti = $this->aula($jt, '2026-10-20 08:00:00', '2026-10-20 16:00:00');
-        $bulanan = $this->instansi('monthly_fixed_date', 25, nama: 'Dinas Kesehatan');
-        $aulaBulanan = $this->aula($bulanan, '2026-10-04 08:00:00', '2026-10-04 12:00:00');
-
         $this->harian();
-        $this->harian();
-        $nota = Invoice::find($selesai->fresh()->invoice_id);
-        $this->assertSame(['hall', 'credit', $jt->id, '2026-10-13', 2500000.0],
-            [$nota->invoice_type, $nota->payment_term, $nota->institution_id, $nota->due_date->toDateString(), (float) $nota->total_amount]);
-        $this->assertNull($nanti->fresh()->invoice_id);
-        $this->assertSame(['credit', null], [$aulaBulanan->fresh()->invoice->payment_term, $aulaBulanan->fresh()->invoice->due_date]);
-        $this->assertSame(2, Invoice::where('invoice_type', 'hall')->count());
+        $this->assertNull($selesai->fresh()->invoice_id);
+        $this->assertSame(0, Invoice::where('invoice_type', 'hall')->count());
 
-        // Bayar di muka: nota langsung begitu disetujui, jatuh tempo sehari sebelum acara
-        $muka = $this->instansi('upfront', nama: 'PT Vale Indonesia');
+        // Instansi yang sedang menginap pada tanggal acara: ikut tagihan reservasi, tanpa nota aula dan tanpa uang muka
+        $i = $this->instansi('due_after_checkout', jatuhTempo: 10, nama: 'PT Vale Indonesia');
+        $r = $this->menginap($i, '2026-10-06', '2026-10-20');
         $hall = Hall::firstOrCreate(['name' => 'Aula Utama'], ['capacity' => 150, 'is_active' => true]);
-        $b = app(AulaService::class)->ajukan($muka->primaryContact, $hall, CarbonImmutable::parse('2026-10-24 08:00'), CarbonImmutable::parse('2026-10-24 15:00'), 80, 'Pelatihan', null);
-        app(AulaService::class)->setujui($b, 3000000, $muka, null, $this->akun('manager'));
-        $n = $b->fresh()->invoice;
-        $this->assertSame(['immediate', '2026-10-23', $muka->id, 3000000.0], [$n->payment_term, $n->due_date->toDateString(), $n->institution_id, (float) $n->total_amount]);
-        $this->harian();
-        $this->assertSame(1, Invoice::where('institution_id', $muka->id)->count());
+        $b = app(AulaService::class)->ajukan($i->primaryContact, $hall, CarbonImmutable::parse('2026-10-14 08:00'), CarbonImmutable::parse('2026-10-14 15:00'), 80, 'Pelatihan', null);
+        $calon = AulaService::reservasiInstansi($i->primaryContact, $b->start_at, $b->end_at);
+        $this->assertSame([$r->id], $calon->pluck('id')->all());
+        app(AulaService::class)->setujui($b, 3000000, $calon->first(), null, $this->akun('manager'));
+        $b->refresh();
+        $this->assertSame(['confirmed', $r->id, null], [$b->status, $b->reservation_id, $b->invoice_id]);
+        $this->assertSame('reservasi', AulaService::jadwalBayar($b)['tahap']);
+        $baris = InvoiceItem::where('item_type', 'hall')->sole();
+        $this->assertSame([$r->id, 3000000.0], [$baris->invoice->reservation_id, (float) $baris->subtotal]);
+        // Batal: baris sewa aula keluar dari nota reservasi
+        app(AulaService::class)->batalkan($b, 'Acara diundur', $this->akun('manager'));
+        $this->assertSame(0, InvoiceItem::where('item_type', 'hall')->count());
+
+        // Bayar langsung (instansi tanpa reservasi): nota aula sendiri dengan uang muka 50% lalu pelunasan H-1 pukul 12.00
+        $muka = $this->instansi('upfront', nama: 'Dinas Kesehatan');
+        $b2 = app(AulaService::class)->ajukan($muka->primaryContact, $hall, CarbonImmutable::parse('2026-10-24 08:00'), CarbonImmutable::parse('2026-10-24 15:00'), 80, 'Pelatihan', null);
+        app(AulaService::class)->setujui($b2, 3000000, null, null, $this->akun('manager'));
+        $j = AulaService::jadwalBayar($b2->fresh());
+        $this->assertSame(['bertahap', 'dp', 1500000.0, '2026-10-09 12:00', '2026-10-23 12:00'],
+            [$j['skema'], $j['tahap'], $j['nominal'], $j['batas_uang_muka']->format('Y-m-d H:i'), $j['batas_lunas']->format('Y-m-d H:i')]);
+        $this->assertSame(['hall', 'immediate', 3000000.0], [$b2->fresh()->invoice->invoice_type, $b2->fresh()->invoice->payment_term, (float) $b2->fresh()->invoice->total_amount]);
     }
 
     /* ---------------- 6. Menginap panjang ---------------- */

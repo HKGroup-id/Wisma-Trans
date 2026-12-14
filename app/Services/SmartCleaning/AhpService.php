@@ -54,8 +54,10 @@ class AhpService
 
     /**
      * Hitung ulang bobot dan konsistensi dari matriks perbandingan:
-     * bobot = rata-rata baris matriks yang dinormalisasi per kolom; λmax = rata-rata (A·w)ᵢ / wᵢ;
-     * CI = (λmax − n) / (n − 1); CR = CI / RI.
+     * bobot w = rata-rata baris matriks yang dinormalisasi per kolom; λ maks = Σ (jumlah kolom × bobot), yaitu
+     * Σⱼ jumlahKolom[j] × w[j]; CI = (λ maks − n) / (n − 1); CR = CI / RI.
+     * Matriks data awal [[1, 3, 5], [1/3, 1, 2], [1/5, 1/2, 1]]: bobot 0,647947 / 0,229871 / 0,122182,
+     * λ maks 3,005395, CI 0,002697, CR 0,004650.
      *
      * @return array{bobot: array<int, float>, lambda_max: float, ci: float, ri: float, cr: float, matriks: list<list<float>>, kriteria: list<int>}
      */
@@ -80,15 +82,11 @@ class AhpService
             $w[$i] = $s / $n;
         }
 
+        // λ maks = Σ (jumlah kolom × bobot)
         $lambda = 0.0;
-        for ($i = 0; $i < $n; $i++) {
-            $aw = 0.0;
-            for ($j = 0; $j < $n; $j++) {
-                $aw += $a[$i][$j] * $w[$j];
-            }
-            $lambda += $aw / $w[$i];
+        for ($j = 0; $j < $n; $j++) {
+            $lambda += $jumlahKolom[$j] * $w[$j];
         }
-        $lambda /= $n;
 
         $ci = $n > 1 ? ($lambda - $n) / ($n - 1) : 0.0;
         $ri = self::RI[$n] ?? 1.49;

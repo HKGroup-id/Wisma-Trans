@@ -10,7 +10,6 @@ use App\Services\Notifikasi\WhatsAppService;
 use App\Services\Reservasi\ReservasiService;
 use App\Support\IzinCekPesanan;
 use App\Support\KontakWisma;
-use App\Support\PesananPerangkat;
 use App\Support\TeksWa;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,9 +24,8 @@ use Throwable;
 /**
  * Halaman pesanan LIHAT SAJA dari Cek Pesanan (reservasi, makanan, laundry). Hanya tampil bila izin lihat di session
  * masih berlaku (IzinCekPesanan, 30 menit); token akses tidak pernah dikirim ke peramban. Batal dan ubah tanggal tetap
- * lewat tautan bertoken dari WhatsApp/email, perangkat yang dipakai saat memesan (token di cookie, langsung diarahkan ke
- * halaman penuh), atau akun pemilik; tamu bisa meminta tautan kelola dikirim ulang ke WhatsApp atau email pemesan yang
- * tersimpan.
+ * lewat tautan bertoken dari WhatsApp/email atau akun pemilik; tamu bisa meminta tautan kelola dikirim ulang ke WhatsApp
+ * atau email pemesan yang tersimpan. Tidak ada riwayat pesanan di peramban (keputusan bimbingan: seperti tiket pesawat).
  */
 class CekPesananLihatController extends Controller
 {
@@ -36,7 +34,7 @@ class CekPesananLihatController extends Controller
 
     public function show(string $jenis, string $kode): View|RedirectResponse
     {
-        // Perangkat yang dipakai saat memesan (token cocok di cookie) atau akun pemilik: langsung halaman penuh
+        // Akun pemilik yang sedang masuk: langsung halaman penuh
         if (($ada = $this->cari($jenis, $kode)) && ($url = self::urlPenuh($ada))) {
             return redirect()->to($url);
         }
@@ -108,17 +106,12 @@ class CekPesananLihatController extends Controller
     }
 
     /**
-     * Halaman penuh untuk pesanan ini bila peramban ini berhak tanpa tautan: token di cookie perangkat masih cocok
-     * (PesananPerangkat::tokenBerlaku) atau pengguna yang masuk adalah pemiliknya. Selain itu null (tetap lihat saja).
+     * Halaman penuh hanya bila pengguna yang masuk adalah pemilik pesanan. Selain itu null (tetap lihat saja): tidak ada
+     * token yang diingat peramban, jadi perangkat bersama tidak bisa membuka pesanan tamu sebelumnya.
      */
     public static function urlPenuh(Reservation|ServiceOrder $p): ?string
     {
-        $pemilik = Auth::check() && $p->customer?->user_id === Auth::id();
-        $token = $p instanceof Reservation
-            ? PesananPerangkat::tokenBerlaku('kamar', $p->reservation_code)
-            : PesananPerangkat::tokenBerlaku('layanan', $p->order_code);
-
-        return $pemilik || $token ? $p->urlStatus() : null;
+        return Auth::check() && $p->customer?->user_id === Auth::id() ? $p->urlStatus() : null;
     }
 
     /** "r***@gmail.com" */
@@ -145,22 +138,6 @@ class CekPesananLihatController extends Controller
 
         return "Halo {$nama}, ini tautan untuk {$untuk}:\n{$p->urlStatus()}\n\n"
             .'Abaikan pesan ini bila Anda tidak memintanya. Jangan bagikan tautan ini kepada orang lain.';
-    }
-
-    /**
-     * Tab "Pesanan terakhir": pesanan lihat saja yang tercatat di cookie terenkripsi peramban ini (hanya bisa dibuat
-     * server setelah pencarian berhasil) mendapat izin lihat baru, lalu dibuka di halaman lihat saja.
-     */
-    public function bukaPerangkat(string $jenis, string $kode): RedirectResponse
-    {
-        $pesanan = $this->cari($jenis, $kode);
-        $kodeAsli = $pesanan instanceof Reservation ? $pesanan->reservation_code : $pesanan?->order_code;
-        if (! $pesanan || ! PesananPerangkat::ada($jenis === 'reservasi' ? 'kamar' : 'layanan', $kodeAsli)) {
-            return redirect()->route('cek')->with('error', 'Pesanan ini tidak ada di daftar pesanan terakhir. Cari ulang dengan kode pesanan.');
-        }
-        IzinCekPesanan::beri($jenis, $kodeAsli);
-
-        return redirect()->route('cek.lihat', ['jenis' => $jenis, 'kode' => $kode]);
     }
 
     /** Pesanan jenis itu yang izin lihatnya masih berlaku; null bila tidak ada atau izin berakhir. */

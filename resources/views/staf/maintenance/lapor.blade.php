@@ -38,8 +38,8 @@
         <input type="hidden" name="lokasi" :value="lokasi">
 
         {{-- Lokasi --}}
-        <x-staf.field nama="lokasi" label="Lokasi" tag="div">
-            <div class="inline-flex rounded-md border border-cream-300 bg-cream-100 p-0.5" role="radiogroup" aria-label="Lokasi kerusakan">
+        <x-staf.field nama="lokasi" label="Lokasi" wajib tag="div">
+            <div class="inline-flex rounded-md border border-cream-300 bg-cream-100 p-0.5" role="radiogroup" aria-label="Lokasi kerusakan" aria-required="true">
                 @foreach (['kamar' => 'Kamar', 'area' => 'Area umum'] as $v => $l)
                     <button type="button" role="radio" :aria-checked="lokasi === '{{ $v }}'" @click="lokasi = '{{ $v }}'; unit = ''; hapus('unit')"
                             :class="lokasi === '{{ $v }}' ? 'bg-brown-800 text-cream-50 shadow-wt-xs' : 'bg-transparent text-ink-500 hover:text-ink-900'"
@@ -50,22 +50,22 @@
 
         <div class="grid gap-4 sm:grid-cols-2">
             <div x-show="lokasi === 'kamar'">
-                <x-staf.field nama="room_id" label="Nomor kamar" tag="div">
+                <x-staf.field nama="room_id" label="Nomor kamar" wajib tag="div">
                     <x-staf.pilih name="room_id" model="room_id" label="Nomor kamar" galat="pesan('room_id')"
-                                  :pilihan="['' => 'Pilih kamar'] + collect($kamar)->mapWithKeys(fn ($k) => [$k['id'] => 'Kamar '.$k['nomor'].' · '.$k['label']])->all()"
+                                  :pilihan="['' => 'Pilih kamar'] + collect($kamar)->mapWithKeys(fn ($k) => [$k['id'] => 'Kamar '.$k['nomor'].' · '.$k['label']])->all()" wajib
 />
                 </x-staf.field>
             </div>
             <div x-show="lokasi === 'area'" x-cloak>
-                <x-staf.field nama="area_label" label="Area" tag="div">
+                <x-staf.field nama="area_label" label="Area" wajib tag="div">
                     <x-staf.pilih name="area_label" model="area_label" label="Area" galat="pesan('area_label')"
-                                  :pilihan="['' => 'Pilih area'] + collect($area)->mapWithKeys(fn ($a) => [$a => $a])->all()" />
+                                  :pilihan="['' => 'Pilih area'] + collect($area)->mapWithKeys(fn ($a) => [$a => $a])->all()" wajib />
                 </x-staf.field>
             </div>
 
-            <x-staf.field nama="unit" label="Unit fasilitas" tag="div">
+            <x-staf.field nama="unit" label="Unit fasilitas" wajib tag="div">
                 <x-staf.pilih name="unit" model="unit" label="Unit fasilitas" galat="pesan('unit')" sumber="opsiUnit"
-                              x-on:change="hapus('unit')" />
+                              x-on:change="hapus('unit')" wajib />
             </x-staf.field>
         </div>
 
@@ -91,15 +91,15 @@
                class="mb-0 mt-2 whitespace-pre-line text-xs font-medium text-status-dirty"></p>
         </div>
 
-        <x-staf.field nama="deskripsi" label="Deskripsi kerusakan">
+        <x-staf.field nama="deskripsi" label="Deskripsi kerusakan" wajib>
             <textarea name="deskripsi" x-model="deskripsi" @input="hapus('deskripsi')" rows="4" maxlength="1000"
-                      placeholder="Tulis gejalanya, misalnya: AC tidak dingin, AC menetes air, AC tidak menyala." class="wt-input" :class="pesan('deskripsi') && 'is-invalid'"></textarea>
+                      placeholder="Tulis gejalanya, misalnya: AC tidak dingin, AC menetes air, AC tidak menyala." aria-required="true" class="wt-input" :class="pesan('deskripsi') && 'is-invalid'"></textarea>
             <span class="mt-1 block text-right text-[11px] tabular-nums text-ink-500" x-text="deskripsi.length + ' / 1000'"></span>
         </x-staf.field>
 
-        <x-staf.field nama="priority" label="Prioritas" tag="div">
+        <x-staf.field nama="priority" label="Prioritas" wajib tag="div">
             <input type="hidden" name="priority" :value="priority">
-            <div class="grid grid-cols-3 gap-2 sm:max-w-[420px]" role="radiogroup" aria-label="Prioritas">
+            <div class="grid grid-cols-3 gap-2 sm:max-w-[420px]" role="radiogroup" aria-label="Prioritas" aria-required="true">
                 @foreach (['low' => ['Rendah', 'Bisa menunggu'], 'medium' => ['Sedang', 'Perlu segera'], 'high' => ['Tinggi', 'Mengganggu tamu']] as $v => [$l, $k])
                     <button type="button" role="radio" :aria-checked="priority === '{{ $v }}'" @click="priority = '{{ $v }}'"
                             :class="priority === '{{ $v }}' ? '{{ $v === 'high' ? 'border-status-dirty bg-[rgba(212,81,74,.08)] text-status-dirty' : 'border-clay-500 bg-[rgba(181,113,74,.08)] text-clay-600' }}' : 'border-cream-300 text-ink-900 hover:border-cream-400'"

@@ -65,17 +65,20 @@ class TautanLayananBuktiTest extends TestCase
     /** Pengajuan instansi dari situs, disetujui Manager dengan dua kamar untuk hari ini. */
     private function instansi(): Reservation
     {
+        $this->instansiTerverifikasi('PT PLN UP3 Palopo');
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => 'PT PLN UP3 Palopo', 'name' => 'Fajar Nugroho', 'phone' => '081455500006', 'email' => 'fajar@pln.test',
+            'instansi' => 'PT PLN UP3 Palopo', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006', 'email' => 'fajar@pln.test',
             'masuk' => '2026-10-06', 'keluar' => '2026-10-08', 'jumlah' => 2, 'peserta' => 4,
         ])->assertRedirect();
         $r = Reservation::latest('id')->first();
+        $this->lampirkanSurat($r);
         Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)->call('open', $r->id, 'setuju')
-            ->set('pilihan', 'baru')->set('alamatBaru', 'Jl. Andi Djemma No. 1, Palopo')->set('skema', 'due_after_checkout')->set('jatuhTempo', '7')
+            ->set('skema', 'due_after_checkout')->set('jatuhTempo', '7')
             ->set('kamar', [(string) $this->kamar('106')->id, (string) $this->kamar('107')->id])->call('setujui')->assertHasNoErrors();
         auth()->logout();
 
-        return $r->fresh();
+        return $this->bayarUangMukaInstansi($r);
     }
 
     private function checkIn(Reservation $r, ?string $kodeBukti = null)
@@ -111,6 +114,7 @@ class TautanLayananBuktiTest extends TestCase
         // Dua pra-pesan terjadwal (hari ini 18.30, besok 07.00) dibuat lewat token reservasi
         $menu = Service::create(['code' => 'NSG01', 'name' => 'Nasi Goreng', 'category' => 'fnb', 'menu_group' => 'Makanan Utama',
             'department' => 'fnb', 'unit' => 'porsi', 'price' => 35000, 'is_active' => true]);
+        $this->konfirmasiHp($r);
         foreach (['2026-10-06 18:30', '2026-10-07 07:00'] as $jadwal) {
             $this->postJson(route('resto.pesan'), ['items' => [['id' => $menu->id, 'qty' => 1]], 'serving_type' => 'room_service', 'tagih' => 'kamar',
                 'reservasi' => $r->reservation_code, 't' => $r->access_token, 'reservation_room_id' => $r->kamarBerlaku()->first()->id, 'jadwal' => $jadwal])->assertOk();
@@ -198,8 +202,8 @@ class TautanLayananBuktiTest extends TestCase
             && str_contains((string) $q['message'], 'Laundry dapat dipesan setelah check-in.'));
         // Kirim ulang bukti dari staf juga memuat tautan reservasi dan Pesan makanan
         $bukti = app(NotifikasiReservasi::class)->teksBukti($r);
-        $this->assertStringContainsString('Lihat reservasi: '.$r->urlStatus(), $bukti);
-        $this->assertStringContainsString('Pesan makanan: '.$r->urlPesanMakanan(), $bukti);
+        $this->assertStringContainsString("Lihat reservasi:\n".$r->urlStatus(), $bukti);
+        $this->assertStringContainsString("Pesan makanan:\n".$r->urlPesanMakanan(), $bukti);
 
         // Reservasi langsung yang belum check-in: tautan halaman reservasi dan Pesan makanan ke WhatsApp tamu
         $langsung = app(ReservasiService::class)->buatLangsung(Customer::create(['full_name' => 'Hasan Basri', 'phone' => '081322006677']),

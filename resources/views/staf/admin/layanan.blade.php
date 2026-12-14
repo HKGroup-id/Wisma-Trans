@@ -107,7 +107,7 @@
     <div id="isi-rekomendasi" role="tabpanel" aria-labelledby="tab-rekomendasi" x-show="tab === 'rekomendasi'" @if ($tabAwal !== 'rekomendasi') x-cloak @endif data-tab-rekomendasi>
         @if (! $adaRekomendasi)
             <div class="wt-card rounded-xl px-6 py-10 text-center text-sm text-ink-500">
-                Penanda rekomendasi belum tersedia di basis data ini. Jalankan <span class="font-mono">database/sql/2026-11-08-menu-rekomendasi.sql</span> lebih dulu.
+                Penanda rekomendasi belum tersedia di basis data ini. Kolom <span class="font-mono">services.is_recommended</span> belum ada; lihat <span class="font-mono">database/sql/struktur.sql</span>.
             </div>
         @else
             @php

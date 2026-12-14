@@ -80,11 +80,13 @@ final class StatusTamu
     /** Halaman Pesanan saya: satu butir per pesanan, "Laundry LDY-0004: Siap diambil." @return array{versi: string, butir: array<string, string>} */
     public static function akun(User $user): array
     {
-        $butir = PesananAkun::untuk($user)
+        $pesanan = PesananAkun::untuk($user);
+        $butir = $pesanan
             ->mapWithKeys(fn ($p) => [$p['kode'] => (PesananAkun::JENIS[$p['jenis']] ?? 'Pesanan').' '.$p['kode'].': '.$p['label'].'.'])
             ->all();
 
-        return self::hasil([$butir], $butir);
+        // Pesanan saya dipantau hanya selama ada pesanan aktif (belum dibayar, atau sedang diproses/siap/diantar/menginap)
+        return self::hasil([$butir], $butir) + ['aktif' => $pesanan->whereIn('keadaan', PesananAkun::AKTIF)->isNotEmpty()];
     }
 
     /** @return array{versi: string, butir: array<string, string>} */

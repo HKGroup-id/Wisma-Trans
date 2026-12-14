@@ -64,6 +64,12 @@ class RingkasanReservasi extends Mailable
             EmailRingkasan::isi($r, EmailRingkasan::DISETUJUI, adaLampiran: $lampiran !== null), $lampiran);
     }
 
+    /** Reservasi langsung (FO) tersimpan dan terkonfirmasi: bukti reservasi dengan QR ke pemesan. */
+    public static function langsung(Reservation $r): self
+    {
+        return new self("Reservasi {$r->reservation_code} terkonfirmasi · ".PesanBagikan::tanggalSingkat($r), EmailRingkasan::isi($r, EmailRingkasan::LANGSUNG));
+    }
+
     /** Pengajuan instansi ditolak: ke narahubung, dengan alasan dan tombol ajukan kembali. */
     public static function ditolak(Reservation $r, string $alasan): self
     {

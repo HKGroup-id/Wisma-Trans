@@ -25,9 +25,15 @@
 
     // Langkah progres (tiga tahap): Bayar → Disiapkan dapur → tahap akhir sesuai penyajian. $aktif = indeks langkah yang
     // sedang berjalan; 3 = semua selesai. Tagihan kamar mulai dari langkah 2 (langkah 1 selesai: "Ditagihkan ke kamar").
+    // Langkah dapur (ServiceOrder::terjadwalBelumMulai, sama dengan Pesanan saya): "Disiapkan dapur" hanya saat dapur
+    // memproses; sebelum itu "Terjadwal" (pesan nanti yang waktunya belum tiba) atau "Antre dapur".
     $langkah = [
         $tagihKamar ? ['Ditagihkan ke kamar', 'Kamar'] : ['Bayar', 'Bayar'],
-        ['Disiapkan dapur', 'Dapur'],
+        match (true) {
+            $order->status !== 'pending' => ['Disiapkan dapur', 'Dapur'],
+            $order->terjadwalBelumMulai() => ['Terjadwal', 'Jadwal'],
+            default => ['Antre dapur', 'Antre'],
+        },
         match (true) {
             $antar => ['Diantar ke kamar', 'Antar'],
             $ambil => ['Siap diambil', 'Ambil'],
@@ -42,7 +48,7 @@
     };
 
     // Pesan nanti / pra-pesan: label Terjadwal sampai mulai disiapkan; batal sendiri hanya tagihan kamar, 60 menit sebelumnya
-    $terjadwal = JadwalResto::terjadwal($order) && $order->status === 'pending' && ! $batal;
+    $terjadwal = $order->terjadwalBelumMulai() && ! $batal;
     $waktuJadwal = JadwalResto::teks($order->order_date);
     $praPesan = $order->reservationRoom?->reservation && $order->reservationRoom->reservation->status === 'confirmed';
     // Dibatalkan tamu sendiri (penanda di catatan); selain itu pembatalan oleh restoran atau sistem
@@ -81,7 +87,7 @@
         $order->status === 'in_progress' => ['Pesanan sedang disiapkan', 'Dapur sedang menyiapkan pesanan Anda. Halaman ini diperbarui otomatis.', 'available'],
         $order->status === 'delivered' => ['Pesanan selesai', 'Terima kasih sudah memesan di Wisma Trans.', 'available'],
         $tagihKamar => ['Pesanan diterima', 'Pesanan Anda masuk antrean dapur dan ditagihkan ke kamar '.$nomorKamar.'. Halaman ini diperbarui otomatis.', 'available'],
-        $order->status === 'pending' && $dibayar => ['Pembayaran diterima', 'Pembayaran diterima. Pesanan sedang disiapkan dapur. Halaman ini diperbarui otomatis.', 'available'],
+        $order->status === 'pending' && $dibayar => ['Pembayaran diterima', 'Pembayaran diterima. Pesanan masuk antrean dapur. Halaman ini diperbarui otomatis.', 'available'],
         default => ['Pembayaran berhasil', 'Pesanan Anda masuk antrean dapur. Halaman ini diperbarui otomatis.', 'available'],
     };
     $gaya = [
@@ -204,7 +210,7 @@
     @else
         {{-- Status utama --}}
         <div class="rounded-lg border px-5 py-4 {{ $gaya }}" role="status">
-            <div class="font-display text-base font-bold">{{ $judul }}</div>
+            <div class="font-display text-base font-bold" @if ($judul === 'Terjadwal') data-label-terjadwal @endif>{{ $judul }}</div>
             <p class="mb-0 mt-1 text-sm text-ink-900/80">{{ $pesan }}</p>
             @if ($waktuTamu)
                 <p class="mb-0 mt-2 font-display text-[15px] font-bold text-ink-900" data-perkiraan-siap>{{ $waktuTamu }}</p>

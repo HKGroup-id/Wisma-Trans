@@ -3,13 +3,13 @@
 namespace App\Services\Keuangan;
 
 use App\Models\BillingStatement;
-use App\Models\HallBooking;
 use App\Models\Institution;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\Reservation;
 use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Services\Reservasi\FolioService;
+use App\Services\Reservasi\ReservasiService;
 use App\Support\Nomor;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -139,11 +139,10 @@ class PiutangService
 
     /* ======================== Tugas harian (penagihan:harian) ======================== */
 
-    /** @return array{overdue: int, aula: int, periode: int, bulanan: int} */
+    /** @return array{overdue: int, periode: int, bulanan: int} */
     public function harian(): array
     {
         return [
-            'aula' => $this->notaAula(),
             'periode' => $this->notaPeriode(),
             'bulanan' => app(TagihanBulananService::class)->susunOtomatis(),
             'overdue' => $this->tandaiOverdue(),
@@ -158,64 +157,6 @@ class PiutangService
 
         return $n + BillingStatement::whereIn('status', ['issued', 'partially_paid'])
             ->whereDate('due_date', '<', today())->whereColumn('paid_amount', '<', 'total_amount')->update(['status' => 'overdue']);
-    }
-
-    /** Sewa aula instansi yang belum bernota (bayar di muka: segera; skema lain: setelah acara selesai). */
-    public function notaAula(): int
-    {
-        return HallBooking::with('customer.institution')->whereIn('status', ['confirmed', 'completed'])->whereNull('invoice_id')
-            ->where('rental_price', '>', 0)->whereHas('customer', fn ($c) => $c->whereNotNull('institution_id'))->get()
-            ->filter(fn (HallBooking $b) => $this->buatNotaAula($b) !== null)->count();
-    }
-
-    /**
-     * Nota sewa aula yang ditagihkan ke instansi penyewa. Bayar di muka (upfront): nota langsung, jatuh tempo sehari
-     * sebelum acara, dibuat begitu disetujui. Jatuh tempo setelah acara: nota kredit setelah acara selesai,
-     * jatuh tempo + due_days. Tagihan bulanan: nota kredit tanpa jatuh tempo. Hanya sekali per pemesanan.
-     */
-    public function buatNotaAula(HallBooking $b): ?Invoice
-    {
-        $i = $b->customer?->institution;
-        if (! $i) {
-            return null;
-        }
-        $skema = $i->default_billing_scheme;
-        if ($skema !== 'upfront' && $b->end_at->isFuture()) {
-            return null;
-        }
-
-        return DB::transaction(function () use ($b, $i, $skema) {
-            $b = HallBooking::with('hall')->whereKey($b->id)->lockForUpdate()->first();
-            if ($b->invoice_id !== null || ! in_array($b->status, ['confirmed', 'completed'], true) || (float) $b->rental_price <= 0) {
-                return null;
-            }
-            $nota = Invoice::create([
-                'invoice_number' => Nomor::nota(),
-                'invoice_type' => 'hall',
-                'customer_id' => $b->customer_id,
-                'institution_id' => $i->id,
-                'payment_term' => $skema === 'upfront' ? 'immediate' : 'credit',
-                'issue_date' => today()->toDateString(),
-                'due_date' => match ($skema) {
-                    'upfront' => $b->start_at->copy()->subDay()->toDateString(),
-                    'due_after_checkout' => $b->end_at->copy()->addDays(TagihanBulananService::hariJatuhTempo($i))->toDateString(),
-                    default => null,
-                },
-                'status' => 'issued',
-                'note' => 'Sewa aula '.$b->booking_code,
-            ]);
-            $nota->items()->create([
-                'item_type' => 'hall',
-                'description' => 'Sewa '.$b->hall->name.' '.$b->start_at->translatedFormat('j M').($b->participant_count ? ', '.$b->participant_count.' peserta' : ''),
-                'service_date' => $b->start_at->toDateString(),
-                'quantity' => 1,
-                'unit_price' => $b->rental_price,
-                'subtotal' => $b->rental_price,
-            ]);
-            $b->update(['invoice_id' => $nota->id]);
-
-            return $this->nota->hitungUlang($nota);
-        });
     }
 
     /**
@@ -344,7 +285,64 @@ class PiutangService
                     : 'Menginap '.$r->reservation_code.' periode '.$rentang,
             ]);
 
-            return $this->nota->susunKamar($nota, $r, $p['mulai'], $p['akhir']);
+            $nota = $this->nota->susunKamar($nota, $r, $p['mulai'], $p['akhir']);
+            // Uang muka instansi dikurangkan dari nota periode pertama (dan berikutnya bila masih bersisa), bukan ditagih dua kali
+            $this->alokasikanUangMuka($r, $nota);
+
+            return $nota->fresh();
         });
+    }
+
+    /**
+     * Uang muka instansi (pembayaran down_payment yang masih di nota menginap utama) dialokasikan ke nota periode yang baru
+     * terbit, sebanyak sisa nota periode itu. Tanpa ini nota periode ditagih penuh, sedangkan uang muka tetap di nota utama
+     * yang saat check-out hanya memuat malam terakhir, sehingga instansi membayar dua kali dan uang mukanya menjadi
+     * kelebihan bayar. Pembayaran yang muat seluruhnya dipindah ke nota periode; yang lebih besar dari sisa nota dipecah:
+     * baris asli dikurangi dan baris baru (kode pembayaran baru, keterangan merujuk kode asli) dibuat di nota periode.
+     * Uang yang diterima tidak berubah (Reservation::dpDibayar sama). Tagihan bulanan ikut, karena paid_amount tagihan
+     * bulanan = jumlah paid_amount nota anggotanya. Panggil di dalam transaksi.
+     *
+     * @return float jumlah uang muka yang dialokasikan
+     */
+    public function alokasikanUangMuka(Reservation $r, Invoice $periode): float
+    {
+        $utama = app(FolioService::class)->notaMenginap($r);
+        if (! $utama || $utama->id === $periode->id || $periode->period_start === null) {
+            return 0.0;
+        }
+        $utama = Invoice::whereKey($utama->id)->lockForUpdate()->first();
+        $periode = Invoice::whereKey($periode->id)->lockForUpdate()->first();
+        $perlu = round((float) $periode->total_amount - (float) $periode->paid_amount);
+        $uangMuka = Payment::where('invoice_id', $utama->id)->where('payment_purpose', 'down_payment')->where('transaction_type', 'payment')
+            ->where('status', 'success')->orderBy('paid_at')->orderBy('id')->lockForUpdate()->get();
+        $pindah = 0.0;
+        foreach ($uangMuka as $p) {
+            if ($perlu <= 0) {
+                break;
+            }
+            $jumlah = min((float) $p->amount, $perlu);
+            $keterangan = 'Uang muka '.$r->reservation_code.' dialokasikan ke nota periode '.$periode->invoice_number;
+            if ($jumlah < (float) $p->amount) {
+                $p->update(['amount' => (float) $p->amount - $jumlah]);
+                $bagian = $p->replicate(['payment_code', 'midtrans_order_id', 'midtrans_transaction_id', 'gateway_response']);
+                $bagian->fill(['payment_code' => Nomor::pembayaran(), 'invoice_id' => $periode->id, 'amount' => $jumlah,
+                    'note' => mb_substr($keterangan.' (bagian dari '.$p->payment_code.')', 0, 255)])->save();
+            } else {
+                $p->update(['invoice_id' => $periode->id, 'note' => mb_substr(trim(($p->note ? $p->note.' · ' : '').$keterangan), 0, 255)]);
+            }
+            $pindah += $jumlah;
+            $perlu -= $jumlah;
+        }
+        if ($pindah <= 0) {
+            return 0.0;
+        }
+        $utama->paid_amount = max(0.0, (float) $utama->paid_amount - $pindah);
+        $this->nota->hitungUlang($utama);
+        $periode->paid_amount = (float) $periode->paid_amount + $pindah;
+        $this->nota->hitungUlang($periode);
+        app(ReservasiService::class)->catat($r, $r->status, null,
+            'Uang muka '.FolioService::rp($pindah).' dikurangkan dari nota periode '.$periode->invoice_number.' ('.$periode->period_start->translatedFormat('j M').' – '.$periode->period_end->translatedFormat('j M Y').')');
+
+        return $pindah;
     }
 }

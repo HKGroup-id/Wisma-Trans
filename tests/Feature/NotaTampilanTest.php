@@ -72,7 +72,8 @@ class NotaTampilanTest extends TestCase
             // Kartu: belum lunas dengan sisa, lewat jatuh tempo dengan total sisanya, lunas hari ini dengan total diterima
             ->assertViewHas('kartu', fn ($k) => $k['belum'][1] === 3 && $k['belum'][2] === 'sisa Rp700.000' && $k['lewat'][1] === 1
                 && $k['lewat'][2] === 'Rp400.000' && $k['lunas'][1] === 1 && $k['lunas'][2] === 'Rp50.000')
-            ->assertSeeHtml('aria-pressed="true" data-kartu="belum"')->assertSee('buka antrean')
+            // Kartu antrean pengembalian dana hanya untuk Manager (yang memprosesnya)
+            ->assertSeeHtml('aria-pressed="true" data-kartu="belum"')->assertDontSee('buka antrean')->assertDontSeeHtml('data-kartu="refund"')
             // Tab bawaan Belum lunas: belum dibayar dan dibayar sebagian, tanpa lunas dan dibatalkan
             ->assertViewHas('tab', 'belum')
             ->assertViewHas('jumlahTab', fn ($j) => $j->all() === ['belum' => 3, 'lewat' => 1, 'lunas' => 1, 'batal' => 1, 'semua' => 5])
@@ -88,6 +89,7 @@ class NotaTampilanTest extends TestCase
             ->assertSeeHtml('aria-pressed="true" data-kartu="lewat"');
         $this->actingAs($this->akun('fo'))->get(route('staf.keuangan.nota', ['status' => 'batal']))->assertOk()
             ->assertSee($batal->invoice_number)->assertDontSee($belum->invoice_number);
+        $this->layar('manager')->assertSeeHtml('data-kartu="refund"')->assertSee('buka antrean');
     }
 
     public function test_NT02_periode_cepat_reset_filter_dan_terima_bayar(): void

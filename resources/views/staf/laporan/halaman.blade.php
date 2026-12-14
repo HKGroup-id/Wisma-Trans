@@ -1,6 +1,5 @@
 @php
     use App\Services\Laporan\Format;
-    use App\Services\Laporan\Periode;
 
     $judulHalaman = \Illuminate\Support\Str::ucfirst($jenis);
     $q = $p->query();
@@ -8,38 +7,33 @@
 
 <x-layouts.staf :title="$judulHalaman">
 <div class="flex flex-col gap-5">
-    {{-- Penyaring periode (GET, sehingga tautan CSV/PDF memakai penyaring yang sama) --}}
-    <form method="GET" action="{{ route('staf.laporan.'.$jenis) }}" class="flex flex-wrap items-end gap-3" x-data="{ periode: @js($p->preset) }">
-        <label class="block max-sm:w-full">
-            <span class="wt-field-label mb-1.5 block">Periode</span>
-            <select name="periode" x-model="periode" @change="periode !== 'rentang' && $el.form.submit()" class="wt-input w-full sm:w-[170px]">
-                @foreach (Periode::PRESET as $v => $l)<option value="{{ $v }}" @selected($p->preset === $v)>{{ $l }}</option>@endforeach
-            </select>
-        </label>
-        <template x-if="periode === 'rentang'">
-            <div class="flex flex-wrap items-end gap-2">
-                <label class="block"><span class="wt-field-label mb-1.5 block">Dari</span><x-input-tanggal name="dari" :value="$p->mulai->toDateString()" label="Dari" class="w-full sm:w-[170px]" /></label>
-                <label class="block"><span class="wt-field-label mb-1.5 block">Sampai</span><x-input-tanggal name="sampai" :value="$p->akhir->toDateString()" label="Sampai" class="w-full sm:w-[170px]" /></label>
-                <button class="h-10 rounded border-0 bg-brown-800 px-4 text-xs font-bold text-cream-50 hover:bg-brown-900">Terapkan</button>
-            </div>
-        </template>
-        <div class="text-[13px] text-ink-500">
-            <div class="font-semibold text-ink-900">{{ $p->label() }}</div>
-            dibanding {{ $p->sebelumnya()->label() }}
-        </div>
+    {{-- Penyaring periode (GET, sehingga grafik dan tautan CSV/PDF memakai periode yang sama) --}}
+    <x-pilih-periode :periode="$p" :aksi="route('staf.laporan.'.$jenis)">
         <div class="ml-auto flex gap-2">
-            <a href="{{ route('staf.laporan.'.$jenis, [...$q, 'format' => 'pdf']) }}" target="_blank" rel="noopener" class="wt-btn-sm h-10 hover:no-underline">Cetak/PDF</a>
+            <a href="{{ route('staf.laporan.'.$jenis, [...$q, 'format' => 'pdf']) }}" target="_blank" rel="noopener" class="wt-btn-sm h-10 hover:no-underline" data-unduh-pdf>Cetak/PDF</a>
             <a href="{{ route('staf.laporan.'.$jenis, [...$q, 'format' => 'csv']) }}" class="wt-btn-sm h-10 hover:no-underline">CSV</a>
         </div>
-    </form>
+    </x-pilih-periode>
 
     {{-- Ringkasan dengan pembanding --}}
-    <div class="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
+    {{-- 4 kartu per tab: satu baris di desktop, 2 kolom di HP. Tujuan kartu lewat ikon (i): title/aria-label, ketuk untuk keterangan kecil. --}}
+    <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
         @foreach ($d['ringkasan'] as $k)
             @php $u = Format::perubahan($k['nilai'], $k['sebelum']); $teks = Format::teksPerubahan($k['nilai'], $k['sebelum']); @endphp
-            <div class="wt-card min-w-0 px-5 py-4 shadow-wt-xs" data-kartu="{{ $k['label'] }}">
-                <div class="text-[11px] font-semibold uppercase tracking-widest text-ink-500">{{ $k['label'] }}</div>
-                <div class="mt-1.5 break-words font-display text-[22px] font-extrabold leading-none tabular-nums">{{ Format::tampil($k['nilai'], $k['format']) }}</div>
+            <div class="wt-card relative min-w-0 px-4 py-4 shadow-wt-xs sm:px-5" data-kartu="{{ $k['label'] }}" x-data="{ info: false }" @click.outside="info = false">
+                <div class="flex items-start gap-1.5">
+                    <div class="min-w-0 text-[11px] font-semibold uppercase tracking-widest text-ink-500">{{ $k['label'] }}</div>
+                    @if ($k['tujuan'] ?? null)
+                        <button type="button" @click="info = !info" :aria-expanded="info" title="{{ $k['tujuan'] }}" aria-label="{{ $k['tujuan'] }}"
+                                class="-m-1 flex flex-none border-0 bg-transparent p-1 text-ink-500 hover:text-clay-600" data-info-kartu>
+                            <x-tamu.ikon nama="info" ukuran="13" />
+                        </button>
+                    @endif
+                </div>
+                @if ($k['tujuan'] ?? null)
+                    <div x-show="info" x-cloak class="absolute inset-x-3 top-9 z-10 rounded-md bg-brown-900 px-3 py-2 text-[12px] leading-snug text-cream-50 shadow-wt-md" role="note" data-keterangan-kartu>{{ $k['tujuan'] }}</div>
+                @endif
+                <div class="mt-1.5 break-words font-display text-[18px] font-extrabold leading-none tabular-nums sm:text-[22px]">{{ Format::tampil($k['nilai'], $k['format']) }}</div>
                 <div class="mt-2 flex flex-wrap items-baseline gap-x-2 text-[12px]">
                     @if ($teks)
                         <span @class(['font-semibold', 'text-status-available' => $u['arah'] === 'naik', 'text-status-dirty' => $u['arah'] === 'turun', 'text-ink-500' => $u['arah'] === 'tetap'])
@@ -51,16 +45,28 @@
         @endforeach
     </div>
 
-    {{-- Grafik batang CSS (bertumpuk per seri) --}}
-    @foreach ($d['grafik'] as $g)
+    {{-- Grafik pertumbuhan (chart.js, komponen bersama) --}}
+    @if ($pertumbuhan)
+        <div @class(['grid gap-5', 'xl:grid-cols-2' => count($pertumbuhan) > 1]) data-grafik-pertumbuhan>
+            @foreach ($pertumbuhan as $g)
+                <x-grafik-pertumbuhan :grafik="$g" />
+            @endforeach
+        </div>
+    @endif
+
+    {{-- Grafik batang CSS (bertumpuk per seri): di web hanya grafik bertanda 'web' (Beban housekeeping per staf); sisanya untuk PDF --}}
+    @foreach (array_filter($d['grafik'], fn ($g) => $g['web'] ?? false) as $g)
         @php
             $jumlahLabel = count($g['label']);
             $totalPer = collect(range(0, $jumlahLabel - 1))->map(fn ($i) => collect($g['seri'])->sum(fn ($s) => max(0, (float) ($s['nilai'][$i] ?? 0))));
             $maks = max((float) ($g['maks'] ?? 0), (float) $totalPer->max(), 1);
         @endphp
-        <section class="wt-card p-5 shadow-wt-xs" aria-label="{{ $g['judul'] }}">
+        <section class="wt-card p-5 shadow-wt-xs" aria-label="{{ $g['judul'] }}" data-grafik-batang="{{ $g['judul'] }}">
             <div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-                <h2 class="m-0 font-display text-[13px] font-bold uppercase tracking-[.06em]">{{ $g['judul'] }}</h2>
+                <div class="min-w-0">
+                    <h2 class="m-0 font-display text-[13px] font-bold uppercase tracking-[.06em]">{{ $g['judul'] }}</h2>
+                    @if ($g['tujuan'] ?? null)<div class="mt-0.5 text-[12px] text-ink-500" data-tujuan>{{ $g['tujuan'] }}</div>@endif
+                </div>
                 @if (count($g['seri']) > 1)
                     <div class="flex flex-wrap gap-3 text-[12px] text-ink-500">
                         @foreach ($g['seri'] as $s)<span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-sm" style="background: {{ $s['warna'] }}"></span>{{ $s['nama'] }}</span>@endforeach
@@ -84,6 +90,7 @@
                     @endforeach
                 </div>
             </div>
+            @if ($g['keterangan'] ?? null)<p class="mb-0 mt-2 text-[12px] text-ink-500" data-keterangan-grafik>{{ $g['keterangan'] }}</p>@endif
         </section>
     @endforeach
 
@@ -91,7 +98,10 @@
     <div class="grid gap-5 xl:grid-cols-2">
         @foreach ($d['tabel'] as $t)
             <section @class(['wt-card overflow-hidden shadow-wt-xs', 'xl:col-span-2' => count($t['kolom']) > 4]) aria-label="{{ $t['judul'] }}">
-                <h2 class="m-0 border-b border-cream-300 px-5 py-3 font-display text-[13px] font-bold uppercase tracking-[.06em]">{{ $t['judul'] }}</h2>
+                <div class="border-b border-cream-300 px-5 py-3">
+                    <h2 class="m-0 font-display text-[13px] font-bold uppercase tracking-[.06em]">{{ $t['judul'] }}</h2>
+                    @if ($t['tujuan'] ?? null)<div class="mt-0.5 text-[12px] text-ink-500" data-tujuan>{{ $t['tujuan'] }}</div>@endif
+                </div>
                 <div class="overflow-x-auto">
                     <table class="w-full border-collapse text-[13px]">
                         <thead><tr>@foreach ($t['kolom'] as [$label, $format])<th @class(['wt-th', 'text-right' => $format !== 'teks'])>{{ $label }}</th>@endforeach</tr></thead>
@@ -107,6 +117,9 @@
                         @endisset
                     </table>
                 </div>
+                @if (! empty($t['catatan']))
+                    <p class="m-0 border-t border-cream-300 px-5 py-2.5 text-[12px] text-ink-500" data-catatan-tabel>{{ $t['catatan'] }}</p>
+                @endif
             </section>
         @endforeach
     </div>

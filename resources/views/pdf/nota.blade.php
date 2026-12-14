@@ -57,8 +57,8 @@
         $caraLunas === null => null,
         $nota->payment_term === 'credit' || $instansi !== null => $caraLunas.($rekening ? ' Transfer ke '.$rekening['bank'].' '.$rekening['nomor'].' a.n. '.$rekening['nama'].', cantumkan nomor nota '.$nota->invoice_number.'.' : ''),
         $nota->invoice_type === 'stay' && $r && $r->status !== 'checked_out' => 'Sisa pembayaran dilunasi di resepsionis saat menginap, tunai atau non-tunai. Check-in mulai pukul '.$jam('check_in_time', '14:00').' WITA, check-out paling lambat pukul '.$jam('check_out_time', '12:00').' WITA.',
-        // Aula perorangan: lunas H-1 pukul jam check-in atau batal otomatis (BPMN 4.2.5)
-        $aula && $nota->institution_id === null => \App\Services\Layanan\AulaService::teksLunas($aula),
+        // Aula: jadwal bayar (uang muka lalu pelunasan, atau lunas) atau batal otomatis (AulaService::jadwalBayar)
+        $aula && $aula->status === 'confirmed' && $nota->status !== 'paid' => \App\Services\Layanan\AulaService::teksJadwalBayar($aula),
         $aula && $nota->due_date => 'Sewa aula dilunasi paling lambat '.$nota->due_date->translatedFormat('j F Y').'.',
         default => null,
     };
@@ -243,6 +243,16 @@
                         <div class="catatan" style="margin-top: {{ $nota->payments->isNotEmpty() ? 12 : 0 }}px;">{{ $catatanLunas }}</div>
                     @elseif ($nota->note && ! $aula && ! $pesanan)
                         <div class="catatan" style="margin-top: {{ $nota->payments->isNotEmpty() ? 12 : 0 }}px;">{{ $nota->note }}</div>
+                    @endif
+
+                    {{-- Ketentuan sewa aula, satu sumber KetentuanReservasi::aula --}}
+                    @if ($aula && ! $batal && ! $aula->reservation_id)
+                        <div class="judul-bagian" style="margin-top: 12px;">Ketentuan sewa aula</div>
+                        <ul style="margin: 4px 0 0 10px; padding: 0; font-size: 7.5px; line-height: 1.45;" data-ketentuan-aula-pdf>
+                            @foreach (\App\Support\KetentuanReservasi::aula() as $p)
+                                <li>{{ $p['teks'] }}</li>
+                            @endforeach
+                        </ul>
                     @endif
                 </td>
                 <td style="width: 46%;">

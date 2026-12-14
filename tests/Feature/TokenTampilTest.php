@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Livewire\Staf\Reservasi\PengajuanInstansi;
 use App\Mail\RingkasanReservasi;
 use App\Models\Customer;
+use App\Models\Institution;
 use App\Models\Reservation;
 use App\Services\Keuangan\PembayaranMidtrans;
 use App\Services\Notifikasi\NotifikasiReservasi;
@@ -113,11 +114,16 @@ class TokenTampilTest extends TestCase
 
     public function test_TT03_pengajuan_instansi_tanpa_token_lalu_bukti_persetujuan_memuat_token(): void
     {
+        $this->instansiTerverifikasi('PT PLN UP3 Palopo');
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => 'PT PLN UP3 Palopo', 'name' => 'Fajar Nugroho', 'phone' => '081455500006', 'email' => 'fajar@pln.test',
+            'instansi' => 'PT PLN UP3 Palopo', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006', 'email' => 'fajar@pln.test',
             'masuk' => '2026-10-12', 'keluar' => '2026-10-14', 'jumlah' => 1, 'peserta' => 2,
         ])->assertRedirect()->assertSessionMissing('status.token');
         $r = Reservation::sole();
+        // Skema kredit: instansi terverifikasi dan surat terlampir
+        $this->instansiTerverifikasi('PT PLN UP3 Palopo');
+        $this->lampirkanSurat($r);
         $token = $r->token();
 
         $this->assertStringNotContainsString($token, (string) session('status'));
@@ -132,14 +138,17 @@ class TokenTampilTest extends TestCase
 
         // Disetujui Manager: WhatsApp dan email bukti ke PIC memuat token
         Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)->call('open', $r->id, 'setuju')
-            ->set('pilihan', 'baru')->set('alamatBaru', 'Jl. Andi Djemma No. 1, Palopo')->set('skema', 'due_after_checkout')->set('jatuhTempo', '7')
+            ->set('instansi', (string) Institution::where('name', 'PT PLN UP3 Palopo')->value('id'))
+            ->set('skema', 'due_after_checkout')->set('jatuhTempo', '7')
             ->set('kamar', [(string) $this->kamar('106')->id])->call('setujui')->assertHasNoErrors();
-        $r = $r->fresh();
+        // Disetujui, menunggu uang muka: token belum tampil di pesan persetujuan
+        $this->assertStringNotContainsString($token, app(NotifikasiReservasi::class)->teksDibuat($r->fresh()));
+        $r = $this->bayarUangMukaInstansi($r);
         $this->assertStringContainsString("Kode *{$r->reservation_code}* · Token *{$token}*", app(NotifikasiReservasi::class)->teksDisetujui($r));
         $email = self::teksEmail(RingkasanReservasi::disetujui($r));
         $this->assertStringContainsString($token, $email);
         $this->assertStringContainsString(EmailRingkasan::TEKS_AKSES, $email);
-        $this->assertStringContainsString("Kode {$r->reservation_code} · Token {$token}", app(NotifikasiReservasi::class)->teksBukti($r));
+        $this->assertStringContainsString("*AKSES CEK PESANAN*\nKode: {$r->reservation_code}\nToken: *{$token}*", app(NotifikasiReservasi::class)->teksBukti($r));
     }
 
     public function test_TT04_reservasi_langsung_menampilkan_token_setelah_tersimpan(): void

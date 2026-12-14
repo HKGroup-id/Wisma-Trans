@@ -225,7 +225,7 @@ class TipeKamarTest extends TestCase
             ->assertSessionHas('error', 'Tipe kamar ini masih dipakai oleh 10 kamar. Pindahkan atau nonaktifkan kamarnya dulu.');
 
         $this->assertDatabaseHas('room_types', ['id' => $std->id]);
-        $this->assertSame(4, $std->facilities()->count());
+        $this->assertSame(11, $std->facilities()->count());
     }
 
     public function test_TK16_hapus_tipe_tanpa_kamar_beserta_relasi_dan_fotonya(): void

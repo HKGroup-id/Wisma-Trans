@@ -89,6 +89,8 @@ class MidtransMetodeLainTest extends TestCase
 
     private function bayar(Reservation $r, string $metode)
     {
+        $this->pastikanTamuMasuk();
+
         return $this->postJson(route('reservasi.bayar', ['kode' => $r->reservation_code, 't' => $r->access_token]), ['metode' => $metode]);
     }
 
@@ -207,6 +209,7 @@ class MidtransMetodeLainTest extends TestCase
         $this->assertSame(['DANA', 'Transfer dari BCA'], array_column(PembayaranMidtrans::kelompokTampil(), 'ket'));
 
         // Halaman pesan kamar juga menolak
+        $this->pastikanTamuMasuk();
         Livewire::withQueryParams(['masuk' => '2026-10-20', 'keluar' => '2026-10-22', 'tamu' => '2-0'])->test(PesanKamar::class, ['kode' => 'std'])
             ->set('nama', 'Rizky Pratama')->set('hp', '081299110022')->set('metode', 'qris')->call('pesan')
             ->assertHasErrors(['metode'])->assertSee(PembayaranMidtrans::PESAN_NONAKTIF);
@@ -240,20 +243,23 @@ class MidtransMetodeLainTest extends TestCase
         $this->assertSame('2026-10-07 14:00', ReservasiService::batasBayarUangMuka(CarbonImmutable::parse('2026-10-07'))->format('Y-m-d H:i'));
 
         Carbon::setTestNow('2026-10-06 10:00:00');
+        $this->pastikanTamuMasuk();
         Livewire::withQueryParams(['masuk' => '2026-10-06', 'keluar' => '2026-10-07', 'tamu' => '2-0'])->test(PesanKamar::class, ['kode' => 'std'])
             ->assertSee('Bayar paling lambat Selasa, 6 Okt 2026 pukul 14.00 WITA; lewat dari itu reservasi dibatalkan otomatis.')
-            ->assertSee('Pembayaran diproses aman oleh Midtrans.')
+            ->assertDontSee('Pembayaran diproses aman oleh Midtrans')
             ->assertSee('Belum memilih metode pembayaran')
-            ->set('metode', 'bca_va')->assertSee('BCA Virtual Account')->assertSee('Bayar Rp');
+            ->set('metode', 'bca_va')->assertSee('BCA Virtual Account')->assertSee('Bayar uang muka');
     }
 
     public function test_M07_teks_batas_pembatalan_yang_sudah_lewat(): void
     {
         $lewat = 'Pemesanan ini sudah melewati batas pembatalan. Uang muka tidak dikembalikan bila dibatalkan atau tidak datang.';
         // Tiba hari ini: batas (kemarin pukul 14.00) sudah lewat
+        $this->pastikanTamuMasuk();
         Livewire::withQueryParams(['masuk' => '2026-10-06', 'keluar' => '2026-10-07', 'tamu' => '2-0'])->test(PesanKamar::class, ['kode' => 'std'])
             ->assertSee('Uang muka tidak dapat dikembalikan bila dibatalkan');
         // Tiba besok sebelum pukul 14.00 hari ini: batas belum lewat
+        $this->pastikanTamuMasuk();
         Livewire::withQueryParams(['masuk' => '2026-10-07', 'keluar' => '2026-10-08', 'tamu' => '2-0'])->test(PesanKamar::class, ['kode' => 'std'])
             ->assertDontSee('Uang muka tidak dapat dikembalikan bila dibatalkan')->assertSee('Batal gratis sampai Sel, 06 Okt 2026 pukul 14.00 WITA');
         Carbon::setTestNow('2026-10-06 14:01:00');

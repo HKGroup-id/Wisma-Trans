@@ -55,6 +55,7 @@
                         </div>
                     @endforeach
                 </dl>
+                <p class="mb-0 mt-3 text-xs text-ink-500" data-rumus-konsistensi>λ maks = Σ (jumlah kolom × bobot) · CI = (λ maks − n) / (n − 1) · CR = CI / RI</p>
                 <p @class(['mb-0 mt-3 text-[13px] font-semibold', 'text-status-available' => $cr < 0.1, 'text-status-dirty' => $cr >= 0.1])>
                     {{ $cr < 0.1 ? 'Konsisten (CR < 0,1)' : 'Tidak konsisten (CR ≥ 0,1)' }}
                 </p>

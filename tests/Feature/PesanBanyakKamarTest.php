@@ -38,7 +38,7 @@ class PesanBanyakKamarTest extends TestCase
         $this->withoutVite();
         Notification::fake();
         config(['services.midtrans.server_key' => null, 'services.midtrans.client_key' => null, 'services.fonnte.token' => null]);
-        Service::create(['code' => 'EXB01', 'name' => 'Extra Bed', 'description' => 'Kasur tambahan, maksimal 1 per kamar. Belum termasuk sarapan.',
+        Service::create(['code' => 'EXB01', 'name' => 'Extra Bed', 'description' => 'Kasur tambahan, maksimal 1 per kamar. Termasuk sarapan untuk 1 orang.',
             'category' => 'amenity', 'department' => 'housekeeping', 'unit' => 'malam', 'price' => 100000, 'is_active' => true]);
     }
 
@@ -59,8 +59,10 @@ class PesanBanyakKamarTest extends TestCase
         $this->assertSame(['king', 'twin_queen', 'triple_single'], $fam->keys()->all());
         $this->assertSame([2, 2, 1], $fam->pluck('sisa')->values()->all());
         $this->assertSame([2, 2, 1], $fam->pluck('maks')->values()->all());
-        $this->assertSame('2 dewasa + 2 anak', $fam['king']['kapasitas']);
-        $this->assertSame('4 dewasa + 2 anak', $fam['twin_queen']['kapasitas']);
+        // Kapasitas total orang per jenis kasur (RoomType::teksBatas)
+        $this->assertSame('3 orang (dewasa maks. 2)', $fam['king']['kapasitas']);
+        $this->assertSame('3 orang (dewasa maks. 3)', $fam['triple_single']['kapasitas']);
+        $this->assertSame('6 orang (dewasa maks. 4)', $fam['twin_queen']['kapasitas']);
 
         // Jenis kasur dipilih di halaman detail; kartu /kamar hanya menautkan ke sana
         $lw->assertSee('Ketersediaan kamar')->assertDontSee('data-stepper', false)->assertSee('data-lihat-detail', false)->assertSee('Pilih kamar')
@@ -90,17 +92,20 @@ class PesanBanyakKamarTest extends TestCase
     {
         $lw = $this->daftar()->call('aturKamar', 'FAM', 'king', 1)->call('aturKamar', 'VIP', 'king', 1);
         $r = $lw->viewData('ringkasan');
+        // Susunan pencarian dipertahankan: King Family 2 dewasa + 2 anak (4 orang, 1 extra bed), King VIP 2 dewasa
         $this->assertSame([['dewasa' => 2, 'anak' => 2], ['dewasa' => 2, 'anak' => 0]], array_column($r['kamar'], 'bagi'));
+        $this->assertSame([1, 0], array_column($r['kamar'], 'extra'));
         $this->assertTrue($r['status']['lengkap']);
-        $lw->assertSee('Semua tamu (4 dewasa · 2 anak) sudah mendapat kamar.')->assertSee('Maks. 2 dewasa + 2 anak');
+        $lw->assertSee('Semua tamu (4 dewasa · 2 anak) sudah mendapat kamar.')->assertSee('Maks. 3 orang (dewasa maks. 2)');
 
         // Pembagian hanya ditampilkan sebagai teks, tanpa dropdown
-        $this->assertSame(['2 dewasa · 2 anak', '2 dewasa'], array_column($r['kamar'], 'teksBagi'));
+        $this->assertSame(['2 dewasa · 2 anak · perlu extra bed', '2 dewasa'], array_column($r['kamar'], 'teksBagi'));
         $lw->assertDontSee('aturBagi', false)->assertSee('Tamu dibagi otomatis sesuai kapasitas kamar');
 
-        // Hanya satu kamar Family King untuk 4 dewasa 2 anak: tamu tersisa
+        // Hanya satu kamar Family King untuk 4 dewasa 2 anak: tamu tersisa (skenario terpisah, keranjang tadi tidak dipulihkan)
+        session()->forget(DaftarKamar::SESI_TERAKHIR);
         $satu = $this->daftar()->call('aturKamar', 'FAM', 'king', 1);
-        $this->assertSame('Masih ada 2 dewasa tanpa kamar. Silakan tambah kamar.', $satu->viewData('ringkasan')['status']['pesan']);
+        $this->assertSame('Masih ada 2 dewasa dan 1 anak tanpa kamar. Silakan tambah kamar.', $satu->viewData('ringkasan')['status']['pesan']);
         $this->assertNull($satu->viewData('ringkasan')['urlLanjut']);
     }
 
@@ -111,17 +116,20 @@ class PesanBanyakKamarTest extends TestCase
         $this->assertStringContainsString('/kamar/fam/pesan', $r['urlLanjut']);
         $this->assertSame(['masuk' => '2026-10-26', 'keluar' => '2026-10-27', 'tamu' => '2-2_2-0', 'pilihan' => 'FAM,VIP', 'kasur' => 'king,king'], $q);
 
+        $this->pastikanTamuMasuk();
         $pesan = Livewire::withQueryParams($q)->test(PesanKamar::class, ['kode' => 'fam']);
         $this->assertNull($pesan->viewData('galat'));
-        $this->assertSame(1200000.0, $pesan->viewData('total'));
-        $this->assertSame(600000.0, (float) $pesan->viewData('uangMuka'));
+        // Kamar King Family 4 orang: 1 extra bed wajib (Rp100.000) ikut total
+        $this->assertSame(1300000.0, $pesan->viewData('total'));
+        $this->assertSame(650000.0, (float) $pesan->viewData('uangMuka'));
         $pesan->assertSee('Langkah 2 dari 3 · Data pemesan dan pembayaran')->assertSee('Family Room × 1 · 1 malam')->assertSee('VIP Room / Suite × 1 · 1 malam')->assertSee('(1x) Family Room')->assertSee('1 King Bed')
-            ->assertSee('Bayar Rp600.000');
+            ->assertSee('Bayar uang muka')->assertSee('Rp650.000');
     }
 
     public function test_5_simpan_membuat_satu_reservasi_dengan_kamar_sesuai_kasur(): void
     {
-        $q = ['masuk' => '2026-10-26', 'keluar' => '2026-10-27', 'tamu' => '2-2_2-0', 'pilihan' => 'FAM,VIP', 'kasur' => 'king,king'];
+        $q = ['masuk' => '2026-10-26', 'keluar' => '2026-10-27', 'tamu' => '2-1_2-1', 'pilihan' => 'FAM,VIP', 'kasur' => 'king,king'];
+        $this->pastikanTamuMasuk();
         Livewire::withQueryParams($q)->test(PesanKamar::class, ['kode' => 'fam'])
             ->set('nama', 'Rina Wulandari')->set('hp', '081234567001')->set('metode', 'bca_va')
             ->call('pesan')->assertHasNoErrors();
@@ -129,9 +137,9 @@ class PesanBanyakKamarTest extends TestCase
         $r = Reservation::with('rooms.room', 'rooms.roomType')->latest('id')->first();
         $this->assertSame(1, Reservation::count());
         $this->assertSame([['FAM', 'king'], ['VIP', 'king']], $r->rooms->map(fn ($b) => [$b->roomType->code, $b->room->bed_type])->all());
-        $this->assertSame('Pembagian tamu: Kamar 1 Family Room · King Bed: 2 dewasa 2 anak; Kamar 2 VIP Room / Suite · King Bed: 2 dewasa',
+        $this->assertSame('Pembagian tamu: Kamar 1 Family Room · King Bed: 2 dewasa 1 anak; Kamar 2 VIP Room / Suite · King Bed: 2 dewasa 1 anak',
             ReservationLog::where('reservation_id', $r->id)->where('status', 'pending_payment')->value('note'));
-        $this->assertSame(['2 dewasa · 2 anak', '2 dewasa'], $r->pembagianTamu());
+        $this->assertSame(['2 dewasa · 1 anak', '2 dewasa · 1 anak'], $r->pembagianTamu());
     }
 
     public function test_6_tautan_lama_dengan_susunan_per_kamar_tetap_terbuka(): void
@@ -147,10 +155,10 @@ class PesanBanyakKamarTest extends TestCase
         $lw = $this->daftar(['masuk' => '2026-10-26', 'keluar' => '2026-10-27', 'tamu' => '2-0_2-2'])
             ->assertSee('2 kamar · 4 dewasa · 2 anak')->assertSee('Tambah kamar')->assertDontSee('Jumlah kamar diatur di setiap pilihan kasur');
 
-        // Isi otomatis per kamar: Standard untuk 2 dewasa, Family King untuk 2 dewasa 2 anak
+        // Isi otomatis per kamar: Standard untuk 2 dewasa, Family Twin Queen untuk 2 dewasa 2 anak (King hanya 1 anak)
         $lw->call('isiOtomatis');
         $r = $lw->viewData('ringkasan');
-        $this->assertSame(['FAM.king', 'STD.twin_single'], collect($r['kamar'])->map(fn ($k) => $k['tipe']->code.'.'.$k['kasur'])->sort()->values()->all());
+        $this->assertSame(['FAM.twin_queen', 'STD.twin_single'], collect($r['kamar'])->map(fn ($k) => $k['tipe']->code.'.'.$k['kasur'])->sort()->values()->all());
         $this->assertSame(910000.0, $r['total']);
 
         // Pembagian awal mengikuti susunan: kelompok terbesar ke kamar terbesar
@@ -161,7 +169,9 @@ class PesanBanyakKamarTest extends TestCase
         // Jumlah kamar dipilih berbeda dari pencarian: dibagi otomatis; Twin Queen muat 4 dewasa + 2 anak, King hanya 2 dewasa
         $satu = $this->daftar(['masuk' => '2026-10-26', 'keluar' => '2026-10-27', 'tamu' => '2-0_2-2']);
         $this->assertSame('Semua tamu (4 dewasa · 2 anak) sudah mendapat kamar.', $satu->call('aturKamar', 'FAM', 'twin_queen', 1)->viewData('ringkasan')['status']['pesan']);
-        $this->assertSame('Masih ada 2 dewasa tanpa kamar. Silakan tambah kamar.', $this->daftar(['masuk' => '2026-10-26', 'keluar' => '2026-10-27', 'tamu' => '2-0_2-2'])
+        // Skenario terpisah: keranjang tadi (pencarian sama) tidak ikut dipulihkan dari session
+        session()->forget(DaftarKamar::SESI_TERAKHIR);
+        $this->assertSame('Masih ada 2 dewasa dan 1 anak tanpa kamar. Silakan tambah kamar.', $this->daftar(['masuk' => '2026-10-26', 'keluar' => '2026-10-27', 'tamu' => '2-0_2-2'])
             ->call('aturKamar', 'FAM', 'king', 1)->viewData('ringkasan')['status']['pesan']);
     }
 
@@ -169,6 +179,7 @@ class PesanBanyakKamarTest extends TestCase
     {
         // Family Triple Single hanya satu kamar (212): kamar ke-2 tidak kebagian
         $q = ['masuk' => '2026-10-26', 'keluar' => '2026-10-27', 'tamu' => '3-0_3-0', 'pilihan' => 'FAM,FAM', 'kasur' => 'triple_single,triple_single'];
+        $this->pastikanTamuMasuk();
         $this->assertSame('Maaf, Family Room · Triple Single sudah habis untuk tanggal itu. Silakan pilih jenis kasur atau tanggal lain.',
             Livewire::withQueryParams($q)->test(PesanKamar::class, ['kode' => 'fam'])->viewData('galat'));
 

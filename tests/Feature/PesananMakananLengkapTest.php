@@ -80,6 +80,7 @@ class PesananMakananLengkapTest extends TestCase
 
     private function pesanOnline(array $tambahan = []): ServiceOrder
     {
+        $this->pastikanTamuMasuk();
         $this->postJson(route('resto.pesan'), [
             'items' => [['id' => $this->nasi->id, 'qty' => 2, 'note' => 'tidak pedas']],
             'name' => 'Dian Permata', 'phone' => '081234567890', 'email' => 'dian@contoh.id', 'serving_type' => 'take_away', 'metode' => 'bca_va',
@@ -204,6 +205,7 @@ class PesananMakananLengkapTest extends TestCase
         // Resto tamu: makan di tempat dengan nomor meja; kabar siap menyebut mejanya; papan menonjolkan nomor meja
         $o = $this->pesanOnline(['serving_type' => 'dine_in', 'meja' => '7', 'note' => 'kursi bayi']);
         $this->assertSame(['Meja 7 · kursi bayi', '7'], [$o->note, $o->nomorMeja()]);
+        $this->pastikanTamuMasuk();
         $this->postJson(route('resto.pesan'), ['items' => [['id' => $this->nasi->id, 'qty' => 1]], 'name' => 'Dian Permata', 'phone' => '081234567890',
             'serving_type' => 'dine_in', 'meja' => '12345678901', 'metode' => 'bca_va'])->assertStatus(422)->assertJsonValidationErrors('meja');
         $this->lunasMidtrans($o);
@@ -233,6 +235,8 @@ class PesananMakananLengkapTest extends TestCase
         $this->get($o->urlStatus())->assertOk()->assertSee('Perkiraan siap sekitar 12.35 WITA');
 
         Carbon::setTestNow('2026-10-06 12:40:00');
+        $this->assertSame('Menunggu dapur mulai menyiapkan', PesananMakananService::teksWaktuTamu($o->fresh()));
+        $o->update(['status' => 'in_progress']);
         $this->assertSame('Sedang disiapkan, mohon tunggu sebentar', PesananMakananService::teksWaktuTamu($o->fresh()));
         $o->update(['status' => 'ready']);
         $this->assertNull(PesananMakananService::teksWaktuTamu($o->fresh()));

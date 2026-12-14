@@ -330,9 +330,9 @@ class MaintenanceTest extends TestCase
         $m = $this->actingAs($this->akun('manager'));
         $m->get(route('staf.maintenance.riwayat'))->assertOk()->assertViewHas('totalBiaya', 525000.0)->assertViewHas('jumlah', 3);
         $m->get(route('staf.maintenance.riwayat', ['kamar' => $this->kamar('201')->id]))->assertViewHas('totalBiaya', 400000.0)->assertSee('Riwayat Kamar 201');
-        $m->get(route('staf.maintenance.riwayat', ['unit' => $this->unit['Kloset Kamar 110']]))->assertViewHas('totalBiaya', 125000.0);
+        $m->get(route('staf.maintenance.riwayat', ['cari' => 'Kloset Kamar 110']))->assertViewHas('totalBiaya', 125000.0);
         $m->get(route('staf.maintenance.riwayat', ['dari' => '2026-10-01', 'sampai' => '2026-10-31']))->assertViewHas('totalBiaya', 175000.0);
-        $m->get(route('staf.maintenance.riwayat', ['area' => 'Lantai 2']))->assertViewHas('totalBiaya', 350000.0);
+        $m->get(route('staf.maintenance.riwayat', ['cari' => 'Lantai 2']))->assertViewHas('totalBiaya', 350000.0);
         $m->get(route('staf.maintenance.riwayat', ['jenis' => 'preventive']))->assertViewHas('totalBiaya', 0.0);
     }
 }

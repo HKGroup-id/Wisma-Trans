@@ -129,7 +129,7 @@
             },
         }));
 
-        // Dropdown x-staf.pilih. cfg.pilihan: [{ v, l, w? }]; cfg.kirim: kirim formulir induk saat berubah
+        // Dropdown x-staf.pilih. cfg.pilihan: [{ v, l, w?, g? (judul kelompok), n? (nada) }]; cfg.kirim: kirim formulir induk saat berubah
         Alpine.data('pilihan', (cfg) => ({
             pilihan: cfg.pilihan,
             nilai: cfg.nilai,
@@ -147,7 +147,7 @@
                 this.sorot = Math.max(0, this.tampil.findIndex((p) => p.v === String(this.nilai)));
                 this.$nextTick(() => {
                     if (this.pilihan.length > 8) this.$refs.cari.focus();
-                    this.$refs.daftar.children[this.sorot]?.scrollIntoView({ block: 'nearest' });
+                    this.$refs.daftar.querySelectorAll('[role=option]')[this.sorot]?.scrollIntoView({ block: 'nearest' });
                 });
             },
             tutup() { this.buka = false; },
@@ -156,7 +156,7 @@
                 const n = this.tampil.length;
                 if (!n) return;
                 this.sorot = (this.sorot + arah + n) % n;
-                this.$refs.daftar.children[this.sorot]?.scrollIntoView({ block: 'nearest' });
+                this.$refs.daftar.querySelectorAll('[role=option]')[this.sorot]?.scrollIntoView({ block: 'nearest' });
             },
             pilih(v) {
                 const berubah = v !== String(this.nilai);

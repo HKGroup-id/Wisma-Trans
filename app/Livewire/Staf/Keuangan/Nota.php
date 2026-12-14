@@ -114,6 +114,15 @@ class Nota extends Component
         if ($id = request()->integer('lihat')) {
             $this->open($id);
         }
+        // Dari Pemesanan Aula ("Catat pembayaran"): ?bayar=12 membuka nota itu dengan isian pembayaran
+        if ($id = request()->integer('bayar')) {
+            $this->open($id);
+            $n = $this->terpilih();
+            if ($this->penghalangBayar($n) === null && $n->status !== 'paid'
+                && (Gate::allows('record-payment') || ($n->invoice_type === 'hall' && Gate::allows('record-hall-payment')))) {
+                $this->mulai('bayar');
+            }
+        }
     }
 
     public function updated(string $nama): void
@@ -233,7 +242,7 @@ class Nota extends Component
 
     public function mulai(string $aksi, ?int $baris = null): void
     {
-        Gate::authorize(in_array($aksi, ['bayar'], true) ? 'record-payment' : 'approve-finance');
+        $aksi === 'bayar' ? $this->izinkanBayar($this->terpilih()) : Gate::authorize('approve-finance');
         $this->tutupAksi();
         if (! in_array($aksi, ['bayar', 'diskon', 'koreksi', 'hapus', 'batal'], true)) {
             return;
@@ -253,15 +262,15 @@ class Nota extends Component
 
     public function bayar(PembayaranService $pembayaran): void
     {
-        Gate::authorize('record-payment');
         $n = $this->terpilih();
+        $this->izinkanBayar($n);
         if ($galat = $this->penghalangBayar($n)) {
             $this->addError('jumlah', $galat);
 
             return;
         }
         [$jumlah, $catatan] = $this->periksaIsianBayar($pembayaran->sisaTagihan($n), 'Dicatat di menu Nota');
-        $pembayaran->catatManual($n, $jumlah, $this->metode, PembayaranService::tujuan($n), Auth::user(), $catatan);
+        $pembayaran->catatManual($n, $jumlah, $this->metode, PembayaranService::tujuan($n, $jumlah), Auth::user(), $catatan);
         $this->tutupAksi();
         $this->qris = null;
         $this->dispatch('toast', teks: 'Pembayaran '.FolioService::rp($jumlah).' dicatat.');
@@ -269,8 +278,8 @@ class Nota extends Component
 
     public function mulaiQris(PembayaranService $pembayaran): void
     {
-        Gate::authorize('record-payment');
         $n = $this->terpilih();
+        $this->izinkanBayar($n);
         if ($galat = $this->penghalangBayar($n)) {
             $this->addError('jumlah', $galat);
 
@@ -281,8 +290,8 @@ class Nota extends Component
 
     public function kirimUlang(NotifikasiReservasi $notifikasi): void
     {
-        Gate::authorize('record-payment');
         $n = $this->terpilih();
+        $this->izinkanBayar($n);
         // Klik ganda: nota yang sama tidak dikirim dua kali dalam 10 detik
         if (! Cache::add('kirim-ulang-nota:'.$n->id, true, 10)) {
             $this->dispatch('toast', teks: 'Nota ini baru saja dikirim.', peringatan: true);
@@ -340,6 +349,12 @@ class Nota extends Component
         $n = $koreksi->batalkan($this->terpilih(), $this->alasan, Auth::user());
         $this->tutupAksi();
         $this->dispatch('toast', teks: "Nota {$n->invoice_number} dibatalkan.");
+    }
+
+    /** Mencatat pembayaran: record-payment, atau nota aula oleh FO/Manager (record-hall-payment). */
+    private function izinkanBayar(Invoice $n): void
+    {
+        abort_unless(Gate::allows('record-payment') || ($n->invoice_type === 'hall' && Gate::allows('record-hall-payment')), 403);
     }
 
     private function penghalangBayar(Invoice $n): ?string
@@ -479,7 +494,8 @@ class Nota extends Component
             'bolehPengingat' => Gate::allows('manage-receivables'),
             'bolehPiutang' => Gate::allows('manage-receivables'),
             'perHalamanAktif' => $per,
-            'perluRefund' => PembayaranMidtrans::jumlahPerluRefund(Auth::user()),
+            'bolehRefund' => $bolehRefund = Gate::allows('process-refund'),
+            'perluRefund' => $bolehRefund ? PembayaranMidtrans::jumlahPerluRefund(Auth::user()) : 0,
             'daftarInstansi' => Gate::allows('approve-finance') || Auth::user()->hasRole('front_office') ? Institution::orderBy('name')->pluck('name', 'id') : collect(),
             'n' => $n,
             'sisa' => $n ? $pembayaran->sisaTagihan($n) : 0,
@@ -489,6 +505,7 @@ class Nota extends Component
             'penghalangBayar' => $n ? $this->penghalangBayar($n) : null,
             'urlPdf' => $n ? app(NotaPdf::class)->tautan($n) : null,
             'bolehCatat' => Gate::allows('record-payment'),
+            'bolehCatatAula' => Gate::allows('record-hall-payment'),
             'bolehUbah' => Gate::allows('approve-finance'),
             'midtransSiap' => PembayaranMidtrans::siap(),
             'metodeBayar' => PembayaranService::METODE,

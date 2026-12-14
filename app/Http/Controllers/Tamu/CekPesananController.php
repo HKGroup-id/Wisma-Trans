@@ -7,7 +7,7 @@ use App\Models\HallBooking;
 use App\Models\Reservation;
 use App\Models\ServiceOrder;
 use App\Support\IzinCekPesanan;
-use App\Support\PesananPerangkat;
+use App\Support\PesananAkun;
 use App\Support\Phone;
 use App\Support\TokenAkses;
 use Illuminate\Http\RedirectResponse;
@@ -16,29 +16,27 @@ use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 /**
- * Cek pesanan tanpa masuk akun, dua tab: "Pesanan terakhir" yang dibuat atau dibuka di peramban ini (PesananPerangkat),
- * dan pencarian dengan kode pesanan (kamar, makanan, laundry, aula) serta nomor WhatsApp pemesan.
+ * Cek pesanan tanpa masuk akun, seperti cek pesanan tiket pesawat: hanya kode pesanan (kamar, makanan, laundry, aula)
+ * ditambah nomor WhatsApp pemesan, hasilnya selalu lihat saja. Tidak ada riwayat pesanan di peramban; riwayat hanya di
+ * akun (Pesanan saya). Halaman penuh (batal, ubah tanggal, bayar) lewat tautan bertoken dari WhatsApp/email atau akun.
  */
 class CekPesananController extends Controller
 {
+    /** Kunci session (flash) pengajuan aula yang baru ditemukan, ditampilkan sekali sebagai kartu lihat saja. */
+    public const SESI_AULA = 'cek.aula';
+
     /** Khusus tamu tanpa akun; yang sudah masuk diarahkan ke Pesanan saya. */
     public function index(Request $request): View|RedirectResponse
     {
         if ($request->user()) {
             return redirect()->route('pesanan');
         }
+        // Aula belum punya halaman status: hasil pencarian tampil sekali di bawah formulir (flash, tidak tersimpan)
+        $kodeAula = session(self::SESI_AULA);
 
-        return view('tamu.cek-pesanan', ['perangkat' => PesananPerangkat::daftar()]);
-    }
-
-    /** Hapus satu pesanan dari daftar pesanan terakhir (kunci "jenis|kode"), atau semuanya. */
-    public function lupakan(Request $request): RedirectResponse
-    {
-        $kunci = $request->input('kunci');
-        $satu = is_string($kunci) && $kunci !== '';
-        PesananPerangkat::lupakan($satu ? $kunci : null);
-
-        return redirect()->route('cek')->with('status', $satu ? 'Pesanan dihapus dari daftar pesanan terakhir.' : 'Daftar pesanan terakhir sudah dikosongkan.');
+        return view('tamu.cek-pesanan', [
+            'aula' => is_string($kodeAula) ? PesananAkun::dariKode([], [], [$kodeAula])->first() : null,
+        ]);
     }
 
     /**
@@ -46,9 +44,9 @@ class CekPesananController extends Controller
      * laundry (ORD/…), dan sewa aula (HB-…). Untuk reservasi, token 8 karakter juga diterima.
      * Hasilnya akses LIHAT SAJA (izin di session, IzinCekPesanan), bukan tautan bertoken: kode pesanan berurutan dan
      * nomor WhatsApp bukan rahasia, jadi pembatalan dan ubah tanggal tetap lewat tautan dari WhatsApp/email atau akun.
-     * Kecuali di perangkat yang dipakai saat memesan (token di cookie cocok) atau bagi akun pemiliknya: halaman penuh.
+     * Tidak ada jalan ke halaman penuh dari sini tanpa token di URL (kecuali akun pemilik yang sedang masuk).
      * Selain throttle per IP, tiap kode hanya boleh gagal 5 kali (dari perangkat mana pun) sebelum terkunci 15 menit.
-     * Aula yang belum punya halaman status langsung dimasukkan ke daftar pesanan terakhir.
+     * Aula yang belum punya halaman status ditampilkan sekali sebagai kartu lihat saja di halaman Cek Pesanan.
      */
     public function cari(Request $request): RedirectResponse
     {
@@ -81,11 +79,9 @@ class CekPesananController extends Controller
         IzinCekPesanan::berhasil($kode);
 
         if ($pesanan instanceof HallBooking) {
-            PesananPerangkat::aula($pesanan);
-
-            return redirect()->route('cek')->with('status', "Pengajuan aula {$pesanan->booking_code} ditambahkan ke daftar pesanan terakhir.");
+            return redirect()->route('cek')->with(self::SESI_AULA, $pesanan->booking_code);
         }
-        // Perangkat yang dipakai saat memesan (token di cookie masih cocok) atau akun pemilik: langsung halaman penuh
+        // Akun pemilik yang sedang masuk: halaman penuh; selain itu selalu lihat saja
         if ($url = CekPesananLihatController::urlPenuh($pesanan)) {
             return redirect()->to($url);
         }

@@ -3,10 +3,11 @@
 namespace Tests\Feature;
 
 use App\Contracts\BayarOnline;
+use App\Enums\RoomStatus;
+use App\Livewire\Staf\Keuangan\Nota as NotaKeuangan;
 use App\Livewire\Staf\Layanan\PapanPesanan;
 use App\Livewire\Staf\Reservasi\CheckOut;
 use App\Livewire\Staf\Reservasi\DetailReservasi;
-use App\Livewire\Staf\Keuangan\Nota as NotaKeuangan;
 use App\Livewire\Staf\Reservasi\ProsesCheckOut;
 use App\Models\Customer;
 use App\Models\Institution;
@@ -16,18 +17,20 @@ use App\Models\Reservation;
 use App\Models\ReservationLog;
 use App\Models\Service;
 use App\Models\ServiceOrder;
+use App\Services\Kamar\KetersediaanKamar;
 use App\Services\Keuangan\NotaService;
 use App\Services\Keuangan\PembayaranMidtrans;
 use App\Services\Layanan\LaundryService;
 use App\Services\Layanan\PesananMakananService;
+use App\Services\Reservasi\AksesReservasi;
 use App\Services\Reservasi\CheckOutService;
 use App\Services\Reservasi\FolioService;
-use App\Services\Reservasi\AksesReservasi;
 use App\Services\Reservasi\ReservasiService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
@@ -111,6 +114,7 @@ class CheckOutTest extends TestCase
         $tamu = Customer::create(['full_name' => 'Yohanes Lado', 'phone' => '081355001122']);
         $r = app(ReservasiService::class)->buatLangsung($tamu, CarbonImmutable::parse('2026-10-06'), CarbonImmutable::parse($keluar),
             array_map(fn ($n) => $this->kamar($n)->id, $kamar), $this->akun('fo'));
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         app(ReservasiService::class)->checkIn($r, [], false, null, $this->akun('fo'));
 
         return $r->fresh();
@@ -119,11 +123,21 @@ class CheckOutTest extends TestCase
     /** Reservasi instansi yang disetujui (Kamar 107, Rp300.000/malam, 6–8 Okt) lalu check-in dengan bukti. */
     private function instansi(array $data, string $skemaLayanan = 'satu_nota'): Reservation
     {
+        // Uang muka 1 malam (bawaan instansi 7 malam = lunas di muka untuk menginap singkat) supaya skenario sisa tagihan tetap ada
+        DB::table('settings')->updateOrInsert(['setting_key' => 'dp_instansi_nights'], ['value' => '1', 'type' => 'integer']);
+        cache()->forget('settings.all');
         $i = Institution::create(['name' => 'PT PLN UP3 Palopo', ...$data]);
         $pic = Customer::create(['full_name' => 'Fajar Nugroho', 'phone' => '081455500006', 'institution_id' => $i->id]);
         $layanan = app(ReservasiService::class);
         $r = $layanan->ajukanInstansi($pic, $i, CarbonImmutable::parse('2026-10-06'), CarbonImmutable::parse('2026-10-08'), 1, 'Pemeliharaan jaringan', null);
+        // Skema kredit: instansi terverifikasi dan pengajuan bersurat (Institution::bolehKredit)
+        $i->update(['verified_at' => now()]);
+        $this->picOtomatisDikonfirmasi($i);
+        $this->lampirkanSurat($r);
+        $r->load('request');
         $layanan->setujui($r, $i, [['room_id' => $this->kamar('107')->id, 'price' => 300000]], null, $skemaLayanan, null, $this->akun('manager'));
+        // Semua reservasi instansi membayar uang muka setelah disetujui
+        $this->bayarUangMukaInstansi($r);
         $r = $r->fresh();
         $layanan->checkIn($r, [], false, null, $this->akun('fo'), $r->kodeBuktiMentah());
 
@@ -207,7 +221,7 @@ class CheckOutTest extends TestCase
         // Laundry ditimbang: tombol aktif
         app(LaundryService::class)->timbang($o->fresh(), 3, $this->akun('hk'));
         $layar->call('$refresh')->assertViewHas('bolehCheckOut', true)->assertDontSee('data-syarat-check-out', false);
-        $layar->call('checkOut')->assertHasNoErrors();
+        $layar->set('laundryDiberitahu', true)->call('checkOut')->assertHasNoErrors();
         $this->assertSame('checked_out', $r->fresh()->status);
     }
 
@@ -219,7 +233,7 @@ class CheckOutTest extends TestCase
 
         $layar = $this->layar($r)->assertSee('data-lencana-terlambat', false)->assertSee('Terlambat · batas 8 Okt, 12.00');
         $total = $layar->viewData('f')['total'];
-        $layar->set("bebas.{$b->id}", true)->assertSee('Alasan pembebasan (wajib)');
+        $layar->set("bebas.{$b->id}", true)->assertSee('Alasan pembebasan')->assertSee('sr-only">(wajib)', false);
         $this->assertSame($total - FolioService::biayaTerlambat(), $layar->viewData('f')['total']);
         $layar->set('jumlah', '')->set('diterima', '99999999')->call('bayar')->call('checkOut')->assertHasErrors("alasan.{$b->id}");
         $layar->set("alasan.{$b->id}", 'Menunggu jemputan')->call('checkOut')->assertHasNoErrors();
@@ -235,7 +249,8 @@ class CheckOutTest extends TestCase
             ->assertDontSee('data-pembayaran-check-out', false)->assertViewHas('bolehCheckOut', true)
             ->call('checkOut')->assertHasNoErrors()->assertRedirect(route('staf.check-out'));
         $nota = $r->fresh()->stayInvoice;
-        $this->assertSame(['credit', 600000.0, 0.0], [$nota->payment_term, (float) $nota->total_amount, (float) $nota->paid_amount]);
+        // Uang muka instansi (1 malam) sudah dibayar setelah disetujui; sisanya piutang instansi
+        $this->assertSame(['credit', 600000.0, 300000.0, 300000.0], [$nota->payment_term, (float) $nota->total_amount, (float) $nota->paid_amount, (float) $nota->sisa()]);
     }
 
     public function test_C01_perorangan_folio_lunas_lalu_check_out(): void
@@ -254,7 +269,9 @@ class CheckOutTest extends TestCase
 
         Carbon::setTestNow('2026-10-09 10:00:00');
         $layar = $this->layar($r)->assertSee('Sisa Rp690.000 belum dibayar')->assertSee('Lunasi sisa Rp690.000 terlebih dahulu.');
-        $layar->call('checkOut')->assertHasErrors('status');
+        // Laundry sudah ditimbang tetapi belum diserahkan: kotak peringatan di atas, centang wajib di jendela konfirmasi
+        $layar->assertSeeHtml('data-laundry-belum-kembali')->call('checkOut')->assertHasErrors('laundry');
+        $layar->set('laundryDiberitahu', true)->call('checkOut')->assertHasErrors('status');
         $this->assertSame('checked_in', $r->fresh()->status);
         $this->assertNull($o1->fresh()->invoice_id);
 
@@ -318,29 +335,33 @@ class CheckOutTest extends TestCase
         $this->assertTrue(ReservationLog::where('reservation_id', $r->id)->where('note', 'Biaya terlambat Kamar 108 dibebaskan: Menunggu jemputan, disetujui Manager')->exists());
     }
 
-    public function test_C04_keluar_lebih_awal_menagih_malam_yang_dipakai_dan_lebih_bayar_dikembalikan(): void
+    public function test_C04_keluar_lebih_awal_tetap_menagih_malam_yang_dipesan_dan_kamar_dilepas(): void
     {
         $r = $this->perorangan();
         Carbon::setTestNow('2026-10-07 10:00:00');
+        $kamar = $r->rooms->first()->room;
 
+        // Opsi lama "malam yang dipakai" diabaikan: folio tetap 3 malam sesuai pesanan
         $f = app(FolioService::class)->rincian($r, null, ['keluar_awal' => 'dipakai']);
-        $this->assertSame([360000.0, 180000.0, 0.0], [$f['total'], $f['lebih'], $f['sisa']]);
-        // Tagihan sementara (tanpa pilihan check-out) tetap memakai tanggal pesanan
-        $this->assertSame(1080000.0, app(FolioService::class)->rincian($r)['total']);
+        $this->assertSame([1080000.0, 540000.0, 0.0], [$f['total'], $f['sisa'], $f['lebih']]);
 
-        $layar = $this->layar($r)->assertSee('Tagih malam yang dipakai')->call('checkOut')->assertHasNoErrors()
-            ->assertSee('Kembalikan Rp180.000 ke tamu');
+        $layar = $this->layar($r)->assertDontSee('Tagih malam yang dipakai')->assertDontSee('Tagih sesuai pesanan')
+            ->assertSee('Check-out lebih awal tetap dikenai tarif sesuai malam yang dipesan.')->assertViewHas('bolehCheckOut', false);
+        $layar->set('jumlah', '')->set('diterima', '540000')->call('bayar')->assertHasNoErrors()->call('checkOut')->assertHasNoErrors();
         $r->refresh();
         $nota = $r->stayInvoice;
         $this->assertSame('checked_out', $r->status);
-        $this->assertSame('2026-10-07', $r->rooms->first()->check_out_date->toDateString());
-        $this->assertSame(['Kamar 106 · Queen Bed, 1 malam'], $nota->items()->where('item_type', 'room')->pluck('description')->all());
-        $this->assertSame(360000.0, (float) $nota->total_amount);
+        // Tanggal pesanan tidak dipotong; nota memuat semua malam yang dipesan, tanpa kelebihan bayar
+        $this->assertSame('2026-10-09', $r->rooms->first()->check_out_date->toDateString());
+        $this->assertSame(['Kamar 106 · Queen Bed, 3 malam'], $nota->items()->where('item_type', 'room')->pluck('description')->all());
+        $this->assertSame([1080000.0, 'paid'], [(float) $nota->total_amount, $nota->status]);
+        $this->assertSame(0, Payment::where('invoice_id', $nota->id)->where('transaction_type', 'refund')->count());
+        $this->assertStringContainsString('Kamar 106 keluar lebih awal (dipesan sampai 9 Okt), ditagih sesuai malam yang dipesan',
+            (string) $r->logs()->where('status', 'checked_out')->value('note'));
 
-        $layar->set('metode', 'cash')->call('kembalikan', 'stay')->assertHasNoErrors();
-        $refund = Payment::where('invoice_id', $nota->id)->where('transaction_type', 'refund')->sole();
-        $this->assertSame([180000.0, 'cash', 'success'], [(float) $refund->amount, $refund->method, $refund->status]);
-        $this->assertSame(['paid', 360000.0], [$nota->fresh()->status, (float) $nota->fresh()->paid_amount]);
+        // Kamar dilepas seperti check-out biasa dan bisa dijual lagi untuk malam sisanya
+        $this->assertSame(RoomStatus::VacantDirty, $kamar->fresh()->status);
+        $this->assertTrue(app(KetersediaanKamar::class)->kamarBebas(CarbonImmutable::parse('2026-10-07'), CarbonImmutable::parse('2026-10-09'))->contains('id', $kamar->id));
     }
 
     public function test_C05_instansi_jatuh_tempo_nota_kredit_tanpa_pembayaran(): void
@@ -355,7 +376,9 @@ class CheckOutTest extends TestCase
         $nota = $r->stayInvoice;
         $this->assertSame('checked_out', $r->status);
         $this->assertSame(['credit', '2026-10-22', $r->institution_id, 600000.0], [$nota->payment_term, $nota->due_date->toDateString(), $nota->institution_id, (float) $nota->total_amount]);
-        $this->assertSame(0.0, (float) $nota->paid_amount);
+        // Hanya uang muka (setelah disetujui) yang dibayar; tanpa pembayaran saat check-out
+        $this->assertSame(300000.0, (float) $nota->paid_amount);
+        $this->assertSame(['down_payment'], Payment::where('invoice_id', $nota->id)->pluck('payment_purpose')->all());
     }
 
     public function test_C06_instansi_tagihan_bulanan_tanpa_jatuh_tempo_dan_periode_tanggal_potong(): void
@@ -390,7 +413,14 @@ class CheckOutTest extends TestCase
         $pic = Customer::create(['full_name' => 'Rani Pasorong', 'phone' => '081455500007', 'institution_id' => $i->id]);
         $layanan = app(ReservasiService::class);
         $r = $layanan->ajukanInstansi($pic, $i, CarbonImmutable::parse('2026-10-06'), CarbonImmutable::parse('2026-10-08'), 1, null, null);
+        // Skema kredit: instansi terverifikasi dan pengajuan bersurat (Institution::bolehKredit)
+        $i->update(['verified_at' => now()]);
+        $this->picOtomatisDikonfirmasi($i);
+        $this->lampirkanSurat($r);
+        $r->load('request');
         $layanan->setujui($r, $i, [['room_id' => $this->kamar('108')->id, 'price' => 300000]], null, 'satu_nota', null, $this->akun('manager'));
+        // Semua reservasi instansi membayar uang muka setelah disetujui
+        $this->bayarUangMukaInstansi($r);
         $layanan->checkIn($r->fresh(), [], false, null, $this->akun('fo'), $r->fresh()->kodeBuktiMentah());
         Carbon::setTestNow('2026-10-08 10:00:00');
 
@@ -505,32 +535,34 @@ class CheckOutTest extends TestCase
 
     public function test_C11b_qris_lama_dibayar_setelah_tunai_dicatat_sebagai_lebih_bayar(): void
     {
-        // Sisa Rp500.000: kamar 1 malam Rp360.000 + makanan 4 porsi Rp140.000
+        // Walk-in: kamar 1 malam Rp360.000 sudah lunas di muka; sisa Rp140.000 = makanan 4 porsi ditagihkan ke kamar
         $r = $this->langsung(['107'], '2026-10-07');
         $this->makanan($r, '107', 4);
         Carbon::setTestNow('2026-10-07 10:00:00');
 
         $qris = Livewire::actingAs($this->akun('fo'))->test(NotaKeuangan::class)->call('open', $r->stayInvoice->id)->call('mulaiQris')->get('qris');
-        $this->assertSame(500000, $qris['jumlah']);
-        $this->layar($r)->set('jumlah', '200000')->set('metode', 'cash')->set('diterima', '99999999')->call('bayar')->assertHasNoErrors();
+        $this->assertSame(140000, $qris['jumlah']);
+        $this->layar($r)->set('jumlah', '60000')->set('metode', 'cash')->set('diterima', '99999999')->call('bayar')->assertHasNoErrors();
         $nota = $r->stayInvoice;
-        $this->assertSame(300000.0, app(FolioService::class)->rincian($r->fresh())['sisa']);
+        $this->assertSame(80000.0, app(FolioService::class)->rincian($r->fresh())['sisa']);
 
         // QR lama terlanjur dibayar: uang yang masuk tetap dicatat utuh
-        (new PembayaranMidtrans)->terapkan(['order_id' => $qris['order_id'], 'transaction_status' => 'settlement', 'gross_amount' => '500000.00', 'payment_type' => 'qris']);
+        (new PembayaranMidtrans)->terapkan(['order_id' => $qris['order_id'], 'transaction_status' => 'settlement', 'gross_amount' => '140000.00', 'payment_type' => 'qris']);
         $bayar = Payment::where('midtrans_order_id', $qris['order_id'])->sole();
-        $this->assertSame([500000.0, PembayaranMidtrans::CATATAN_PERLU_REFUND], [(float) $bayar->amount, $bayar->note]);
-        $this->assertSame(700000.0, (float) $nota->fresh()->paid_amount);
+        $this->assertSame([140000.0, PembayaranMidtrans::CATATAN_PERLU_REFUND], [(float) $bayar->amount, $bayar->note]);
+        $this->assertSame(560000.0, (float) $nota->fresh()->paid_amount);
         $f = app(FolioService::class)->rincian($r->fresh());
-        $this->assertSame([200000.0, 0.0], [$f['lebih'], $f['sisa']]);
+        $this->assertSame([60000.0, 0.0], [$f['lebih'], $f['sisa']]);
         // Kelebihannya langsung masuk antrean pengembalian dana
         $refund = Payment::where('invoice_id', $nota->id)->where('transaction_type', 'refund')->sole();
-        $this->assertSame(['pending', 200000.0, $bayar->payment_code], [$refund->status, (float) $refund->amount, $refund->kodeAsal()]);
+        $this->assertSame(['pending', 60000.0, $bayar->payment_code], [$refund->status, (float) $refund->amount, $refund->kodeAsal()]);
 
-        $this->layar($r)->assertSee('Kembalikan Rp200.000 ke tamu')->call('checkOut')->assertHasNoErrors();
+        // FO tidak mengembalikan dana: kelebihan bayar diproses Manager lewat antrean
+        $this->layar($r)->assertSee('Kelebihan bayar Rp60.000')->assertSeeHtml('data-lebih-diproses-manager')->assertDontSee('Catat pengembalian')
+            ->call('checkOut')->assertHasNoErrors();
         $this->assertSame('paid', $nota->fresh()->status);
         // Check-out yang menyisakan lebih bayar tidak membuat kewajiban dobel untuk nota yang sama
-        $this->assertSame(200000.0, (float) Payment::where('invoice_id', $nota->id)->where('transaction_type', 'refund')->sole()->amount);
+        $this->assertSame(60000.0, (float) Payment::where('invoice_id', $nota->id)->where('transaction_type', 'refund')->sole()->amount);
     }
 
     public function test_C12_selain_front_office_tidak_bisa_check_out(): void

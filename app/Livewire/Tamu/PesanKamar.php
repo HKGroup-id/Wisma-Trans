@@ -11,6 +11,7 @@ use App\Rules\NomorHp;
 use App\Services\Kamar\KetersediaanKamar;
 use App\Services\Keuangan\PembayaranMidtrans;
 use App\Services\Notifikasi\NotifikasiReservasi;
+use App\Services\Reservasi\AksesReservasi;
 use App\Services\Reservasi\DetailMenginap;
 use App\Services\Reservasi\ReservasiService;
 use App\Services\Reservasi\TambahanKamar;
@@ -21,7 +22,9 @@ use App\Support\PersonName;
 use App\Support\Phone;
 use App\Support\PilihanKamar;
 use App\Support\Rapikan;
+use App\Support\RingkasanMasukPesan;
 use App\Support\TokenSekali;
+use App\Support\WajibMasukBayar;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -69,6 +72,9 @@ class PesanKamar extends Component
     /** Extra bed dan Sarapan tambahan per kamar: nomor kamar => ['extra' => n, 'sarapan' => n]. */
     public array $tambahan = [];
 
+    /** Nomor kamar => true bila sarapan tambahannya baru saja dipotong karena extra bed (pemberitahuan di komponen). */
+    public array $sarapanDipotong = [];
+
     /** Token sekali pakai formulir ini (TokenSekali): pesan() yang terkirim dua kali hanya membuat satu reservasi. */
     #[Locked]
     public string $tokenPesan = '';
@@ -77,6 +83,13 @@ class PesanKamar extends Component
     #[Locked]
     public ?array $sudahDibuat = null;
 
+    /** Alamat halaman ini (dengan pilihan di query), tujuan kembali setelah tamu masuk atau daftar. */
+    #[Locked]
+    public string $urlHalaman = '';
+
+    /** Isian sementara tamu yang belum masuk, dipulihkan setelah masuk (session, per pilihan kamar). */
+    private const SESI_DRAF = 'pesan-kamar-draf.';
+
     public function mount(string $kode): void
     {
         $this->tokenPesan = TokenSekali::buat('pesan-kamar');
@@ -84,23 +97,78 @@ class PesanKamar extends Component
         $dibuat = session('pesan-kamar-dibuat.'.$this->tandaPilihan());
         $this->sudahDibuat = is_array($dibuat) && ($dibuat['waktu'] ?? 0) > time() - TokenSekali::DETIK ? ['kode' => $dibuat['kode'], 'url' => $dibuat['url']] : null;
         abort_unless(RoomType::where('code', $this->kode)->exists(), 404);
+        $this->urlHalaman = url()->full();
 
         if ($user = Auth::user()) {
             $c = $user->customer;
             $this->nama = $c?->full_name ?? $user->name;
             $this->hp = $c?->phone ?? (string) $user->phone;
             $this->email = $c?->email ?? $user->email;
+            // Isian sebelum masuk (permintaan, tambahan, metode) dipulihkan; data pemesan dari akun
+            $draf = session()->pull(self::SESI_DRAF.$this->tandaPilihan());
+            if (is_array($draf) && ($draf['waktu'] ?? 0) > time() - TokenSekali::DETIK) {
+                $this->permintaan = (string) ($draf['permintaan'] ?? '');
+                $this->tambahan = is_array($draf['tambahan'] ?? null) ? $draf['tambahan'] : [];
+                $this->metode = (string) ($draf['metode'] ?? '');
+            }
         }
+    }
+
+    /**
+     * Tamu belum masuk menekan "Bayar uang muka": isian disimpan sementara di session (tanggal, kamar, kasur, dan susunan
+     * tamu ada di alamat halaman), lalu jendela masuk dibuka (konteks 'pesan', dengan ringkasan pilihan) dengan alamat
+     * kembali ke halaman ini. Reservasi belum dibuat, jadi kamar tidak ditahan tamu anonim (WajibMasukBayar).
+     */
+    public function masukDulu(): void
+    {
+        if (Auth::check()) {
+            return;
+        }
+        session()->put(self::SESI_DRAF.$this->tandaPilihan(), [
+            'permintaan' => Str::limit(Rapikan::teks($this->permintaan), 500, ''),
+            'tambahan' => $this->tambahan,
+            'metode' => $this->metode,
+            'waktu' => time(),
+        ]);
+        $this->dispatch('buka-akun', ...$this->bukaMasuk());
+    }
+
+    /** Isi event buka-akun untuk halaman ini: kembali ke sini, konteks 'pesan', ringkasan pilihan kamar. */
+    private function bukaMasuk(): array
+    {
+        $cari = $this->pencarian();
+        $s = $this->susunan();
+
+        return [
+            'mode' => 'masuk',
+            'kembali' => $this->urlHalaman ?: route('kamar.pesan', $this->kode),
+            'konteks' => 'pesan',
+            'ringkasan' => RingkasanMasukPesan::susun(
+                array_map(fn ($k) => $k['tipe']->name.($k['kasur'] ? ' · '.Room::labelKasur($k['kasur']) : ''), $s['kamar']),
+                $cari->rentang(), $cari->malam(),
+                PilihanKamar::teksTamu(collect($s['kamar'])->sum('dewasa'), collect($s['kamar'])->sum('anak')),
+                $this->totalPesanan($s, $cari->malam()),
+            ),
+        ];
+    }
+
+    /** Total menginap (kamar + extra bed + sarapan tambahan), sama dengan kartu pembayaran. */
+    private function totalPesanan(array $s, int $malam): float
+    {
+        $tambahan = app(TambahanKamar::class);
+
+        return collect($s['kamar'])->sum(fn ($k) => (float) $k['tipe']->base_price * $malam
+            + collect($tambahan->rincian($this->pilihanTambahan($k), $malam))->sum('subtotal'));
     }
 
     /**
      * Susunan kamar yang dipesan beserta keadaannya.
      *
-     * Per kamar: kapasitas = dewasa dan anak kasur pilihan, atau yang terbesar dari tipe bila kasur tidak dipilih
-     * (RoomType::ATURAN_KAPASITAS); wajib = extra bed yang harus ditambahkan karena dewasanya melebihi kapasitas kasur;
-     * muat = tamu tertampung (dengan extra bed yang tersedia; anak hanya dibatasi batas anak, tanpa extra bed).
+     * Per kamar: kapasitas = dewasa maks, anak maks, dan total kasur pilihan, atau yang terbesar dari tipe bila kasur tidak
+     * dipilih (RoomType::kapasitasKasur); wajib = extra bed yang harus ditambahkan karena dewasa > dewasa maks atau
+     * dewasa + anak > total (RoomType::extraPerlu); muat = tamu tertampung dengan extra bed yang tersedia (minimal 1 dewasa).
      *
-     * @return array{kamar: list<array{no: int, dewasa: int, anak: int, tipe: RoomType, kasur: ?string, kapasitas: array{dewasa: int, anak: int}, wajib: int, muat: bool}>, pesanan: array<int, int>, tipe: Collection, galat: ?string, habis: ?string}
+     * @return array{kamar: list<array{no: int, dewasa: int, anak: int, tipe: RoomType, kasur: ?string, kapasitas: array{dewasa: int, anak: int, total: int}, wajib: int, muat: bool}>, pesanan: array<int, int>, tipe: Collection, galat: ?string, habis: ?string}
      */
     private function susunan(): array
     {
@@ -123,7 +191,7 @@ class PesanKamar extends Component
                 $perlu = $kasur ? $tipe->extraPerlu($kasur, $k['dewasa'], $k['anak']) : 0;
                 $kamar[] = ['no' => $i + 1, 'dewasa' => $k['dewasa'], 'anak' => $k['anak'], 'tipe' => $tipe, 'kasur' => $kasur, 'kapasitas' => $kap,
                     'wajib' => $perlu ?? 0,
-                    'muat' => $kasur ? $perlu !== null && $perlu <= $extraTersedia : $k['dewasa'] <= $kap['dewasa'] && $k['anak'] <= $kap['anak']];
+                    'muat' => $kasur ? $perlu !== null && $perlu <= $extraTersedia : RoomType::muatBatas($kap, $k['dewasa'], $k['anak'])];
             }
         }
         $pesanan = collect($kamar)->countBy(fn ($k) => $k['tipe']->id)->all();
@@ -140,10 +208,10 @@ class PesanKamar extends Component
             // Jenis kasur pilihan boleh kurang sebanyak extra bed yang tersedia; extra bed itu lalu diwajibkan (pilihanTambahan)
             $tidakMuat = collect($kamar)->first(fn ($k) => ! $k['muat']);
             if ($tidakMuat) {
-                $galat = $tidakMuat['kasur']
+                $galat = $this->galatKamarKurang($kamar) ?? ($tidakMuat['kasur']
                     ? Room::labelKasur($tidakMuat['kasur'])." {$tidakMuat['tipe']->name} hanya muat ".$tidakMuat['tipe']->teksKapasitas($tidakMuat['kasur'])
                         .", kamar {$tidakMuat['no']} berisi {$tidakMuat['dewasa']} dewasa".($tidakMuat['anak'] ? " dan {$tidakMuat['anak']} anak" : '').'. Silakan pilih jenis kasur lain.'
-                    : "{$tidakMuat['tipe']->name} hanya muat ".RoomType::teksBatas($tidakMuat['kapasitas']).", kamar {$tidakMuat['no']} berisi ".PilihanKamar::teksTamu($tidakMuat['dewasa'], $tidakMuat['anak']).'.';
+                    : "{$tidakMuat['tipe']->name} hanya muat ".RoomType::teksBatas($tidakMuat['kapasitas']).", kamar {$tidakMuat['no']} berisi ".PilihanKamar::teksTamu($tidakMuat['dewasa'], $tidakMuat['anak']).'.');
             }
         }
         if (! $galat) {
@@ -179,6 +247,32 @@ class PesanKamar extends Component
         return ['kamar' => $kamar, 'pesanan' => $pesanan, 'tipe' => $tipe, 'galat' => $galat, 'habis' => $habis ?? null];
     }
 
+    /**
+     * Kamar yang dipesan memang kurang untuk semua tamu (bukan sekadar pembagian per kamar yang salah): "Kamar yang dipilih
+     * belum cukup untuk 4 dewasa + 2 anak. Tambah 1 kamar lagi." Diperiksa dengan pembagian otomatis bar pilihan
+     * (PilihanKamar::kamarKurang); kamar tanpa pilihan kasur memakai kasur terbesar tipenya. Null bila semua tamu bisa
+     * tertampung (pesan per kamar yang dipakai).
+     *
+     * @param  list<array{tipe: RoomType, kasur: ?string, dewasa: int, anak: int}>  $kamar
+     */
+    private function galatKamarKurang(array $kamar): ?string
+    {
+        $daftar = array_map(function ($k) {
+            $kasur = $k['kasur'] ?? collect($k['tipe']->rooms()->where('is_active', true)->distinct()->pluck('bed_type'))
+                ->sortByDesc(fn ($b) => $k['tipe']->kapasitasKasur($b)['total'])->first();
+
+            return ['tipe' => $k['tipe'], 'kasur' => $kasur];
+        }, $kamar);
+        if (in_array(null, array_column($daftar, 'kasur'), true)) {
+            return null;
+        }
+        $dewasa = array_sum(array_column($kamar, 'dewasa'));
+        $anak = array_sum(array_column($kamar, 'anak'));
+        $kurang = PilihanKamar::kamarKurang($daftar, end($daftar), $dewasa, $anak);
+
+        return $kurang === 0 ? null : PilihanKamar::teksKamarKurang($dewasa, $anak, $kurang).' Pilih ulang dari halaman kamar.';
+    }
+
     /** Tanda pilihan pemesanan (tipe, kasur, tamu, tanggal) untuk mengenali halaman pemesanan yang sama. */
     private function tandaPilihan(): string
     {
@@ -200,8 +294,11 @@ class PesanKamar extends Component
         if (! $kamar || ! in_array($jenis, ['extra', 'sarapan'], true)) {
             return;
         }
+        $sebelum = (int) ($this->pilihanTambahan($kamar)['sarapan'] ?? 0);
         $this->tambahan[$no] = [$jenis => $jumlah] + ($this->tambahan[$no] ?? []);
         $this->tambahan[$no] = $this->pilihanTambahan($kamar);
+        // Extra bed membuat sarapan tambahan yang sudah dipilih dipotong: pemberitahuan di komponen kamar itu sampai pilihan berubah lagi
+        $this->sarapanDipotong[$no] = $jenis === 'extra' && $this->tambahan[$no]['sarapan'] < $sebelum;
         $this->resetErrorBag('tambahan');
     }
 
@@ -266,6 +363,16 @@ class PesanKamar extends Component
 
     public function pesan(ReservasiService $reservasi, NotifikasiReservasi $notifikasi, PembayaranMidtrans $midtrans)
     {
+        // Wajib masuk dengan akun tamu sebelum reservasi dan tagihan uang muka dibuat
+        if ($alasan = WajibMasukBayar::alasan()) {
+            if ($alasan['kode'] === 401) {
+                $this->masukDulu();
+            } else {
+                $this->addError('aksi', $alasan['pesan']);
+            }
+
+            return null;
+        }
         $this->rapikanIsian();
         $this->validate($this->aturanIsian(), $this->pesanIsian());
 
@@ -296,6 +403,8 @@ class PesanKamar extends Component
             $orang = $perTipe->map(fn ($g) => $g->map(fn ($k) => ['dewasa' => $k['dewasa'], 'anak' => $k['anak']])->values()->all())->all();
             $r = $reservasi->buatOnline($pemesan, $cari->masuk, $cari->keluar, $s['pesanan'], trim($this->permintaan) ?: null, $tambahan, $kasur, $orang);
             $notifikasi->dibuat($r);
+            // Perangkat pemesan: nomor WhatsApp baru diketik, jadi Kelola reservasi tidak meminta konfirmasi lagi
+            AksesReservasi::tandaiHp($r);
 
             // Nomor VA atau QRIS dibuat sekarang, jadi halaman reservasi langsung menampilkannya
             try {
@@ -312,6 +421,8 @@ class PesanKamar extends Component
 
         // Dibuka lagi lewat tombol kembali: halaman ini menampilkan banner "sudah dibuat", bukan formulir siap kirim
         session()->put('pesan-kamar-dibuat.'.$this->tandaPilihan(), ['kode' => $hasil['kode'], 'url' => $hasil['url'], 'waktu' => time()]);
+        // Keranjang sudah menjadi reservasi: /kamar berikutnya tidak memulihkannya lagi
+        session()->forget(DaftarKamar::SESI_TERAKHIR);
 
         return $this->redirect($hasil['url']);
     }
@@ -334,6 +445,8 @@ class PesanKamar extends Component
             'tamu' => ['dewasa' => $k['dewasa'], 'anak' => $k['anak']]] + $pilihan[$k['no']]));
 
         return view('livewire.tamu.pesan-kamar', [
+            // Tamu belum masuk: jendela masuk dibuka sekali saat halaman dimuat (konteks 'pesan')
+            'bukaMasuk' => Auth::check() ? null : $this->bukaMasuk(),
             'cari' => $cari,
             'kamar' => $s['kamar'],
             'layananTambahan' => $tambahan->layanan(),

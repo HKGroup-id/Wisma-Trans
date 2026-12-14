@@ -245,7 +245,7 @@ class PesananLaundry extends Component
         $tanggal = $this->tab !== 'aktif' && strtotime($this->tanggal) !== false ? Carbon::parse($this->tanggal)->toDateString() : null;
         $status = ['aktif' => ['pending', 'in_progress', 'ready'], 'selesai' => ['delivered'], 'batal' => ['cancelled']][$this->tab] ?? ['pending', 'in_progress', 'ready'];
         $daftar = $this->pesanan()
-            ->with(['items.service', 'invoice', 'customer', 'reservationRoom.room'])
+            ->with(['items.service', 'invoice.payments', 'customer', 'reservationRoom.room'])
             ->whereIn('status', $status)
             ->when($tanggal, fn ($q) => $q->whereDate('order_date', $tanggal))
             ->when($kata !== '', fn ($q) => $q->where(fn ($q) => $q->where('order_code', 'like', "%{$kata}%")
@@ -253,6 +253,10 @@ class PesananLaundry extends Component
                 ->orWhereHas('reservationRoom.room', fn ($r) => $r->where('room_number', $kata))))
             ->orderBy($this->tab === 'aktif' ? 'order_date' : 'updated_at', $this->tab === 'aktif' ? 'asc' : 'desc')
             ->limit(100)->get();
+        if ($this->tab === 'aktif') {
+            // Sedang dikerjakan lebih dari 24 jam tetapi belum siap: paling atas (urutan lain tetap)
+            $daftar = $daftar->sortBy(fn (ServiceOrder $x) => LaundryService::lewatBatasKerja($x) ? 0 : 1)->values();
+        }
 
         $o = $this->selectedId ? $this->terpilih() : null;
 

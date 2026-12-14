@@ -13,7 +13,7 @@ use RuntimeException;
  * Batas beban staf Housekeeping; satu-satunya tempat aturan ini. Selalu dihitung otomatis dari peran:
  *   - multi-role (HK + F&B dan/atau Front Office) → settings hk_max_workload_multirole,
  *   - HK murni                                    → settings hk_max_workload.
- * Batas manual (staff_availabilities.max_workload) tidak dipakai lagi; nilai lama di kolom itu diabaikan.
+ * Tidak ada batas manual per staf per hari; untuk tugas di atas batas, Manager menugaskan manual di Pembagian Tugas.
  * Peran dibaca dari user_roles; Admin, Manager, dan Customer tidak dihitung sebagai peran operasional. Angka batas
  * otomatis hanya ada di settings (diubah lewat halaman Pengaturan), tidak di kode.
  */
@@ -33,7 +33,7 @@ class BatasBebanStaf
     {
         $nilai = Setting::get(self::SETTING[$jenis]);
         if ($nilai === null || $nilai === '') {
-            throw new RuntimeException('Pengaturan '.self::SETTING[$jenis].' belum ada. Jalankan database/sql/2026-10-13-batas-beban-hk.sql.');
+            throw new RuntimeException('Pengaturan '.self::SETTING[$jenis].' belum ada. Isi di Admin > Pengaturan (nilai awal ada di database/sql/struktur-dan-data-tetap.sql).');
         }
 
         return (float) str_replace(',', '.', (string) $nilai);
@@ -63,7 +63,7 @@ class BatasBebanStaf
     }
 
     /**
-     * Batas efektif satu staf. Baris ketersediaannya ($k) tidak mengubah batas: max_workload lama diabaikan.
+     * Batas efektif satu staf. Baris ketersediaannya ($k) tidak mengubah batas.
      *
      * @return array{batas: float, jenis: string, sumber: string, singkat: string}
      */

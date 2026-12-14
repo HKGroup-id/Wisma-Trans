@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\HapusCookiePesananLama;
 use App\Http\Middleware\PastikanStaf;
 use App\Http\Middleware\PeriksaSesiPerangkat;
 use App\Http\Middleware\RapikanIsian;
@@ -27,7 +28,8 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         // Teks formulir biasa dirapikan (spasi ganda) sebelum validasi
-        $middleware->web(append: [RapikanIsian::class, PeriksaSesiPerangkat::class]);
+        // HapusCookiePesananLama: sementara, menghapus cookie wt_pesanan lama (lihat kelasnya)
+        $middleware->web(append: [RapikanIsian::class, PeriksaSesiPerangkat::class, HapusCookiePesananLama::class]);
 
         $middleware->alias([
             'staf' => PastikanStaf::class,

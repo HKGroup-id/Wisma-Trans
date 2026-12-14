@@ -10,7 +10,10 @@ class ReservationRequest extends Model
 {
     public const UPDATED_AT = null;
 
-    protected $fillable = ['reservation_id', 'check_in_date', 'check_out_date', 'room_count', 'event_name'];
+    protected $fillable = ['reservation_id', 'check_in_date', 'check_out_date', 'room_count', 'event_name', 'letter_path', 'letter_original_name'];
+
+    /** Disk surat permohonan/surat tugas: privat (storage/app/private), dialirkan lewat route staf. */
+    public const DISK_SURAT = 'local';
 
     protected function casts(): array
     {

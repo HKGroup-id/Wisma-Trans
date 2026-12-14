@@ -203,7 +203,7 @@ class PesanBagikan
 
     /**
      * *KAMAR (n)* lalu dua baris per kamar: "- Kamar 101 · Standard Room · Twin Single" dan, berindentasi dua spasi,
-     * "3 dewasa · extra bed · sarapan untuk 2 orang" (sarapan termasuk tipe + sarapan tambahan kamar itu).
+     * "3 dewasa · extra bed · sarapan untuk 3 orang" (sarapan termasuk kasur kamar + 1 per extra bed + sarapan tambahan kamar itu).
      *
      * @return list<string>
      */
@@ -231,7 +231,7 @@ class PesanBagikan
             $baris[] = '  '.collect([
                 isset($tamu[$n]) ? self::teksTamu($tamu[$n]['dewasa'], $tamu[$n]['anak']) : null,
                 $extra > 0 ? ($extra > 1 ? "{$extra} extra bed" : 'extra bed') : null,
-                'sarapan untuk '.($k->roomType->sarapan() + $sarapan).' orang',
+                'sarapan untuk '.TambahanKamar::jumlahSarapan($k->roomType, $extra, $sarapan, $k->room?->bed_type).' orang',
             ])->filter()->join(' · ');
         }
         if ($kamar->count() > $tampil) {

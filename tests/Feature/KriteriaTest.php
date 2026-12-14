@@ -20,7 +20,7 @@ class KriteriaTest extends TestCase
 
         $this->actingAs($this->akun('admin'))->get(route('staf.kriteria.index'))->assertOk()
             ->assertSee('Waktu menuju check-in tamu berikutnya')->assertSee('Durasi kamar sudah kotor')
-            ->assertSee('0,647947')->assertSee('0,003187')
+            ->assertSee('0,647947')->assertSee('0,004650')->assertSee('λ maks = Σ (jumlah kolom × bobot)')
             ->assertSee('bobot konsisten dan dipakai')->assertDontSee('Tambah kriteria');
 
         // Tidak ada jalan untuk menambah, mengubah, atau menonaktifkan kriteria

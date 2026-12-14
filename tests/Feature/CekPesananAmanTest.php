@@ -8,7 +8,6 @@ use App\Models\HallBooking;
 use App\Models\Reservation;
 use App\Models\ServiceOrder;
 use App\Support\IzinCekPesanan;
-use App\Support\PesananPerangkat;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Carbon;
@@ -41,7 +40,7 @@ class CekPesananAmanTest extends TestCase
         config(['services.midtrans.server_key' => null, 'services.midtrans.client_key' => null, 'services.fonnte.token' => 'uji-fonnte']);
         Http::preventStrayRequests();
         Http::fake(['api.fonnte.com/*' => Http::response(['status' => true])]);
-        // Throttle per IP diuji di CekPesananPerangkatTest; di sini yang diuji batas per kode pesanan
+        // Throttle per IP diuji di CekPesananTest; di sini yang diuji batas per kode pesanan
         $this->withoutMiddleware(ThrottleRequests::class);
     }
 
@@ -106,12 +105,8 @@ class CekPesananAmanTest extends TestCase
         $halaman = $this->get($lihat)->assertOk()->assertSee('RSV-0950')->assertSee('Mode lihat saja')
             ->assertSee('Kirim tautan kelola ke WhatsApp')->assertSee('Dikirim ke 0812****7890');
         $this->tanpaToken($halaman, self::TOKEN);
-        // Daftar perangkat menyimpan pesanan ini sebagai lihat saja (tanpa token) dan menautkannya ke jalur lihat saja
-        $cookie = (string) $halaman->getCookie(PesananPerangkat::COOKIE)?->getValue();
-        $this->assertSame(['kamar|RSV-0950|'], json_decode($cookie, true));
-        $daftar = $this->withCookie(PesananPerangkat::COOKIE, $cookie)->get(route('cek'))->assertOk()
-            ->assertSee(route('cek.perangkat.buka', ['jenis' => 'reservasi', 'kode' => 'RSV-0950']), false);
-        $this->tanpaToken($daftar, self::TOKEN);
+        // Tidak ada riwayat di peramban: tidak ada cookie pesanan
+        $halaman->assertCookieMissing('wt_pesanan');
 
         // Token sebagai kunci juga hanya memberi akses lihat saja
         $this->cari('RSV-0950', 'qw3r-8t5y')->assertRedirect($lihat);
@@ -127,11 +122,12 @@ class CekPesananAmanTest extends TestCase
     public function test_mode_lihat_menyembunyikan_batal_dan_ubah_dan_izin_session_tidak_cukup_untuk_aksi(): void
     {
         $r = $this->reservasi();
+        // Pemesan yang sudah mengonfirmasi nomor WhatsApp (AksesReservasi::verifikasiHp)
+        $this->konfirmasiHp($r);
         // Lewat tautan bertoken, tombol batal tampil
         $this->get($r->urlStatus())->assertOk()->assertSee('Ya, batalkan');
-        // Pencarian berikut dari peramban lain (tanpa cookie perangkat yang menyimpan token)
-        app('cookie')->flushQueuedCookies();
 
+        // Di peramban yang sama pun Cek Pesanan hanya memberi lihat saja: halaman penuh perlu token di URL
         $this->cari('RSV-0950', self::HP);
         $this->get(route('cek.lihat', ['jenis' => 'reservasi', 'kode' => 'RSV-0950']))->assertOk()
             ->assertDontSee('Ya, batalkan')->assertDontSee('data-ubah-reservasi', false)->assertDontSee(route('reservasi.batal', ['kode' => 'RSV-0950']), false)
@@ -145,9 +141,11 @@ class CekPesananAmanTest extends TestCase
 
         // Bayar dan cek status boleh dengan izin lihat (tanpa token), dan ditolak tanpa izin
         $this->getJson(route('reservasi.cek', ['kode' => 'RSV-0950']))->assertOk()->assertJsonPath('batal', false);
+        $this->pastikanTamuMasuk();
         $this->postJson(route('reservasi.bayar', ['kode' => 'RSV-0950']), ['metode' => 'bca_va'])->assertStatus(409);
         session()->forget(IzinCekPesanan::SESSION);
         $this->getJson(route('reservasi.cek', ['kode' => 'RSV-0950']))->assertNotFound();
+        $this->pastikanTamuMasuk();
         $this->postJson(route('reservasi.bayar', ['kode' => 'RSV-0950']), ['metode' => 'bca_va'])->assertNotFound();
     }
 
@@ -155,6 +153,8 @@ class CekPesananAmanTest extends TestCase
     public function test_tautan_bertoken_lama_tetap_bisa_membatalkan(): void
     {
         $r = $this->reservasi();
+        // Pemesan yang sudah mengonfirmasi nomor WhatsApp (AksesReservasi::verifikasiHp)
+        $this->konfirmasiHp($r);
         $this->post(route('reservasi.batal', ['kode' => 'RSV-0950']), ['t' => self::TOKEN, 'alasan' => 'Rencana berubah'])->assertRedirect($r->urlStatus());
         $this->assertSame('cancelled', $r->fresh()->status);
         // Pencarian sebelumnya tidak mengubah apa pun pada akses bertoken (ubah tanggal bertoken diuji di HalamanReservasiTest)
@@ -253,61 +253,32 @@ class CekPesananAmanTest extends TestCase
         HallBooking::create(['booking_code' => 'HB-0007', 'hall_id' => 1, 'customer_id' => $r->customer_id, 'start_at' => '2026-10-20 08:00:00',
             'end_at' => '2026-10-20 12:00:00', 'rental_price' => 0, 'purpose' => 'Rapat kerja', 'status' => 'pending']);
 
-        $respons = $this->cari('hb-0007', self::HP)->assertRedirect(route('cek'))
-            ->assertSessionHas('status', 'Pengajuan aula HB-0007 ditambahkan ke daftar pesanan terakhir.');
-        $cookie = (string) $respons->getCookie(PesananPerangkat::COOKIE)?->getValue();
-        $this->withCookie(PesananPerangkat::COOKIE, $cookie)->get(route('cek'))->assertOk()
+        // Aula belum punya halaman status: kartu lihat saja tampil sekali di halaman Cek Pesanan, tidak tersimpan
+        $this->cari('hb-0007', self::HP)->assertRedirect(route('cek'))->assertCookieMissing('wt_pesanan');
+        $this->get(route('cek'))->assertOk()->assertSee('data-hasil-aula', false)
             ->assertSee('HB-0007')->assertSee('Aula Utama · Rapat kerja')->assertSee('Menunggu konfirmasi')
             ->assertDontSee('Batalkan')->assertDontSee('Lihat detail');
+        $this->get(route('cek'))->assertOk()->assertDontSee('HB-0007');
     }
 
-    public function test_daftar_perangkat_membuka_lihat_saja_dan_entri_bertoken_tidak_diturunkan(): void
+    public function test_peramban_yang_pernah_membuka_tautan_bertoken_tetap_lihat_saja_dari_cek_pesanan(): void
     {
-        $r = $this->reservasi();
-        // Cookie dari server: entri lihat saja membuka halaman lihat saja dengan izin baru
-        $cookie = json_encode(['kamar|RSV-0950|']);
-        $this->withCookie(PesananPerangkat::COOKIE, $cookie)->get(route('cek.perangkat.buka', ['jenis' => 'reservasi', 'kode' => 'RSV-0950']))
-            ->assertRedirect(route('cek.lihat', ['jenis' => 'reservasi', 'kode' => 'RSV-0950']));
-        $this->assertTrue(IzinCekPesanan::berlaku('reservasi', 'RSV-0950'));
-
-        // Tanpa entri di daftar pesanan terakhir: tidak ada izin (cookie bawaan withCookie dikosongkan dulu)
-        session()->forget(IzinCekPesanan::SESSION);
-        $this->defaultCookies = [];
-        $this->get(route('cek.perangkat.buka', ['jenis' => 'reservasi', 'kode' => 'RSV-0950']))->assertRedirect(route('cek'));
-        $this->assertFalse(IzinCekPesanan::berlaku('reservasi', 'RSV-0950'));
-
-        // Pesanan yang sudah tercatat lewat tautan bertoken tetap bertoken setelah dicari lewat Cek Pesanan
-        $bertoken = (string) $this->get($r->urlStatus())->getCookie(PesananPerangkat::COOKIE)?->getValue();
-        $this->cari('RSV-0950', self::HP);
-        $sesudah = (string) $this->withCookie(PesananPerangkat::COOKIE, $bertoken)
-            ->get(route('cek.lihat', ['jenis' => 'reservasi', 'kode' => 'RSV-0950']))->getCookie(PesananPerangkat::COOKIE)?->getValue();
-        $this->assertSame(['kamar|RSV-0950|'.self::TOKEN], json_decode($sesudah, true));
-    }
-
-    public function test_perangkat_saat_memesan_langsung_ke_halaman_penuh_token_tidak_cocok_tetap_lihat_saja(): void
-    {
-        $r = $this->reservasi();
+        $r = $this->reservasi('RSV-0950', 'confirmed');
         $lihat = route('cek.lihat', ['jenis' => 'reservasi', 'kode' => 'RSV-0950']);
 
-        // Peramban yang menyimpan token valid (dibuka lewat tautan bertoken saat memesan): pencarian dan halaman lihat ke halaman penuh
-        $this->withCookie(PesananPerangkat::COOKIE, json_encode(['kamar|RSV-0950|'.self::TOKEN]));
-        $this->cari('RSV-0950', self::HP)->assertRedirect($r->urlStatus());
-        $this->get($lihat)->assertRedirect($r->urlStatus());
-
-        // Token di cookie sudah tidak cocok (misalnya token diganti): tetap lihat saja, tanpa token di halaman
-        $this->defaultCookies = [];
-        $this->withCookie(PesananPerangkat::COOKIE, json_encode(['kamar|RSV-0950|LAMA2345']));
+        // Tautan bertoken dari WhatsApp/email: halaman penuh, tanpa mencatat apa pun di peramban
+        $this->get($r->urlStatus())->assertOk()->assertCookieMissing('wt_pesanan');
+        // Cookie lama (dari sistem sebelumnya) yang masih memuat token valid tidak memberi halaman penuh
+        $this->withCookie('wt_pesanan', json_encode(['kamar|RSV-0950|'.self::TOKEN]));
         $this->cari('RSV-0950', self::HP)->assertRedirect($lihat);
-        $this->tanpaToken($this->get($lihat)->assertOk()->assertSee('Mode lihat saja'), self::TOKEN);
-
-        // Tanpa cookie: lihat saja; kartu Ubah tanggal dan Batalkan tanpa aksi, menunjuk ke banner
         $this->defaultCookies = [];
-        $r->update(['status' => 'confirmed']);
-        $this->cari('RSV-0950', self::HP)->assertRedirect($lihat);
+
+        // Kartu Ubah tanggal dan Batalkan tanpa aksi, menunjuk ke banner
         $halaman = $this->get($lihat)->assertOk()
             ->assertSeeInOrder(['Mode lihat saja', 'Untuk membatalkan atau mengubah tanggal, pilih salah satu cara berikut:',
-                'Buka tautan dari pesan WhatsApp atau email reservasi', 'Buka dari perangkat yang dipakai saat memesan',
+                'Buka tautan dari pesan WhatsApp atau email reservasi',
                 'Masuk ke akun dengan nomor WhatsApp pemesan', 'Hubungi resepsionis 0822-9222-4111'])
+            ->assertDontSee('Buka dari perangkat yang dipakai saat memesan')
             ->assertSee('data-baris-kelola="ubah"', false)->assertSee('data-baris-kelola="batal"', false)
             ->assertSee('Perlu tautan kelola')->assertSee('href="#mode-lihat"', false)
             ->assertDontSee('data-tombol-batal', false)->assertDontSee('data-modal-ubah', false)->assertDontSee('Ya, batalkan');
@@ -316,16 +287,6 @@ class CekPesananAmanTest extends TestCase
         $this->post(route('reservasi.batal', ['kode' => 'RSV-0950']), ['alasan' => 'iseng'])->assertNotFound();
         $this->post(route('reservasi.ubah', ['kode' => 'RSV-0950']), ['masuk' => '2026-10-25', 'keluar' => '2026-10-27'])->assertNotFound();
         $this->assertSame('confirmed', $r->fresh()->status);
-    }
-
-    public function test_label_akses_di_pesanan_terakhir(): void
-    {
-        $this->reservasi();
-        $this->reservasi('RSV-0951');
-        $this->withCookie(PesananPerangkat::COOKIE, json_encode(['kamar|RSV-0950|'.self::TOKEN, 'kamar|RSV-0951|']))
-            ->get(route('cek'))->assertOk()
-            ->assertSeeInOrder(['RSV-0951', 'Lihat saja', 'RSV-0950', 'Akses penuh'])
-            ->assertSee('data-akses="penuh"', false)->assertSee('data-akses="lihat"', false);
     }
 
     public function test_kirim_tautan_kelola_ke_email_tersimpan_digabung_batasnya_dan_tercatat_tanpa_token(): void

@@ -23,7 +23,8 @@
                 </div>
             @endforeach
         </div>
-        <p class="mt-3 text-xs text-ink-500">
+        <p class="mb-0 mt-3 text-xs text-ink-500" data-rumus-konsistensi>λ maks = Σ (jumlah kolom × bobot) · CI = (λ maks − n) / (n − 1) · CR = CI / RI</p>
+        <p class="mt-1 text-xs text-ink-500">
             {{ $sesi->session_name }} · CR {{ $konsisten ? '≤ 0,1, bobot konsisten dan dipakai' : '> 0,1, bobot tidak konsisten sehingga tidak dipakai' }} pada perhitungan prioritas pembersihan (AHP–SAW).
         </p>
     @else

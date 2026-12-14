@@ -11,6 +11,8 @@
     $garis = '#E8DCC8';
     $judulBagian = "margin: 0 0 10px; {$font} font-size: 11px; font-weight: bold; letter-spacing: 1.6px; text-transform: uppercase; color: {$tembaga};";
     $logoSrc = isset($message) && is_file($logo) ? $message->embed($logo) : asset(\App\Mail\RingkasanReservasi::LOGO);
+    // QR reservasi sebagai lampiran inline (CID); data URI diblokir Gmail
+    $qrSrc = ($qr ?? null) && isset($message) ? $message->embedData($qr['png'], 'qr-reservasi.png', 'image/png') : null;
     $ikonJamSrc = $ikon === 'jam' ? (isset($message) && is_file($ikonJam) ? $message->embed($ikonJam) : asset(\App\Mail\RingkasanReservasi::IKON_JAM)) : null;
 @endphp
 <!DOCTYPE html>
@@ -78,6 +80,19 @@
                                         <td align="center" style="padding: 12px 28px; border: 2px dashed #E4B98F; background-color: #FBF7EF;">
                                             <div style="{{ $font }} font-size: 10px; font-weight: bold; letter-spacing: 1.6px; text-transform: uppercase; color: {{ $redup }};">Kode reservasi</div>
                                             <div style="margin-top: 4px; {{ $font }} font-size: 26px; font-weight: bold; letter-spacing: 2px; color: {{ $tinta }};">{{ $kode }}</div>
+                                        </td>
+                                    </tr>
+                                </table>
+                            @endif
+                            @if ($qrSrc)
+                                <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top: 16px;" data-qr-reservasi>
+                                    <tr>
+                                        <td width="132" valign="middle" style="padding: 6px; border: 1px solid {{ $garis }}; background-color: #FFFFFF;">
+                                            <img src="{{ $qrSrc }}" width="120" height="120" alt="QR reservasi {{ $kode }}" style="display: block; border: 0; width: 120px; height: 120px;">
+                                        </td>
+                                        <td valign="middle" style="padding-left: 16px;">
+                                            <div style="{{ $font }} font-size: 10px; font-weight: bold; letter-spacing: 1.6px; text-transform: uppercase; color: {{ $redup }};">QR reservasi</div>
+                                            <div style="margin-top: 4px; {{ $font }} font-size: 13px; line-height: 1.6; color: #5B4A3C;">{{ $qr['teks'] }}</div>
                                         </td>
                                     </tr>
                                 </table>

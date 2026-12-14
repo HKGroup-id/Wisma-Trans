@@ -23,6 +23,51 @@ trait PilihKamarTamu
     #[Url(except: '')]
     public string $pilih = '';
 
+    /** Susunan tamu sebelum "Pesan untuk … saja" (sesuaikanTamu), untuk tautan Batalkan; kosong bila tidak disesuaikan. */
+    public string $tamuSebelum = '';
+
+    /** Kunci session pencarian dan keranjang terakhir (masuk, keluar, tamu, pilih). */
+    public const SESI_TERAKHIR = 'kamar.terakhir';
+
+    /**
+     * Halaman dibuka tanpa parameter pencarian (menu KAMAR, tautan dari halaman lain): pulihkan pencarian dan keranjang
+     * terakhir dari session, supaya keranjang tidak hilang hanya karena URL-nya polos. Tanggal yang sudah lewat dibuang.
+     * Pencarian yang sudah terisi (dari URL atau parameter mount) tidak pernah ditimpa. Alamat dengan tanggal dan tamu yang
+     * sama dengan pencarian terakhir tetapi tanpa ?pilih= (tombol Back browser, tautan pencarian dari halaman lain): hanya
+     * keranjangnya yang dipulihkan, supaya bar pilihan tidak hilang dan session tidak tertimpa keranjang kosong.
+     */
+    public function mountPilihKamarTamu(): void
+    {
+        $terakhir = session(self::SESI_TERAKHIR);
+        if (! is_array($terakhir)) {
+            return;
+        }
+        $kosong = $this->masuk === '' && $this->keluar === '' && $this->tamu === '' && $this->pilih === '';
+        $diUrl = array_intersect_key(request()->query(), array_flip(['masuk', 'keluar', 'tamu', 'pilih']));
+        if (! $kosong || $diUrl !== []) {
+            $samaCari = $this->masuk === (string) ($terakhir['masuk'] ?? '') && $this->keluar === (string) ($terakhir['keluar'] ?? '')
+                && PencarianInap::teks(PencarianInap::susunan($this->tamu)) === (string) ($terakhir['tamu'] ?? '');
+            if ($this->pilih === '' && ! array_key_exists('pilih', $diUrl) && $samaCari) {
+                $this->pilih = (string) ($terakhir['pilih'] ?? '');
+            }
+
+            return;
+        }
+        if (($terakhir['masuk'] ?? '') !== '' && ($terakhir['masuk'] < today()->toDateString())) {
+            unset($terakhir['masuk'], $terakhir['keluar']);
+        }
+        $this->masuk = (string) ($terakhir['masuk'] ?? '');
+        $this->keluar = (string) ($terakhir['keluar'] ?? '');
+        $this->tamu = (string) ($terakhir['tamu'] ?? '');
+        $this->pilih = (string) ($terakhir['pilih'] ?? '');
+    }
+
+    /** Setiap permintaan: simpan pencarian dan keranjang yang berlaku untuk dipulihkan mountPilihKamarTamu. */
+    public function dehydratePilihKamarTamu(): void
+    {
+        session([self::SESI_TERAKHIR => $this->queryCari()]);
+    }
+
     /** Ubah jumlah kamar satu tipe dan jenis kasur (stepper), dibatasi sisa kasur, sisa tipe, dan MAKS_KAMAR. */
     public function aturKamar(string $kode, string $kasur, int $jumlah): void
     {
@@ -37,13 +82,7 @@ trait PilihKamarTamu
     /** Tombol "Pilih" dan + di halaman detail: tambah satu kamar lalu beri tahu tamu, tanpa pindah halaman. */
     public function pilihKasur(string $kode, string $kasur): void
     {
-        $t = $this->semuaTipe()->get(Str::upper($kode));
         $nama = $this->namaKasur($kode, $kasur);
-        if ($t && in_array($kasur, $t->kodeKasur, true) && $this->cocokKasur($t, $kasur) === RoomType::TIDAK_MUAT) {
-            $this->dispatch('toast', teks: "{$nama} tidak muat untuk tamu yang dicari. Pilih jenis kasur lain atau tambah jumlah kamar.", peringatan: true);
-
-            return;
-        }
         $sebelum = PilihanKamar::jumlah(PilihanKamar::baca($this->pilih), $kode, $kasur);
         $this->aturKamar($kode, $kasur, $sebelum + 1);
         PilihanKamar::jumlah(PilihanKamar::baca($this->pilih), $kode, $kasur) > $sebelum
@@ -108,7 +147,7 @@ trait PilihKamarTamu
         foreach ($tipe as $t) {
             foreach ($t->kodeKasur as $kasur) {
                 $kap = $t->kapasitasKasur($kasur);
-                $opsi[] = ['kode' => Str::upper($t->code), 'kasur' => $kasur, 'harga' => (float) $t->base_price, 'dewasa' => $kap['dewasa'], 'anak' => $kap['anak'],
+                $opsi[] = ['kode' => Str::upper($t->code), 'kasur' => $kasur, 'harga' => (float) $t->base_price, 'dewasa' => $kap['dewasa'], 'anak' => $kap['anak'], 'total' => $kap['total'],
                     'sisa' => (int) ($sisa['kasur'][$t->id][$kasur] ?? 0), 'sisaTipe' => (int) ($sisa['tipe'][$t->id] ?? 0)];
             }
         }
@@ -138,7 +177,7 @@ trait PilihKamarTamu
             'kamar' => collect($tugas)->map(fn ($o, $i) => ['no' => $i + 1, 'tamu' => PilihanKamar::teksTamu($susunan[$i]['dewasa'], $susunan[$i]['anak']),
                 'tipe' => PilihanKamar::namaPendek($tipe[$o['kode']]), 'kasur' => Room::labelKasur($o['kasur']),
                 'lain' => collect($opsi)->filter(fn ($x) => $x['kode'] === $o['kode'] && $x['kasur'] !== $o['kasur'] && $x['sisa'] > 0
-                    && $susunan[$i]['dewasa'] <= $x['dewasa'] && $susunan[$i]['anak'] <= $x['anak'])
+                    && RoomType::muatBatas($x, $susunan[$i]['dewasa'], $susunan[$i]['anak']))
                     ->map(fn ($x) => Room::labelKasur($x['kasur']))->values()->all()])->values()->all(),
             'judul' => collect($tugas)->countBy('kode')->sortBy(fn ($n, $k) => (float) $tipe[$k]->base_price)
                 ->map(fn ($n, $k) => $n.' '.$tipe[$k]->name)->join(' + '),
@@ -150,6 +189,82 @@ trait PilihKamarTamu
     protected function setelahCek(): void
     {
         $this->pilih = PilihanKamar::tulis($this->pilihanBerlaku());
+        $this->tamuSebelum = '';
+    }
+
+    /**
+     * Tombol "Tambah kamar yang cocok": kamar yang sudah dipilih tetap, lalu ditambah kombinasi termurah (PilihanKamar::termurah)
+     * untuk tamu yang belum mendapat kamar, dari ketersediaan yang sudah dikurangi pilihan. Sisa yang hanya anak butuh dewasa
+     * di kamar baru, jadi dicoba juga memindahkan 1–2 dewasa dari kamar lama; hasilnya diperiksa ulang dengan pembagian otomatis
+     * yang sama dengan tampilan. Tidak ada kombinasi yang cukup: pilihan tidak berubah dan tamu diberi tahu.
+     */
+    public function tambahKamarSisa(): void
+    {
+        $st = $this->ringkasanPilihan()['status'];
+        if ($st['kurangDewasa'] + $st['kurangAnak'] === 0) {
+            return;
+        }
+        $semula = $this->pilih;
+        $baris = $this->pilihanBerlaku();
+        $sisaSlot = PencarianInap::MAKS_KAMAR - collect($baris)->sum('jumlah');
+        $opsi = $sisaSlot > 0 ? $this->opsiSisa($baris) : null;
+        foreach ($opsi === null ? [] : [0, 1, 2] as $pindah) {
+            $tambah = PilihanKamar::termurah($opsi, $st['kurangDewasa'] + $pindah, $st['kurangAnak']);
+            if ($tambah === null || collect($tambah)->sum('jumlah') > $sisaSlot) {
+                continue;
+            }
+            $gabung = $baris;
+            foreach ($tambah as $t) {
+                $gabung = PilihanKamar::baca(PilihanKamar::atur(PilihanKamar::tulis($gabung), $t['kode'], $t['kasur'],
+                    PilihanKamar::jumlah($gabung, $t['kode'], $t['kasur']) + $t['jumlah']));
+            }
+            $this->pilih = PilihanKamar::tulis($gabung);
+            if ($this->ringkasanPilihan()['status']['lengkap']) {
+                return;
+            }
+            $this->pilih = $semula;
+        }
+        $this->dispatch('toast', teks: 'Kamar yang tersedia belum cukup untuk '.PilihanKamar::teksTamu($st['kurangDewasa'], $st['kurangAnak']).'. Coba tanggal lain atau ajukan pemesanan rombongan.', peringatan: true);
+    }
+
+    /** Opsi kamar (opsiKamar) dengan sisa kasur dan sisa tipe dikurangi kamar yang sudah dipilih. */
+    private function opsiSisa(array $baris): ?array
+    {
+        $opsi = $this->opsiKamar();
+        if ($opsi === null) {
+            return null;
+        }
+        $perTipe = collect($baris)->groupBy('kode')->map(fn ($b) => $b->sum('jumlah'));
+
+        return array_map(fn ($o) => ['sisa' => max(0, $o['sisa'] - PilihanKamar::jumlah($baris, $o['kode'], $o['kasur'])),
+            'sisaTipe' => max(0, $o['sisaTipe'] - (int) ($perTipe[$o['kode']] ?? 0))] + $o, $opsi);
+    }
+
+    /**
+     * Tombol "Pesan untuk … saja": susunan tamu pencarian diganti susunan yang sudah tertampung kamar terpilih (per kamar,
+     * pembagian otomatis yang sekarang). Susunan lama disimpan di tamuSebelum untuk "Batalkan".
+     */
+    public function sesuaikanTamu(): void
+    {
+        $r = $this->ringkasanPilihan();
+        $susunan = collect($r['kamar'])->pluck('bagi')->filter(fn ($b) => $b['dewasa'] > 0)->values()->all();
+        if ($susunan === [] || $r['status']['lengkap']) {
+            return;
+        }
+        $this->tamuSebelum = $this->tamu !== '' ? $this->tamu : '2-0';
+        $this->tamu = PencarianInap::teks($susunan);
+        $this->dispatch('tamu-diubah', kamar: PencarianInap::susunan($this->tamu));
+    }
+
+    /** "Batalkan" pada kotak hijau: kembali ke susunan tamu sebelum disesuaikan. */
+    public function batalkanSesuaikanTamu(): void
+    {
+        if ($this->tamuSebelum === '') {
+            return;
+        }
+        $this->tamu = $this->tamuSebelum === '2-0' ? '' : $this->tamuSebelum;
+        $this->tamuSebelum = '';
+        $this->dispatch('tamu-diubah', kamar: PencarianInap::susunan($this->tamu));
     }
 
     /** Tipe kamar (dengan kodeKasur) per kode huruf besar. */
@@ -164,8 +279,9 @@ trait PilihKamarTamu
         $tipe = $this->semuaTipe();
         $t = $tipe->get(Str::upper($kode));
         $sisa = $this->sisaKamar($tipe->values(), $this->pencarian());
-        // Jenis kasur yang tidak muat untuk kamar mana pun di pencarian tidak bisa dipilih
-        if (! $t || $sisa === null || ! in_array($kasur, $t->kodeKasur, true) || $this->cocokKasur($t, $kasur) === RoomType::TIDAK_MUAT) {
+        // Jenis kasur yang tidak muat untuk satu kamar tetap bisa dipilih: tamu bisa memesan beberapa kamar, kecukupannya
+        // diperiksa di bar pilihan (status pembagian) dan halaman pemesan
+        if (! $t || $sisa === null || ! in_array($kasur, $t->kodeKasur, true)) {
             return null;
         }
         $baris = PilihanKamar::baca($this->pilih);
@@ -247,6 +363,17 @@ trait PilihKamarTamu
             'status' => $status,
             'dewasa' => $dewasa,
             'anak' => $anak,
+            // Kotak peringatan: tamu tanpa kamar ("4 dewasa dan 1 anak") dan yang sudah tertampung kamar terpilih ("2 dewasa · 1 anak")
+            'kurangTeks' => PilihanKamar::teksTamu($status['kurangDewasa'], $status['kurangAnak'], ' dan '),
+            // "Kamar yang dipilih belum cukup untuk 4 dewasa + 2 anak. Tambah 1 kamar lagi." (jumlah dengan tipe dan kasur
+            // kamar terakhir yang dipilih); halaman pemesan memeriksa hal yang sama
+            'teksKurang' => $kamar !== [] && $status['kurangDewasa'] + $status['kurangAnak'] > 0
+                ? PilihanKamar::teksKamarKurang($dewasa, $anak, PilihanKamar::kamarKurang($kamar, end($kamar), $dewasa, $anak))
+                : null,
+            'tertampung' => PilihanKamar::teksTamu(array_sum(array_column(array_column($isi, 'bagi'), 'dewasa')), array_sum(array_column(array_column($isi, 'bagi'), 'anak'))),
+            // Setelah "Pesan untuk … saja": susunan sebelumnya untuk kotak hijau dan Batalkan
+            'sebelum' => $this->tamuSebelum !== '' ? PilihanKamar::teksTamu(...array_values(PencarianInap::total($this->tamuSebelum))) : null,
+            'sekarang' => PilihanKamar::teksTamu($dewasa, $anak),
             'aktif' => $cari->aktif(),
             'pilih' => PilihanKamar::tulis($baris),
             'urlLanjut' => $siap ? route('kamar.pesan', Str::lower($isi[0]['tipe']->code)).'?'.http_build_query([

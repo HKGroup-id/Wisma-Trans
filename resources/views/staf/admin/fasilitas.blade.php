@@ -49,23 +49,23 @@
     </div>
 
     <x-staf.panel nama="fasilitas" ringkas>
-        <x-staf.field nama="name" label="Nama fasilitas">
-            <input type="text" name="name" x-model="isi.name" @input="hapus('name')" maxlength="80" placeholder="Contoh: Kulkas mini" class="wt-input" :class="pesan('name') && 'is-invalid'">
+        <x-staf.field nama="name" label="Nama fasilitas" wajib>
+            <input type="text" name="name" x-model="isi.name" @input="hapus('name')" maxlength="80" placeholder="Contoh: Kulkas mini" aria-required="true" class="wt-input" :class="pesan('name') && 'is-invalid'">
         </x-staf.field>
-        <x-staf.field nama="category" label="Kategori" tag="div" bantuan="Kamar: ada di dalam kamar. Umum: dipakai bersama, misalnya WiFi atau genset.">
+        <x-staf.field nama="category" label="Kategori" wajib tag="div" bantuan="Kamar: ada di dalam kamar. Umum: dipakai bersama, misalnya WiFi atau genset.">
             <div class="flex flex-wrap gap-2">
                 @foreach (Facility::CATEGORIES as $nilai => $label)
                     <label class="cursor-pointer rounded border border-cream-300 px-3.5 py-2 text-[13px] has-[:checked]:border-brown-800 has-[:checked]:bg-brown-800 has-[:checked]:text-cream-150">
-                        <input type="radio" name="category" value="{{ $nilai }}" x-model="isi.category" class="sr-only">{{ $label }}
+                        <input type="radio" name="category" value="{{ $nilai }}" x-model="isi.category" aria-required="true" class="sr-only">{{ $label }}
                     </label>
                 @endforeach
             </div>
         </x-staf.field>
-        <x-staf.field nama="is_maintainable" label="Perawatan berkala" tag="div" bantuan="Fasilitas yang perlu perawatan berkala punya unit yang dijadwalkan perawatannya, misalnya AC yang dicuci tiap 3 bulan.">
+        <x-staf.field nama="is_maintainable" label="Perawatan berkala" wajib tag="div" bantuan="Fasilitas yang perlu perawatan berkala punya unit yang dijadwalkan perawatannya, misalnya AC yang dicuci tiap 3 bulan.">
             <div class="flex flex-wrap gap-2">
                 @foreach (['1' => 'Perlu', '0' => 'Tidak perlu'] as $nilai => $label)
                     <label class="cursor-pointer rounded border border-cream-300 px-3.5 py-2 text-[13px] has-[:checked]:border-brown-800 has-[:checked]:bg-brown-800 has-[:checked]:text-cream-150">
-                        <input type="radio" name="is_maintainable" value="{{ $nilai }}" x-model="isi.is_maintainable" class="sr-only">{{ $label }}
+                        <input type="radio" name="is_maintainable" value="{{ $nilai }}" x-model="isi.is_maintainable" aria-required="true" class="sr-only">{{ $label }}
                     </label>
                 @endforeach
             </div>

@@ -1,12 +1,20 @@
 /*
  * Pantau status di halaman tamu (status reservasi, pesanan makanan, laundry, Pesanan saya). Elemen
  * [data-pantau-status] membawa url endpoint versi ringan, versi awal, dan butir status awal (JSON kunci => kalimat).
- * Tiap 5 detik selama tab terlihat dan online, endpoint ditanya; bila versinya berubah:
+ * Tiap 5 detik (atau data-jeda dalam ms, misalnya Pesanan saya 10 detik) selama tab terlihat dan online, endpoint ditanya;
+ * respons boleh membawa aktif: false (tidak ada pesanan aktif lagi) untuk menghentikan pemantauan. Bila versinya berubah:
  * - halaman dimuat ulang dan kalimat status yang berubah tampil sebagai toast ("Pesanan Anda sedang dimasak.");
  * - bila tamu sedang mengetik atau dialog terbuka, cukup tampil bilah "Status diperbarui · Muat ulang".
  * Halaman pembayaran yang sudah punya pemeriksaan sendiri (x-bayar-online) tidak memasang elemen ini.
  */
-const JEDA = 5000;
+const JEDA_BAWAAN = 5000;
+
+/** Jeda pemantauan (ms) dari data-jeda; tidak sah atau kurang dari 1 detik memakai bawaan 5 detik. */
+export function jedaPantau(nilai) {
+    const n = Number(nilai);
+
+    return Number.isFinite(n) && n >= 1000 ? n : JEDA_BAWAAN;
+}
 const KUNCI_TOAST = 'wt-toast-setelah-muat';
 
 /** Kalimat butir yang berubah atau baru. */
@@ -49,6 +57,7 @@ export function pasangPantauStatus() {
     const el = document.querySelector('[data-pantau-status]');
     if (!el) return;
     const url = el.dataset.pantauStatus;
+    const JEDA = jedaPantau(el.dataset.jeda);
     let versi = el.dataset.versi;
     let butir = {};
     try { butir = JSON.parse(el.dataset.butir || '{}'); } catch { /* tanpa butir */ }
@@ -70,6 +79,12 @@ export function pasangPantauStatus() {
                 if (res.status !== 429) selesai = true;
             } else {
                 const data = await res.json();
+                if (data.versi === versi && data.aktif === false) {
+                    // Tidak ada pesanan aktif lagi: berhenti memantau
+                    selesai = true;
+
+                    return;
+                }
                 if (data.versi !== versi) {
                     const pesan = pesanBerubah(butir, data.butir);
                     versi = data.versi;

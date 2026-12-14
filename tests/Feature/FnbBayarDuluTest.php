@@ -44,6 +44,7 @@ class FnbBayarDuluTest extends TestCase
     {
         $nasi = Service::create(['code' => 'F-NGK', 'name' => 'Nasi Goreng Kampung', 'category' => 'fnb', 'menu_group' => 'Makanan Utama',
             'department' => 'fnb', 'unit' => 'porsi', 'price' => 35000, 'is_active' => true]);
+        $this->pastikanTamuMasuk();
         $this->postJson(route('resto.pesan'), ['items' => [['id' => $nasi->id, 'qty' => 1]], 'name' => 'Dian Permata', 'phone' => '081234567890',
             'serving_type' => 'dine_in', 'metode' => 'bca_va'])->assertOk();
 
@@ -74,14 +75,14 @@ class FnbBayarDuluTest extends TestCase
     {
         $o = $this->pesanan();
         $this->get($o->urlStatus())->assertOk()
-            ->assertSee('data-pemberitahuan-bayar', false)->assertSee('Pesanan belum diproses.')
-            ->assertSee('Dapur mulai menyiapkan setelah pembayaran berhasil. Bila belum dibayar sampai '.$o->batasBayar()->format('H.i').' WITA, pesanan dibatalkan otomatis.');
+            ->assertSee('data-bar-batas', false)->assertSee('Bayar sebelum '.$o->batasBayar()->format('H.i').' WITA')
+            ->assertSee('Lewat batas, pesanan batal otomatis.');
         // WA status pesanan yang belum dibayar
         $this->assertStringContainsString('Pesanan diproses setelah pembayaran berhasil.', app(NotifikasiLayanan::class)->teksMakanan($o));
 
         $o->invoice->update(['status' => 'paid']);
         $this->get($o->fresh()->urlStatus())->assertOk()
-            ->assertSee('Pembayaran diterima. Pesanan sedang disiapkan dapur.')->assertDontSee('Pesanan belum diproses.');
+            ->assertSee('Pembayaran diterima. Pesanan masuk antrean dapur.')->assertDontSee('data-bar-batas', false);
         $this->assertStringNotContainsString('Pesanan diproses setelah pembayaran berhasil.', app(NotifikasiLayanan::class)->teksMakanan($o->fresh()));
 
         // Panel pembayaran resto: catatan di atas tombol bayar

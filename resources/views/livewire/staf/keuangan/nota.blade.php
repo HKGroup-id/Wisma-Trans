@@ -29,7 +29,7 @@
         $x->invoice_type === 'service' => ['Layanan', 'bg-[rgba(108,149,196,.16)] text-[#3F6D9E]'],
         default => ['Aula', 'bg-[rgba(139,110,170,.15)] text-[#6A4E8C]'],
     };
-    $skema = ['upfront' => 'di muka', 'monthly_fixed_date' => 'bulanan', 'due_after_checkout' => 'setelah check-out'];
+    $skema = ['upfront' => 'bayar langsung', 'monthly_fixed_date' => 'bulanan', 'due_after_checkout' => 'setelah check-out'];
     $skemaNota = fn ($x) => $x->reservation?->billing_scheme ?? $x->institution?->default_billing_scheme;
     // [nama, keterangan kecil: kode reservasi/pesanan dan segmen]
     $pelanggan = function ($x) use ($skema, $skemaNota) {
@@ -87,7 +87,9 @@
     $persen = fn ($x) => (float) $x->total_amount > 0 ? (int) min(100, max(0, round((float) $x->paid_amount / (float) $x->total_amount * 100))) : 0;
     // Terima bayar: ['nota'] isian pembayaran di detail nota ini, ['url', alamat] pencatatan pembayaran piutang instansi
     // atau tagihan bulanan yang sudah ada, null bila tidak bisa dibayar oleh pengguna ini
-    $terima = function ($x) use ($bolehCatat, $bolehPiutang) {
+    // Nota aula boleh dicatat FO dan Manager (record-hall-payment)
+    $bolehCatatNota = fn ($x) => $bolehCatat || ($x->invoice_type === 'hall' && $bolehCatatAula);
+    $terima = function ($x) use ($bolehCatatNota, $bolehPiutang) {
         if (in_array($x->status, ['paid', 'cancelled'], true) || $x->sisa() <= 0) {
             return null;
         }
@@ -99,7 +101,7 @@
             return ['url', route('staf.keuangan.piutang', ['lihat' => $x->institution_id, 'bayar' => 'nota-'.$x->id])];
         }
 
-        return $bolehCatat ? ['nota'] : null;
+        return $bolehCatatNota($x) ? ['nota'] : null;
     };
     $pengingat = fn ($x) => $bolehPengingat && $x->institution_id !== null && ! in_array($x->status, ['paid', 'cancelled'], true)
         && ($t = $tanggalTempo($x)) && $t->lt(today());
@@ -140,10 +142,11 @@
             <h2 class="m-0 font-sans text-2xl font-semibold normal-case leading-tight tracking-normal text-ink-900">Nota</h2>
             <p class="m-0 mt-0.5 text-[13px] text-ink-500">Tagihan menginap, layanan, dan instansi</p>
         </div>
+        <x-staf.pantau :jalan="$pantauJalan" class="text-[12px] text-ink-500" />
     </div>
 
-    {{-- Ringkasan: tiga kartu pertama memilih tab, kartu keempat membuka antrean pengembalian dana --}}
-    <div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4" data-kartu-ringkasan>
+    {{-- Ringkasan: tiga kartu pertama memilih tab, kartu keempat (hanya Manager, yang memproses pengembalian dana) membuka antreannya --}}
+    <div @class(['mb-5 grid grid-cols-2 gap-3', 'lg:grid-cols-4' => $bolehRefund, 'lg:grid-cols-3' => ! $bolehRefund]) data-kartu-ringkasan>
         @foreach ($kartu as $k => [$label, $nilai, $nominal])
             <button type="button" wire:click="pilihTab('{{ $k }}')" aria-pressed="{{ $tab === $k ? 'true' : 'false' }}" data-kartu="{{ $k }}"
                     @class([$kotakKartu, 'border-brown-800 ring-1 ring-brown-800' => $tab === $k, 'border-cream-300' => $tab !== $k])>
@@ -157,6 +160,7 @@
                 </span>
             </button>
         @endforeach
+        @if ($bolehRefund)
         <a href="{{ route('staf.keuangan.pembayaran', ['tab' => 'refund']) }}" class="{{ $kotakKartu }} border-cream-300" data-kartu="refund">
             {!! $ikonKartu('refund') !!}
             <span class="min-w-0 flex-1">
@@ -167,6 +171,7 @@
                 </span>
             </span>
         </a>
+        @endif
     </div>
 
     {{-- Tab status (disimpan di ?status=, bawaan Belum lunas); bisa digeser mendatar di layar sempit --}}
@@ -537,7 +542,7 @@
                                             @if ($p->transaction_type === 'refund' && $p->status === 'pending')
                                                 <span class="wt-lencana ml-1 bg-[rgba(232,172,69,.18)] text-[#8A5E10]">Menunggu dikembalikan</span>
                                             @elseif ($p->status !== 'success')
-                                                <span class="wt-lencana wt-lencana-netral ml-1">{{ Payment::STATUS[$p->status] ?? $p->status }}</span>
+                                                <span class="wt-lencana wt-lencana-netral ml-1">{{ $p->labelStatus() }}</span>
                                             @endif
                                             <div class="text-[11px] text-ink-500">{{ ($p->paid_at ?? $p->created_at)?->translatedFormat('j M Y H.i') }}{{ $p->receivedBy ? ' · '.$p->receivedBy->name : '' }}{{ $p->note ? ' · '.$p->note : '' }}</div>
                                         </span>
@@ -565,14 +570,14 @@
                                 ])
                             @elseif ($aksi === 'diskon')
                                 <form wire:submit="simpanDiskon" class="grid gap-3 sm:grid-cols-[140px_1fr] sm:items-end" novalidate>
-                                    <x-staf.isian nama="diskonJenis" label="Bentuk">
-                                        <select wire:model="diskonJenis" class="wt-input"><option value="percent">Persen</option><option value="amount">Nominal</option></select>
+                                    <x-staf.isian nama="diskonJenis" label="Bentuk" wajib>
+                                        <select wire:model="diskonJenis" aria-required="true" class="wt-input"><option value="percent">Persen</option><option value="amount">Nominal</option></select>
                                     </x-staf.isian>
-                                    <x-staf.isian nama="diskonNilai" label="Nilai">
-                                        <input type="text" wire:model="diskonNilai" inputmode="decimal" placeholder="Contoh: 10 atau 50000" @class(['wt-input', 'is-invalid' => $errors->has('diskonNilai')])>
+                                    <x-staf.isian nama="diskonNilai" label="Nilai" wajib>
+                                        <input type="text" wire:model="diskonNilai" inputmode="decimal" placeholder="Contoh: 10 atau 50000" aria-required="true" @class(['wt-input', 'is-invalid' => $errors->has('diskonNilai')])>
                                     </x-staf.isian>
-                                    <x-staf.isian nama="alasan" label="Alasan" class="sm:col-span-2">
-                                        <input type="text" wire:model="alasan" maxlength="150" placeholder="Contoh: tamu langganan, disetujui pemilik" @class(['wt-input', 'is-invalid' => $errors->has('alasan')])>
+                                    <x-staf.isian nama="alasan" label="Alasan" wajib class="sm:col-span-2">
+                                        <input type="text" wire:model="alasan" maxlength="150" placeholder="Contoh: tamu langganan, disetujui pemilik" aria-required="true" @class(['wt-input', 'is-invalid' => $errors->has('alasan')])>
                                     </x-staf.isian>
                                     <div class="flex gap-2 sm:col-span-2">
                                         <button class="h-10 rounded border-0 bg-brown-800 px-4 text-xs font-bold text-cream-50 hover:bg-brown-900">Simpan diskon</button>
@@ -581,10 +586,10 @@
                                 </form>
                             @elseif ($aksi === 'koreksi')
                                 <form wire:submit="simpanBaris" class="grid gap-3 sm:grid-cols-2 sm:items-end" novalidate>
-                                    <x-staf.isian nama="barisJumlah" label="Jumlah"><input type="text" wire:model="barisJumlah" inputmode="decimal" @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('barisJumlah')])></x-staf.isian>
-                                    <x-staf.isian nama="barisHarga" label="Harga satuan"><input type="text" wire:model="barisHarga" inputmode="numeric" @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('barisHarga')])></x-staf.isian>
-                                    <x-staf.isian nama="alasan" label="Alasan koreksi" class="sm:col-span-2">
-                                        <input type="text" wire:model="alasan" maxlength="150" @class(['wt-input', 'is-invalid' => $errors->has('alasan')])>
+                                    <x-staf.isian nama="barisJumlah" label="Jumlah" wajib><input type="text" wire:model="barisJumlah" inputmode="decimal" aria-required="true" @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('barisJumlah')])></x-staf.isian>
+                                    <x-staf.isian nama="barisHarga" label="Harga satuan" wajib><input type="text" wire:model="barisHarga" inputmode="numeric" aria-required="true" @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('barisHarga')])></x-staf.isian>
+                                    <x-staf.isian nama="alasan" label="Alasan koreksi" wajib class="sm:col-span-2">
+                                        <input type="text" wire:model="alasan" maxlength="150" aria-required="true" @class(['wt-input', 'is-invalid' => $errors->has('alasan')])>
                                     </x-staf.isian>
                                     <div class="flex gap-2 sm:col-span-2">
                                         <button class="h-10 rounded border-0 bg-brown-800 px-4 text-xs font-bold text-cream-50 hover:bg-brown-900">Simpan koreksi</button>
@@ -594,8 +599,8 @@
                             @elseif ($aksi === 'hapus' || $aksi === 'batal')
                                 <form wire:submit="{{ $aksi === 'hapus' ? 'hapusBaris' : 'batalkanNota' }}" class="flex flex-col gap-3" novalidate>
                                     <p class="m-0 text-[13px]">{{ $aksi === 'hapus' ? 'Baris ini dihapus dari nota. Bila baris itu pesanan, pesanannya ikut dibatalkan.' : 'Nota ini dibatalkan dan tidak bisa dibayar lagi.' }}</p>
-                                    <x-staf.isian nama="alasan" label="Alasan">
-                                        <input type="text" wire:model="alasan" maxlength="150" @class(['wt-input', 'is-invalid' => $errors->has('alasan')])>
+                                    <x-staf.isian nama="alasan" label="Alasan" wajib>
+                                        <input type="text" wire:model="alasan" maxlength="150" aria-required="true" @class(['wt-input', 'is-invalid' => $errors->has('alasan')])>
                                     </x-staf.isian>
                                     <div class="flex gap-2">
                                         <button class="h-10 rounded border-0 bg-status-dirty px-4 text-xs font-bold text-cream-50">{{ $aksi === 'hapus' ? 'Hapus baris' : 'Batalkan nota' }}</button>
@@ -614,14 +619,14 @@
                 </div>
 
                 <div class="flex flex-none flex-wrap gap-2 border-t border-cream-300 px-6 py-4">
-                    @if ($bolehCatat && ! $penghalangBayar && $sisa > 0 && ! $qris)
+                    @if ($bolehCatatNota($n) && ! $penghalangBayar && $sisa > 0 && ! $qris)
                         <button type="button" wire:click="mulai('bayar')" class="h-10 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Catat pembayaran</button>
                         @if ($midtransSiap)
                             <button type="button" wire:click="mulaiQris" class="wt-btn-sm h-10">QRIS (Midtrans)</button>
                         @endif
                     @endif
                     <a href="{{ $urlPdf }}" target="_blank" rel="noopener" class="wt-btn-sm h-10 hover:no-underline">Unduh PDF</a>
-                    @if ($bolehCatat && $n->status !== 'cancelled')
+                    @if ($bolehCatatNota($n) && $n->status !== 'cancelled')
                         <button type="button" wire:click="kirimUlang" wire:loading.attr="disabled" wire:target="kirimUlang" class="wt-btn-sm h-10">Kirim ulang ke tamu</button>
                     @endif
                     @if ($bolehUbah && ! $penghalang)

@@ -6,6 +6,7 @@ use App\Enums\RoomStatus;
 use App\Models\Room;
 use App\Models\RoomStatusLog;
 use App\Models\User;
+use App\Services\SmartCleaning\PembagianOtomatis;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -38,8 +39,9 @@ class RoomStatusService
         $by ??= Auth::user();
         $tanpaCekPeran = in_array($source, self::SUMBER_SISTEM, true);
         $pesan = null;
+        $berubah = false;
 
-        DB::transaction(function () use ($room, &$newStatus, &$note, $by, $tanpaCekPeran, &$pesan) {
+        DB::transaction(function () use ($room, &$newStatus, &$note, $by, $tanpaCekPeran, &$pesan, &$berubah) {
             // Kunci baris supaya dua staf yang menyimpan bersamaan tidak saling menimpa
             $kamar = Room::whereKey($room->getKey())->lockForUpdate()->firstOrFail();
             $lama = $kamar->status;
@@ -92,7 +94,13 @@ class RoomStatusService
             ]);
 
             $room->setRawAttributes($kamar->getAttributes(), true);
+            $berubah = true;
         });
+
+        // Kamar baru perlu dibersihkan: prioritas dihitung ulang dan kamar ditambahkan ke staf HK (setelah respons, digabung 5 menit)
+        if ($berubah && PembagianOtomatis::memicu($newStatus)) {
+            PembagianOtomatis::pemicu($room);
+        }
 
         return $pesan;
     }

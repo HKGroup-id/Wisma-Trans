@@ -129,6 +129,7 @@ class RincianPembatalan
             'batas' => match (true) {
                 $kembali > 0 => null,
                 $r->status === 'no_show' => 'Uang muka tidak dikembalikan karena tamu tidak datang.',
+                $masuk !== null && ReservasiService::aturanInstansiBaru($r) && ReservasiService::tanpaBatalGratis($r) => 'Uang muka tidak dikembalikan. '.ReservasiService::teksTanpaBatalGratis(),
                 $masuk !== null => 'Uang muka tidak dikembalikan karena dibatalkan setelah batas ('.ReservasiService::teksWaktu(ReservasiService::batasPembatalan($r)).').',
                 default => 'Uang muka tidak dikembalikan.',
             },

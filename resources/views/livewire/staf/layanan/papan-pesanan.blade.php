@@ -16,13 +16,6 @@
 @endphp
 
 <div>
-    @if ($perluRefund > 0)
-        <div class="mb-4 flex flex-wrap items-center gap-2 rounded-md border border-[rgba(212,81,74,.4)] bg-[rgba(212,81,74,.07)] px-4 py-3 text-[13px]" role="alert">
-            <span class="font-semibold text-status-dirty">Perlu pengembalian dana: {{ $perluRefund }} pembayaran</span>
-            <span class="text-ink-500">Pembayaran online masuk untuk pesanan yang sudah lunas atau dibatalkan. Pengembalian diurus lewat Keuangan.</span>
-        </div>
-    @endif
-
     {{-- Ringkasan --}}
     <div class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         @foreach ($ringkasan as [$label, $nilai, $warna, $awas])
@@ -36,10 +29,8 @@
 
     <div class="mb-4 flex flex-wrap items-center gap-3 text-[12px] text-ink-500">
         <span>Terlambat bila belum siap lebih dari {{ $batas }} menit sejak masuk dapur.</span>
-        {{-- Muat ulang otomatis, berhenti selama detail pesanan terbuka --}}
-        @unless ($o)
-            <span wire:poll.15s wire:key="poll-papan" class="ml-auto">Diperbarui {{ now()->format('H.i') }} WITA</span>
-        @endunless
+        {{-- Muat ulang otomatis (IntervalPantau), berhenti selama detail pesanan terbuka --}}
+        <x-staf.pantau :jalan="$pantauJalan" class="ml-auto" />
     </div>
 
     {{-- Menunggu pembayaran: pesanan bayar sekarang yang belum lunas. Bukan antrean dapur (tanpa tombol proses); setelah

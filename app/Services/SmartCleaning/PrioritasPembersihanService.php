@@ -65,11 +65,14 @@ class PrioritasPembersihanService
         return ['sesi' => $sesi, 'kriteria' => $kriteria, 'bobot' => $bobot, 'mentah' => $mentah, 'hasil' => $hasil];
     }
 
-    public function hitungBatch(User $oleh, ?Carbon $sekarang = null): CleaningPriorityBatch
+    /**
+     * @param  string|null  $sumber  diisi perhitungan otomatis (PembagianOtomatis), misalnya "jadwal 06.00"; dicatat di note batch
+     */
+    public function hitungBatch(User $oleh, ?Carbon $sekarang = null, ?string $sumber = null): CleaningPriorityBatch
     {
         $sekarang ??= now();
 
-        return DB::transaction(function () use ($oleh, $sekarang) {
+        return DB::transaction(function () use ($oleh, $sekarang, $sumber) {
             ['sesi' => $sesi, 'kriteria' => $kriteria, 'hasil' => $hasil] = $this->pratinjau($sekarang);
 
             $dibersihkan = Room::active()->where('status', RoomStatus::Cleaning->value)->count();
@@ -78,7 +81,8 @@ class PrioritasPembersihanService
                 'generated_at' => $sekarang,
                 'generated_by' => $oleh->id,
                 'ahp_session_id' => $sesi->id,
-                'note' => count($hasil).' kamar'.($dibersihkan ? "; {$dibersihkan} kamar sedang dibersihkan tidak ikut" : ''),
+                'note' => mb_substr(($sumber ? PembagianOtomatis::AWALAN_BATCH.$sumber.' · ' : '')
+                    .count($hasil).' kamar'.($dibersihkan ? "; {$dibersihkan} kamar sedang dibersihkan tidak ikut" : ''), 0, 255),
             ]);
 
             foreach ($hasil as $h) {

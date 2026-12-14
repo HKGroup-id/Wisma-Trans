@@ -6,8 +6,10 @@ use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Livewire\Staf\Concerns\IsianBayar;
 use App\Models\Payment;
 use App\Models\Reservation;
+use App\Models\ServiceOrder;
 use App\Services\Keuangan\NotaPdf;
 use App\Services\Keuangan\PembayaranService;
+use App\Services\Layanan\LaundryService;
 use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Services\Reservasi\CheckOutService;
 use App\Services\Reservasi\FolioService;
@@ -40,9 +42,6 @@ class ProsesCheckOut extends Component
     /** id baris reservasi => ikut keluar */
     public array $kamar = [];
 
-    /** dipakai | pesanan */
-    public string $keluarAwal = 'dipakai';
-
     /** id baris reservasi => biaya terlambat dibebaskan */
     public array $bebas = [];
 
@@ -50,6 +49,11 @@ class ProsesCheckOut extends Component
     public array $alasan = [];
 
     public bool $ktpKembali = false;
+
+    /** Centang di jendela konfirmasi: tamu sudah diberi tahu tentang laundry yang belum dikembalikan (bukan penghalang). */
+    public bool $laundryDiberitahu = false;
+
+    public const TEKS_LAUNDRY_DIBERITAHU = 'Tamu sudah diberi tahu tentang cucian yang belum dikembalikan';
 
     /* Pembayaran (isian lain di IsianBayar) */
     /** stay | service */
@@ -76,7 +80,7 @@ class ProsesCheckOut extends Component
         $r = Reservation::with('rooms')->where('status', 'checked_in')->findOrFail($id);
         $this->selectedId = $r->id;
         $this->kamar = $r->rooms->where('status', 'checked_in')->mapWithKeys(fn ($b) => [$b->id => true])->all();
-        $this->reset('keluarAwal', 'bebas', 'alasan', 'ktpKembali', 'notaBayar');
+        $this->reset('bebas', 'alasan', 'ktpKembali', 'notaBayar', 'laundryDiberitahu');
         $this->resetValidation();
         $this->isiNominal();
     }
@@ -94,7 +98,7 @@ class ProsesCheckOut extends Component
 
     public function updated(string $nama): void
     {
-        if ($nama === 'notaBayar' || $nama === 'keluarAwal' || str_starts_with($nama, 'kamar') || str_starts_with($nama, 'bebas')) {
+        if ($nama === 'notaBayar' || str_starts_with($nama, 'kamar') || str_starts_with($nama, 'bebas')) {
             $this->isiNominal($this->metode);
         }
     }
@@ -117,10 +121,10 @@ class ProsesCheckOut extends Component
         $this->isiNominal();
     }
 
-    /** Kembalikan kelebihan bayar ke tamu (dicatat sebagai refund manual). */
+    /** Kembalikan kelebihan bayar ke tamu (dicatat sebagai refund manual); pengembalian dana hanya Manager. */
     public function kembalikan(string $kunci, PembayaranService $pembayaran): void
     {
-        Gate::authorize('manage-reservations');
+        Gate::authorize('process-refund');
         $this->validate(['metode' => ['required', Rule::in(array_keys(PembayaranService::METODE))]], ['metode.*' => 'Pilih metode pengembalian.']);
         $r = Reservation::findOrFail((int) $this->selectedId);
         $ringkas = $this->folio($r)['nota'][$kunci] ?? null;
@@ -165,13 +169,23 @@ class ProsesCheckOut extends Component
                 $this->addError("alasan.{$id}", 'Isi alasan pembebasan.');
             }
         }
+        // Laundry belum dikembalikan tidak menahan check-out, tetapi tamu harus sudah diberi tahu (centang di jendela konfirmasi)
+        if ($this->folio($r)['laundry'] !== [] && ! $this->laundryDiberitahu) {
+            $this->addError('laundry', 'Centang "'.self::TEKS_LAUNDRY_DIBERITAHU.'" terlebih dahulu.');
+        }
         if ($this->getErrorBag()->isNotEmpty()) {
             return;
         }
 
-        $hasil = $checkOut->proses($r, $ids, ['keluar_awal' => $this->keluarAwal, 'bebas_terlambat' => $bebas, 'ktp_kembali' => $this->ktpKembali], Auth::user());
+        $hasil = $checkOut->proses($r, $ids, ['bebas_terlambat' => $bebas, 'ktp_kembali' => $this->ktpKembali], Auth::user());
+        if ($hasil['akhir'] && $hasil['lebih'] > 0 && ! Gate::allows('process-refund')) {
+            // FO tidak mengembalikan dana: kelebihan bayar sudah masuk antrean pengembalian dana (CheckOutService), diproses Manager
+            $this->keDaftar($r, ' Kelebihan bayar '.FolioService::rp($hasil['lebih']).' masuk antrean pengembalian dana, diproses Manager.');
+
+            return;
+        }
         if ($hasil['akhir'] && $hasil['lebih'] > 0) {
-            // Halaman tetap terbuka untuk mencatat pengembalian kelebihan bayar
+            // Manager: halaman tetap terbuka untuk mencatat pengembalian kelebihan bayar
             $this->dispatch('toast', teks: "Check-out {$r->reservation_code} selesai. Kembalikan ".FolioService::rp($hasil['lebih']).' ke tamu.', peringatan: true);
 
             return;
@@ -185,10 +199,20 @@ class ProsesCheckOut extends Component
         $this->open($r->id);
     }
 
-    /** Kembali ke daftar Check-out: toast "RSV-0246 sudah check-out" dan tawaran cetak/kirim nota di daftar. */
-    private function keDaftar(Reservation $r): void
+    /** Laundry kamar ini yang siap dan lunas/ditagihkan ke kamar: tandai sudah diserahkan langsung dari halaman check-out. */
+    public function serahkanLaundry(int $id, LaundryService $laundry): void
     {
-        session()->flash('status', "{$r->reservation_code} sudah check-out");
+        Gate::authorize('manage-laundry');
+        $r = $this->terpilih();
+        $o = ServiceOrder::with('invoice')->whereIn('reservation_room_id', $r->rooms->pluck('id'))->findOrFail($id);
+        $laundry->serahkan($o);
+        $this->dispatch('toast', teks: "Laundry {$o->order_code} sudah diserahkan.");
+    }
+
+    /** Kembali ke daftar Check-out: toast "RSV-0246 sudah check-out" dan tawaran cetak/kirim nota di daftar. */
+    private function keDaftar(Reservation $r, string $tambahan = ''): void
+    {
+        session()->flash('status', "{$r->reservation_code} sudah check-out".$tambahan);
         session()->flash('checkout_selesai', $r->id);
         $this->redirectRoute('staf.check-out', navigate: true);
     }
@@ -207,7 +231,6 @@ class ProsesCheckOut extends Component
 
         return [
             'kamar' => array_values(array_intersect($menginap, array_keys(array_filter($this->kamar)))),
-            'keluar_awal' => $this->keluarAwal,
             'bebas_terlambat' => array_keys(array_filter($this->bebas)),
         ];
     }
@@ -288,6 +311,8 @@ class ProsesCheckOut extends Component
             // Nota kredit instansi: tidak dibayar di meja, hanya kartu informasi
             'kredit' => $f['nota']->filter(fn ($n) => $n['termin'] === 'credit' && $n['total'] > 0),
             'bolehKelola' => Gate::allows('manage-reservations'),
+            'bolehSerahkan' => Gate::allows('manage-laundry'),
+            'bolehRefund' => Gate::allows('process-refund'),
             'metodeBayar' => PembayaranService::METODE,
             'urlNota' => $notaKamar ? app(NotaPdf::class)->tautan($notaKamar) : null,
         ])->layout('components.layouts.staf', ['title' => $r->reservation_code, 'grup' => 'Reservasi', 'induk' => ['Check-out', route('staf.check-out')]]);

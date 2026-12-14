@@ -26,7 +26,7 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>
-<body class="min-h-dvh" x-data="panelStaf" @keydown.escape.window="laci = false; akun = false" data-denyut="{{ route('staf.denyut', $denyutKerja ? ['kerja' => 1] : []) }}">
+<body class="min-h-dvh" x-data="panelStaf" @keydown.escape.window="laci = false; akun = false" data-denyut="{{ route('staf.denyut', $denyutKerja ? ['kerja' => 1] : []) }}" data-denyut-jeda="{{ \App\Support\IntervalPantau::ms() }}">
 <script type="application/json" id="denyut-awal">@json($denyut)</script>
 
 {{-- Sidebar: 256px, dapat diciutkan menjadi 72px berisi ikon. Di layar kecil menjadi laci.

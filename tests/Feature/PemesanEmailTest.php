@@ -36,6 +36,7 @@ class PemesanEmailTest extends TestCase
 
     private function pesan(array $isian): Reservation
     {
+        $this->pastikanTamuMasuk();
         Livewire::withQueryParams(['masuk' => '2026-10-20', 'keluar' => '2026-10-22', 'tamu' => '2-0'])->test(PesanKamar::class, ['kode' => 'std'])
             ->set('nama', $isian['nama'] ?? 'Rizky Pratama')->set('hp', $isian['hp'] ?? '081299110022')->set('email', $isian['email'] ?? '')
             ->set('metode', 'qris')->call('pesan')->assertHasNoErrors();
@@ -102,6 +103,7 @@ class PemesanEmailTest extends TestCase
         $akun = $this->akun('customer');
         $milik = Customer::create(['full_name' => 'Pelanggan Akun', 'phone' => '081355500011', 'email' => 'akun@contoh.id', 'user_id' => $akun->id]);
 
+        $this->pastikanTamuMasuk();
         Livewire::actingAs($akun)->withQueryParams(['masuk' => '2026-10-20', 'keluar' => '2026-10-22', 'tamu' => '2-0'])->test(PesanKamar::class, ['kode' => 'std'])
             ->assertSet('email', 'akun@contoh.id')
             ->set('email', 'lain@contoh.id')->set('metode', 'qris')->call('pesan')->assertHasNoErrors();
@@ -113,14 +115,15 @@ class PemesanEmailTest extends TestCase
     public function test_PE06_formulir_tidak_menampilkan_email_lama_dan_ada_teks_bantuan(): void
     {
         Customer::create(['full_name' => 'Rizky Pratama', 'phone' => '081299110022', 'email' => 'lama@contoh.id']);
-
         Livewire::withQueryParams(['masuk' => '2026-10-20', 'keluar' => '2026-10-22', 'tamu' => '2-0'])->test(PesanKamar::class, ['kode' => 'std'])
             ->set('hp', '081299110022')
             ->assertSet('email', '')->assertDontSee('lama@contoh.id')
             ->assertSee('Bukti pemesanan dan nota dikirim ke email ini.');
-        foreach ([route('aula.ajukan'), route('instansi'), route('menu')] as $url) {
+        foreach ([route('instansi'), route('menu')] as $url) {
             $this->get($url)->assertOk()->assertSee('Bukti pemesanan dan nota dikirim ke email ini.');
         }
-        Livewire::test(PesanLaundry::class)->set('jenis', 'luar')->assertSee('Bukti pemesanan dan nota dikirim ke email ini.');
+        // Halaman Laundry dan Aula memakai istilah "tagihan" (gaya bahasa halaman tamu Laundry dan Aula)
+        $this->get(route('aula.ajukan'))->assertOk()->assertSee('Bukti pemesanan dan tagihan kami kirim ke email ini.');
+        Livewire::test(PesanLaundry::class)->set('jenis', 'luar')->assertSee('Bukti pemesanan dan tagihan kami kirim ke email ini.');
     }
 }

@@ -55,7 +55,8 @@ final class Denyut
         'fnb' => ['view-fnb', 'staf.fnb.papan'],
         'laundry' => ['view-laundry', 'staf.laundry'],
         'maintenance' => ['manage-maintenance', 'staf.maintenance.index'],
-        'refund' => ['view-finance', 'staf.keuangan.pembayaran'],
+        // Hanya yang bisa memproses pengembalian dana (Manager); FO hanya melihat antreannya tanpa penanda kerja
+        'refund' => ['process-refund', 'staf.keuangan.pembayaran'],
     ];
 
     /** Jenis toast item baru => gate penerimanya. */

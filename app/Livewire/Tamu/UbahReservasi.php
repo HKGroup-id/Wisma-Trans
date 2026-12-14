@@ -4,10 +4,12 @@ namespace App\Livewire\Tamu;
 
 use App\Models\Reservation;
 use App\Services\Notifikasi\NotifikasiReservasi;
+use App\Services\Reservasi\AksesReservasi;
 use App\Services\Reservasi\FolioService;
 use App\Services\Reservasi\ReservasiService;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
@@ -71,6 +73,13 @@ class UbahReservasi extends Component
             return;
         }
         $r = $this->reservasi();
+        // Lewat token: nomor WhatsApp pemesan harus sudah dikonfirmasi (halaman tidak memasang komponen ini sebelumnya)
+        if (app(AksesReservasi::class)->perluVerifikasiHp($r, Auth::user())) {
+            $this->yakin = false;
+            $this->addError('masuk', AksesReservasi::PERLU_HP_KELOLA);
+
+            return;
+        }
         [$masuk, $keluar] = $this->tanggal();
         $rincian = $layanan->ubahReservasi($r, $masuk, $keluar, [], null);
         $r = $r->fresh();

@@ -152,7 +152,7 @@
     @php
         $labelFooter = 'font-display text-[11px] font-bold uppercase tracking-[.16em] text-[rgba(242,235,220,.45)]';
         // Cek Pesanan hanya untuk tamu tanpa akun (sama dengan navbar); yang sudah masuk ke Pesanan saya
-        $jelajahi = [['Kamar', route('kamar')], ['Resto', route('menu')], ['Laundry', route('laundry')], ['Aula', route('aula')], (auth()->check() ? ['Pesanan saya', route('pesanan')] : ['Cek Pesanan', route('cek')]), ['Kontak', route('kontak')]];
+        $jelajahi = [['Kamar', route('kamar')], ['Resto', route('menu')], ['Laundry', route('laundry')], ['Aula', route('aula')], (auth()->check() ? ['Pesanan saya', route('pesanan')] : ['Cek Pesanan', route('cek')]), ['Ketentuan', route('ketentuan')], ['Kontak', route('kontak')]];
         // Jam dari pengaturan: check-in/out (AppServiceProvider, settings) dan Resto (JadwalResto, bawaan JAM_BUKA–JAM_TUTUP)
         $jamLayanan = [
             ['Check-in', $wisma['checkIn'].' WITA'],
@@ -203,7 +203,7 @@
                 <svg class="flex-none" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6 8.5-6"/></svg>
                 <span class="min-w-0 break-words [overflow-wrap:anywhere]">{{ $wisma['email'] }}</span>
             </a>
-            <a href="{{ route('instansi') }}" class="-my-3 self-start py-3 text-sm text-sand-300 underline underline-offset-4 hover:text-cream-150">Pengajuan untuk instansi</a>
+            <a href="{{ route('instansi') }}"{!! \App\Support\MasukInstansi::klik() !!} class="-my-3 self-start py-3 text-sm text-sand-300 underline underline-offset-4 hover:text-cream-150">Pengajuan untuk instansi</a>
         </div>
     </div>
     <div class="border-t border-[rgba(255,255,255,.12)]">

@@ -154,25 +154,6 @@ class PerbaikanKamarMaintenanceTest extends TestCase
         $this->assertSame('reported', $tv1->fresh()->status);
     }
 
-    public function test_P2d_sql_data_lama_menandai_laporan_yang_menutup_kamar(): void
-    {
-        // Seperti data contoh: kamar 103 ditutup dengan catatan "AC tidak dingin, lihat MNT-0003"
-        $buat = fn (string $kode, string $kamar) => MaintenanceRequest::create([
-            'request_code' => $kode, 'maintenance_type' => 'corrective', 'room_id' => $this->kamar($kamar)->id,
-            'damage_description' => 'Lama', 'priority' => 'medium', 'reported_at' => now(), 'status' => 'reported',
-        ]);
-        $buat('MNT-0003', '103');
-        $buat('MNT-0004', '103');   // tidak pernah menutup kamar
-        $buat('MNT-0005', '105');   // kodenya tidak ada di log kamar 105
-        DB::table('room_status_logs')->insert(['room_id' => $this->kamar('101')->id, 'status' => 'maintenance', 'changed_at' => now(), 'note' => 'Salah kamar, MNT-0005']);
-
-        $sql = file_get_contents(database_path('sql/2026-10-07-maintenance-blocks-room.sql'));
-        preg_match('/UPDATE maintenance_requests.+?;/s', $sql, $update);
-        DB::statement($update[0]);
-
-        $this->assertSame(['MNT-0003'], MaintenanceRequest::where('blocks_room', true)->pluck('request_code')->all());
-    }
-
     /* ---------- Kamar terisi dengan kerusakan penahan ---------- */
 
     public function test_P8_kamar_terisi_dengan_kerusakan_penahan_tidak_menjadi_siap_setelah_dibersihkan(): void

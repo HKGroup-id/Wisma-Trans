@@ -25,3 +25,19 @@ test('pesan status tamu hanya kalimat yang berubah', () => {
         ['Pesanan Anda sedang dimasak.', 'Pembayaran sudah kami terima.']);
     assert.deepEqual(pesanBerubah({ status: 'Sama' }, { status: 'Sama' }), []);
 });
+
+test('jeda denyut staf mengikuti data-denyut-jeda, bawaan 10 detik', async () => {
+    const { jedaDenyut } = await import('../../resources/js/denyut.js');
+    assert.equal(jedaDenyut('10000'), 10000);
+    assert.equal(jedaDenyut('15000'), 15000);
+    assert.equal(jedaDenyut(undefined), 10000);
+    assert.equal(jedaDenyut('500'), 10000);
+    assert.equal(jedaDenyut('abc'), 10000);
+});
+
+test('jeda pemantau tamu: data-jeda (Pesanan saya 10 detik), bawaan 5 detik', async () => {
+    const { jedaPantau } = await import('../../resources/js/pantau-status.js');
+    assert.equal(jedaPantau('10000'), 10000);
+    assert.equal(jedaPantau(undefined), 5000);
+    assert.equal(jedaPantau('0'), 5000);
+});

@@ -1,5 +1,6 @@
 @php
     use App\Models\Payment;
+    use App\Services\Keuangan\PengembalianDana;
     use App\Services\Reservasi\FolioService;
 
     $rp = fn ($n) => FolioService::rp($n);
@@ -14,12 +15,14 @@
 <div>
     <div class="mb-4 flex flex-wrap items-center gap-3">
         <div class="wt-geser inline-flex max-w-full rounded-lg border border-cream-300 bg-cream-50 p-0.5" role="tablist" aria-label="Bagian pembayaran">
-            @foreach (['transaksi' => 'Transaksi & rekap kas', 'refund' => 'Perlu pengembalian dana'] as $v => $l)
+            {{-- Tab refund: Manager dan FO (FO baca saja); F&B tidak melihatnya --}}
+            @foreach (['transaksi' => 'Transaksi & rekap kas'] + ($lihatRefund ? ['refund' => 'Pengembalian dana'] : []) as $v => $l)
                 <button type="button" wire:click="$set('tab', '{{ $v }}')" role="tab" aria-selected="{{ $tab === $v ? 'true' : 'false' }}"
                         @class(['inline-flex h-8 items-center gap-2 rounded-md border-0 px-3.5 text-[13px] font-semibold transition-colors',
                             'bg-brown-800 text-cream-50' => $tab === $v, 'bg-transparent text-ink-500 hover:text-ink-900' => $tab !== $v])>
                     {{ $l }}
-                    @if ($v === 'refund' && $antrean->isNotEmpty())
+                    {{-- Jumlah sebagai penanda kerja hanya untuk yang bisa memprosesnya (Manager) --}}
+                    @if ($v === 'refund' && $bolehRefund && $antrean->isNotEmpty())
                         <span class="rounded-full bg-status-dirty px-1.5 text-[11px] tabular-nums text-cream-50">{{ $antrean->count() }}</span>
                     @endif
                 </button>
@@ -32,57 +35,111 @@
         @if (! $dipilih)
             @error('refund')<div class="mb-3 rounded-md border border-[rgba(212,81,74,.35)] bg-[rgba(212,81,74,.06)] px-4 py-2.5 text-[13px] text-ink-900" role="alert" data-galat-refund data-error>{{ $message }}</div>@enderror
         @endif
+        @php
+            // Tombol salin kecil: teks disalin apa adanya (nomor rekening, nominal tanpa titik, tautan)
+            $salin = fn (string $teks, string $label, string $data) => '<button type="button" x-data @click="navigator.clipboard?.writeText('.e(json_encode($teks, JSON_UNESCAPED_SLASHES)).').then(() => $store.toasts.tampil('.e(json_encode($label.' disalin')).')).catch(() => $store.toasts.tampil('.e(json_encode($label.' tidak dapat disalin')).', \'#E8AC45\'))" class="ml-1 inline-flex h-6 items-center rounded-full border border-cream-300 bg-cream-50 px-2 text-[11px] font-semibold text-brown-800 hover:bg-cream-200" '.$data.'>Salin</button>';
+        @endphp
         <div class="wt-card overflow-x-auto shadow-wt-xs">
-            <table class="w-full min-w-[920px] border-collapse">
-                <thead><tr><th class="wt-th">Nota</th><th class="wt-th">Pelanggan</th><th class="wt-th text-right">Jumlah</th><th class="wt-th">Alasan</th><th class="wt-th">Asal</th><th class="wt-th">Umur</th><th class="wt-th"></th></tr></thead>
+            <table class="w-full min-w-[1100px] border-collapse">
+                <thead><tr><th class="wt-th">Nota</th><th class="wt-th">Pelanggan</th><th class="wt-th text-right">Jumlah</th><th class="wt-th">Alasan</th><th class="wt-th">Cara pengembalian</th><th class="wt-th">Tujuan transfer</th><th class="wt-th">Umur</th><th class="wt-th"></th></tr></thead>
                 <tbody>
                     @forelse ($antrean as $p)
-                        @php $umur = (int) $p->created_at->startOfDay()->diffInDays(today()); @endphp
-                        <tr wire:key="rf-{{ $p->id }}" @class(['bg-[rgba(232,172,69,.10)]' => $dipilih?->id === $p->id])>
-                            <td class="wt-td whitespace-nowrap"><a href="{{ route('staf.keuangan.nota', ['lihat' => $p->invoice_id]) }}" class="font-semibold text-clay-600">{{ $p->invoice?->invoice_number }}</a><div class="text-[11px] tabular-nums text-ink-500">{{ $p->payment_code }}</div></td>
+                        @php
+                            $umur = (int) $p->created_at->startOfDay()->diffInDays(today());
+                            $c = $cara[$p->id];
+                            $rek = PengembalianDana::rekening($p);
+                            $nominal = (string) (int) round((float) $p->amount);
+                        @endphp
+                        <tr wire:key="rf-{{ $p->id }}" @class(['bg-[rgba(232,172,69,.10)]' => $dipilih?->id === $p->id]) data-baris-refund="{{ $c['kode'] }}">
+                            <td class="wt-td whitespace-nowrap">
+                                <a href="{{ route('staf.keuangan.nota', ['lihat' => $p->invoice_id]) }}" class="font-semibold text-clay-600">{{ $p->invoice?->invoice_number }}</a>
+                                <div class="text-[11px] tabular-nums text-ink-500">{{ $p->payment_code }}@if ($p->kodeAsal()) · asal {{ $p->kodeAsal() }}@endif</div>
+                            </td>
                             <td class="wt-td"><div class="font-semibold">{{ $p->invoice?->customer?->full_name }}</div><div class="text-[11px] tabular-nums text-ink-500">{{ $p->invoice?->customer?->phone }}</div></td>
                             <td class="wt-td text-right font-semibold tabular-nums">{{ $rp($p->amount) }}</td>
-                            {{-- Nomor rekening tujuan disamarkan; lengkapnya hanya di formulir Tandai sudah ditransfer --}}
-                            <td class="wt-td max-w-[280px] text-[12px]" data-catatan-refund>
-                                {{ \App\Services\Keuangan\PengembalianDana::catatanSamar($p) }}
-                                @if (\App\Services\Keuangan\PengembalianDana::gagalOtomatis($p))
-                                    <span class="mt-1 block w-fit rounded-full bg-[rgba(212,81,74,.12)] px-2 py-0.5 text-[11px] font-semibold text-status-dirty">Refund Midtrans gagal</span>
+                            <td class="wt-td max-w-[240px] text-[12px]" data-catatan-refund>{{ PengembalianDana::catatanAlasan($p) }}</td>
+                            <td class="wt-td whitespace-nowrap" data-cara-pengembalian="{{ $c['kode'] }}">
+                                <span class="wt-lencana {{ $c['warna'] }}">{{ $c['label'] }}</span>
+                                <div class="mt-1 text-[11px] text-ink-500">{{ $c['keterangan'] }}</div>
+                            </td>
+                            <td class="wt-td min-w-[220px] text-[12px]" data-tujuan-transfer>
+                                @if ($c['kode'] === 'midtrans')
+                                    Kembali ke {{ str_replace('Asal: ', '', $c['keterangan']) }} pemesan (Midtrans)
+                                @elseif ($rek && $bolehRefund)
+                                    {{-- Manager: rekening lengkap untuk ditransfer, dengan tombol salin --}}
+                                    <div class="flex items-center gap-1.5 font-semibold text-ink-900">
+                                        @if ($logo = PengembalianDana::logoBank($rek['bank']))<img src="{{ $logo }}" alt="" class="h-4 w-auto max-w-[44px] object-contain">@endif
+                                        {{ $rek['bank'] }}
+                                    </div>
+                                    <div class="mt-0.5 tabular-nums" data-rekening-lengkap>{{ $rek['nomor'] }}{!! $salin($rek['nomor'], 'Nomor rekening', 'data-salin-rekening') !!}</div>
+                                    <div class="text-ink-500">a.n. {{ $rek['nama'] }}</div>
+                                    <div class="mt-0.5 text-ink-500">Nominal <span class="tabular-nums">{{ $nominal }}</span>{!! $salin($nominal, 'Nominal', 'data-salin-nominal') !!}</div>
+                                @elseif ($rek)
+                                    {{-- Front Office: 4 angka terakhir --}}
+                                    <span data-rekening-samar>{{ $rek['bank'] }} {{ $rek['samar'] }} a.n. {{ $rek['nama'] }}</span>
+                                @elseif ($c['kode'] === 'rekening')
+                                    <div class="font-semibold text-[#8A5E10]">Tamu belum mengisi rekening</div>
+                                    @if ($reservasi = $p->invoice?->reservation)
+                                        {{-- Tautan halaman reservasi tamu (tautan bertoken yang sama dengan notifikasi), tempat formulir rekening --}}
+                                        <div class="mt-1">{!! str_replace('>Salin<', '>Salin tautan isi rekening<', $salin($reservasi->urlStatus(), 'Tautan isi rekening', 'data-salin-tautan-rekening')) !!}</div>
+                                    @endif
+                                @else
+                                    Diambil tunai di resepsionis
                                 @endif
                             </td>
-                            <td class="wt-td whitespace-nowrap text-[12px] tabular-nums">{{ $p->kodeAsal() ?? '—' }}</td>
                             <td @class(['wt-td whitespace-nowrap text-[12px]', 'font-semibold text-status-dirty' => $umur >= 7])>{{ $umur === 0 ? 'Hari ini' : $umur.' hari' }}</td>
                             <td class="wt-td whitespace-nowrap text-right">
-                                @if ($bolehCatat)
-                                    @if (\App\Services\Keuangan\PengembalianDana::gagalOtomatis($p))
+                                @if ($bolehRefund)
+                                    @if ($c['kode'] === 'midtrans')
                                         <button type="button" wire:click="cobaLagi({{ $p->id }})" wire:loading.attr="disabled" class="h-8 rounded border border-clay-500 bg-transparent px-3 text-xs font-bold text-clay-600 hover:bg-[rgba(181,113,74,.08)]" data-coba-refund>Coba refund lagi</button>
                                     @endif
-                                    <button type="button" wire:click="mulai({{ $p->id }}, 'selesai')" class="ml-1 h-8 rounded border-0 bg-brown-800 px-3 text-xs font-bold text-cream-50 hover:bg-brown-900">Tandai sudah ditransfer</button>
-                                @endif
-                                @if ($bolehHangus)
-                                    <button type="button" wire:click="mulai({{ $p->id }}, 'hangus')" class="wt-btn-sm ml-1 h-8 !text-status-dirty">Hanguskan</button>
+                                    <button type="button" wire:click="mulai({{ $p->id }}, 'selesai')" class="ml-1 h-8 rounded border-0 bg-brown-800 px-3 text-xs font-bold text-cream-50 hover:bg-brown-900" data-tandai-ditransfer>Tandai sudah ditransfer</button>
+                                    <button type="button" wire:click="mulai({{ $p->id }}, 'hangus')" class="wt-btn-sm ml-1 h-8 !text-status-dirty" data-tandai-tidak-diambil>Dana tidak dikembalikan</button>
+                                @else
+                                    <span class="text-[12px] text-ink-500" data-diproses-manager>Diproses Manager</span>
                                 @endif
                             </td>
                         </tr>
                         @if ($dipilih?->id === $p->id)
                             <tr wire:key="rf-form-{{ $p->id }}">
-                                <td colspan="7" class="wt-td bg-cream-100">
-                                    @if ($aksi === 'selesai' && ($rek = \App\Services\Keuangan\PengembalianDana::rekening($p)))
-                                        {{-- Detail lengkap rekening tujuan hanya di sini --}}
-                                        <p class="m-0 mb-3 text-[13px]" data-rekening-lengkap>Rekening tujuan dari tamu: <strong>{{ $rek['bank'] }} {{ $rek['nomor'] }}</strong> a.n. <strong>{{ $rek['nama'] }}</strong></p>
+                                <td colspan="8" class="wt-td bg-cream-100">
+                                    @if ($aksi === 'selesai' && $rek)
+                                        {{-- Ringkasan transfer dari rekening tamu --}}
+                                        <p class="m-0 mb-3 text-[13px]" data-ringkasan-transfer>
+                                            Transfer <strong class="tabular-nums">{{ $rp($p->amount) }}</strong> ke <strong>{{ $rek['bank'] }} {{ $rek['nomor'] }}</strong> a.n. <strong>{{ $rek['nama'] }}</strong>
+                                            {!! $salin($rek['nomor'], 'Nomor rekening', 'data-salin-rekening-form') !!}{!! str_replace('>Salin<', '>Salin nominal<', $salin($nominal, 'Nominal', 'data-salin-nominal-form')) !!}
+                                        </p>
                                     @endif
                                     <form wire:submit="{{ $aksi === 'hangus' ? 'hanguskan' : 'selesaikan' }}" class="flex flex-wrap items-end gap-3" novalidate>
                                         @if ($aksi === 'selesai')
-                                            <x-staf.isian nama="metodeRefund" label="Dikembalikan lewat" class="w-[180px]">
-                                                <select wire:model="metodeRefund" class="wt-input">@foreach ($metodeRefundPilihan as $v => $l)<option value="{{ $v }}">{{ $l }}</option>@endforeach</select>
+                                            <x-staf.isian nama="metodeRefund" label="Dikembalikan lewat" wajib class="w-[180px]">
+                                                <select wire:model.live="metodeRefund" aria-required="true" @class(['wt-input', 'is-invalid' => $errors->has('metodeRefund')]) data-metode-refund>
+                                                    <option value="">Pilih metode</option>
+                                                    @foreach ($metodeRefundPilihan as $v => $l)<option value="{{ $v }}">{{ $l }}</option>@endforeach
+                                                </select>
                                             </x-staf.isian>
-                                            <x-staf.isian nama="tanggalTransfer" label="Tanggal transfer" class="w-[170px]">
-                                                <x-input-tanggal wire:model="tanggalTransfer" :value="$tanggalTransfer" :max="today()->toDateString()" :kelas-isian="$errors->has('tanggalTransfer') ? 'is-invalid' : ''" label="Tanggal transfer" />
+                                            <x-staf.isian nama="tanggalTransfer" label="Tanggal transfer" wajib class="w-[170px]">
+                                                <x-input-tanggal wire:model="tanggalTransfer" :value="$tanggalTransfer" :max="today()->toDateString()" :kelas-isian="$errors->has('tanggalTransfer') ? 'is-invalid' : ''" label="Tanggal transfer" wajib />
                                             </x-staf.isian>
+                                            @if ($metodeRefund === 'bank_transfer' && \App\Livewire\Staf\Keuangan\Pembayaran::perluIsiRekening($p))
+                                                {{-- Tamu belum mengisi rekening (misalnya diberikan lewat telepon): Manager mengisinya di sini --}}
+                                                <div class="flex w-full flex-wrap items-end gap-3" data-isian-rekening-manager>
+                                                    <x-staf.isian nama="bank" label="Bank tujuan" wajib class="w-[220px]">
+                                                        <x-tamu.pilih-bank name="bank_manager" :nilai="$bank" :galat="$errors->has('bank')" id="bank-refund-{{ $p->id }}" wajib @bank-dipilih="$wire.set('bank', $event.detail)" />
+                                                    </x-staf.isian>
+                                                    <x-staf.isian nama="nomorRekening" label="Nomor rekening" wajib class="w-[200px]">
+                                                        <input type="text" wire:model="nomorRekening" inputmode="numeric" maxlength="30" aria-required="true" @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('nomorRekening')])>
+                                                    </x-staf.isian>
+                                                    <x-staf.isian nama="namaRekening" label="Nama pemilik rekening" wajib class="min-w-[200px] flex-1">
+                                                        <input type="text" wire:model="namaRekening" maxlength="60" aria-required="true" @class(['wt-input', 'is-invalid' => $errors->has('namaRekening')])>
+                                                    </x-staf.isian>
+                                                </div>
+                                            @endif
                                         @endif
-                                        <x-staf.isian nama="catatan" :label="$aksi === 'hangus' ? 'Alasan menghanguskan' : 'Nomor bukti transfer (opsional)'" class="min-w-[240px] flex-1">
-                                            <input type="text" wire:model="catatan" maxlength="100" placeholder="{{ $aksi === 'hangus' ? 'Contoh: tamu tidak bisa dihubungi 30 hari' : 'Contoh: nomor referensi dari m-banking' }}" @class(['wt-input', 'is-invalid' => $errors->has('catatan')])>
+                                        <x-staf.isian nama="catatan" :label="$aksi === 'hangus' ? 'Alasan dana tidak dikembalikan' : 'Nomor bukti transfer (opsional)'" :wajib="$aksi === 'hangus'" class="min-w-[240px] flex-1">
+                                            <input type="text" wire:model="catatan" maxlength="100" placeholder="{{ $aksi === 'hangus' ? 'Contoh: tamu tidak bisa dihubungi selama 30 hari' : 'Contoh: nomor referensi dari m-banking' }}" @if ($aksi === 'hangus') aria-required="true" @endif @class(['wt-input', 'is-invalid' => $errors->has('catatan')])>
                                         </x-staf.isian>
-                                        <button @class(['h-10 rounded border-0 px-4 text-xs font-bold text-cream-50', 'bg-status-dirty' => $aksi === 'hangus', 'bg-brown-800 hover:bg-brown-900' => $aksi !== 'hangus'])>{{ $aksi === 'hangus' ? 'Hanguskan' : 'Tandai sudah ditransfer' }}</button>
+                                        <button @class(['h-10 rounded border-0 px-4 text-xs font-bold text-cream-50', 'bg-status-dirty' => $aksi === 'hangus', 'bg-brown-800 hover:bg-brown-900' => $aksi !== 'hangus'])>{{ $aksi === 'hangus' ? 'Konfirmasi dana tidak dikembalikan' : 'Tandai sudah ditransfer' }}</button>
                                         <button type="button" wire:click="tutup" class="wt-btn-sm h-10">Batal</button>
                                     </form>
                                     @error('refund')<p class="m-0 mt-2 text-[13px] text-status-dirty" data-error>{{ $message }}</p>@enderror
@@ -90,7 +147,7 @@
                             </tr>
                         @endif
                     @empty
-                        <tr><td colspan="7" class="wt-td py-16 text-center text-sm text-ink-500">Tidak ada dana yang perlu dikembalikan.</td></tr>
+                        <tr><td colspan="8" class="wt-td py-16 text-center text-sm text-ink-500">Tidak ada dana yang perlu dikembalikan.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -173,12 +230,15 @@
                             <td class="wt-td text-[13px]">{{ $p->transaction_type === 'refund' ? 'Pengembalian' : (Payment::TUJUAN[$p->payment_purpose] ?? $p->payment_purpose) }}</td>
                             <td class="wt-td text-[13px]">
                                 {{ $p->labelMetode() }}
+                                @if ($p->transaction_type === 'refund' && $p->status === 'success')
+                                    <div class="text-[11px] text-ink-500" data-cara-refund>{{ PengembalianDana::otomatis($p) && $p->channel === 'online' ? 'Midtrans otomatis' : 'Manual · '.$p->labelMetode() }}</div>
+                                @endif
                                 @if ($detail = \App\Services\Keuangan\DetailBayar::ringkas($p))
                                     <div class="text-[11px] text-ink-500" data-detail-bayar>{{ $detail }}</div>
                                 @endif
                             </td>
                             <td class="wt-td text-[13px]">{{ $p->channel === 'online' ? 'Online' : 'Manual' }}</td>
-                            <td class="wt-td"><span class="wt-lencana {{ $warnaStatus[$p->status] ?? 'wt-lencana-netral' }}">{{ $p->transaction_type === 'refund' && $p->status === 'pending' ? 'Menunggu dikembalikan' : (Payment::STATUS[$p->status] ?? $p->status) }}</span></td>
+                            <td class="wt-td"><span class="wt-lencana {{ $warnaStatus[$p->status] ?? 'wt-lencana-netral' }}">{{ $p->labelStatus() }}</span></td>
                             <td @class(['wt-td text-right font-semibold tabular-nums', 'text-status-dirty' => $p->transaction_type === 'refund'])>{{ $p->transaction_type === 'refund' ? '−' : '' }}{{ $rp($p->amount) }}</td>
                             <td class="wt-td text-[13px]">{{ $p->receivedBy?->name ?? ($p->channel === 'online' ? 'Midtrans' : '—') }}</td>
                         </tr>

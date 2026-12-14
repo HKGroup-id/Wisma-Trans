@@ -104,8 +104,9 @@ class UbahReservasiTest extends TestCase
         $this->assertStringContainsString('→ Deluxe Room · '.Room::labelKasur($kasurDlx).', 2 dewasa', $log->note);
         $this->assertStringContainsString('total '.$rp($totalLama).' → Rp920.000', $log->note);
 
-        Http::assertSent(fn (Request $req) => str_contains($req['message'], 'reservasi '.$r->reservation_code.' sudah diubah')
-            && str_contains($req['message'], '→ Deluxe Room') && str_contains($req['message'], 'Sisa '.$rp(920000 - $dibayar).' dilunasi di resepsionis.'));
+        Http::assertSent(fn (Request $req) => str_starts_with($req['message'], "*RESERVASI DIUBAH · {$r->reservation_code}*\nHalo ")
+            && str_contains($req['message'], 'perubahan reservasi Anda sudah kami simpan.')
+            && str_contains($req['message'], '→ Deluxe Room') && str_contains($req['message'], 'Sisa pembayaran: '.$rp(920000 - $dibayar).', dibayar di resepsionis'));
         Notification::assertSentOnDemand(PesanReservasi::class, fn (PesanReservasi $n, array $s, $tujuan) => $n->toMail($tujuan)->subject === 'Reservasi '.$r->reservation_code.' diubah');
     }
 
@@ -175,7 +176,7 @@ class UbahReservasiTest extends TestCase
             [$baris->id => $p], $this->akun('fo'), true);
 
         $this->galat(fn () => $ubah(['dewasa' => 3, 'anak' => 0, 'extra' => 0]),
-            Room::labelKasur($kasur).' hanya muat 2 dewasa + 1 anak, sedangkan kamar 1 untuk 3 dewasa. Tambahkan extra bed');
+            Room::labelKasur($kasur).' hanya muat 3 orang (dewasa maks. 2), sedangkan kamar 1 untuk 3 dewasa. Tambahkan extra bed');
 
         $ubah(['dewasa' => 3, 'anak' => 0, 'extra' => 1]);
         $this->assertSame(['extra' => 1, 'sarapan' => 0], app(TambahanKamar::class)->pilihan($baris->fresh()));
@@ -192,6 +193,8 @@ class UbahReservasiTest extends TestCase
     public function test_UR07_batal_tanpa_alasan_ditolak_dan_alasan_tampil_di_panel_staf(): void
     {
         $r = $this->dibayar();
+        // Pemesan yang sudah mengonfirmasi nomor WhatsApp (AksesReservasi::verifikasiHp)
+        $this->konfirmasiHp($r);
 
         $this->post(route('reservasi.batal', ['kode' => $r->reservation_code]), ['t' => $r->access_token, 'alasan' => ''])
             ->assertSessionHasErrors(['alasan' => 'Isi alasan pembatalan.']);

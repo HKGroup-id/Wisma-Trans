@@ -34,8 +34,9 @@ class RealtimeTest extends TestCase
 
     private function ajukan(string $instansi = 'PT Sinar Palopo', string $hp = '081455500006'): Reservation
     {
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => $instansi, 'name' => 'Rachel Simanjuntak', 'phone' => $hp,
+            'instansi' => $instansi, 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Rachel Simanjuntak', 'phone' => $hp,
             'masuk' => '2026-10-20', 'keluar' => '2026-10-23', 'jumlah' => 2, 'peserta' => 4,
         ])->assertRedirect();
 
@@ -61,7 +62,9 @@ class RealtimeTest extends TestCase
 
         // Lencana menu juga sesuai peran
         $fnb = $this->actingAs($this->akun('fnb'))->getJson(route('staf.denyut'))->json();
-        $this->assertEqualsCanonicalizing(['fnb', 'refund'], array_keys($fnb['lencana']));
+        // Lencana pengembalian dana hanya untuk Manager (process-refund)
+        $this->assertEqualsCanonicalizing(['fnb'], array_keys($fnb['lencana']));
+        $this->assertArrayHasKey('refund', $this->actingAs($this->akun('manager'))->getJson(route('staf.denyut'))->json('lencana'));
         $this->assertSame(['fnb', 'bayar-terlambat'], array_keys($fnb['baru']));
     }
 
@@ -135,6 +138,8 @@ class RealtimeTest extends TestCase
     public function test_R05_versi_halaman_status_tamu(): void
     {
         $r = $this->ajukan();
+        // Tamu tanpa akun (tautan bertoken), bukan akun PIC yang mengajukan
+        $this->app['auth']->forgetGuards();
         $url = route('reservasi.versi', ['kode' => $r->reservation_code, 't' => $r->access_token]);
         $awal = $this->getJson($url)->assertOk()->json();
         $this->assertSame(['status' => 'Pengajuan Anda sedang kami periksa.'], $awal['butir']);

@@ -21,6 +21,7 @@ use App\Services\SmartCleaning\NilaiKriteria;
 use App\Services\SmartCleaning\PembagianTugasService;
 use App\Services\SmartCleaning\PrioritasPembersihanService;
 use App\Services\SmartCleaning\TugasHousekeepingService;
+use App\Support\KesehatanSistem;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -118,6 +119,31 @@ class SmartCleaningTest extends TestCase
 
     /* ---------- AHP dan kriteria ---------- */
 
+    public function test_ahp_lambda_maks_jumlah_kolom_kali_bobot(): void
+    {
+        // Matriks [[1, 3, 5], [1/3, 1, 2], [1/5, 1/2, 1]] di sesi terpisah (bukan sesi aktif)
+        DB::table('ahp_sessions')->insert(['id' => 2, 'session_name' => 'Uji rumus', 'calculated_at' => '2026-10-01 08:00:00', 'lambda_max' => 0, 'consistency_index' => 0,
+            'random_index' => 0.58, 'consistency_ratio' => 0, 'is_active' => 0]);
+        DB::table('ahp_comparisons')->insert([
+            ['ahp_session_id' => 2, 'criteria_row_id' => 1, 'criteria_column_id' => 2, 'comparison_value' => 3],
+            ['ahp_session_id' => 2, 'criteria_row_id' => 1, 'criteria_column_id' => 3, 'comparison_value' => 5],
+            ['ahp_session_id' => 2, 'criteria_row_id' => 2, 'criteria_column_id' => 3, 'comparison_value' => 2],
+        ]);
+        $hasil = app(AhpService::class)->hitungDariPerbandingan(2);
+
+        $this->assertEqualsWithDelta([[1, 3, 5], [1 / 3, 1, 2], [1 / 5, 1 / 2, 1]], $hasil['matriks'], 1e-12);
+        $this->assertEqualsWithDelta(0.647947, $hasil['bobot'][1], 1e-6);
+        $this->assertEqualsWithDelta(0.229871, $hasil['bobot'][2], 1e-6);
+        $this->assertEqualsWithDelta(0.122182, $hasil['bobot'][3], 1e-6);
+        // λ maks = Σ (jumlah kolom × bobot) = 1,533333 × w1 + 4,5 × w2 + 8 × w3
+        $jumlahKolom = [1 + 1 / 3 + 1 / 5, 3 + 1 + 1 / 2, 5 + 2 + 1];
+        $this->assertEqualsWithDelta($jumlahKolom[0] * $hasil['bobot'][1] + $jumlahKolom[1] * $hasil['bobot'][2] + $jumlahKolom[2] * $hasil['bobot'][3],
+            $hasil['lambda_max'], 1e-12);
+        $this->assertEqualsWithDelta(3.005395, $hasil['lambda_max'], 1e-6);
+        $this->assertEqualsWithDelta(0.002697, $hasil['ci'], 1e-6);
+        $this->assertEqualsWithDelta(0.004650, $hasil['cr'], 1e-6);
+    }
+
     public function test_ahp_menghasilkan_bobot_dan_cr_data_awal(): void
     {
         $ahp = app(AhpService::class);
@@ -130,8 +156,10 @@ class SmartCleaningTest extends TestCase
         $this->assertEqualsWithDelta(0.647947, $hasil['bobot'][1], 1e-6);
         $this->assertEqualsWithDelta(0.229871, $hasil['bobot'][2], 1e-6);
         $this->assertEqualsWithDelta(0.122182, $hasil['bobot'][3], 1e-6);
-        $this->assertEqualsWithDelta(3.003697, $hasil['lambda_max'], 1e-6);
-        $this->assertEqualsWithDelta(0.003187, $hasil['cr'], 1e-6);
+        // λ maks = Σ (jumlah kolom × bobot)
+        $this->assertEqualsWithDelta(3.005395, $hasil['lambda_max'], 1e-6);
+        $this->assertEqualsWithDelta(0.002697, $hasil['ci'], 1e-6);
+        $this->assertEqualsWithDelta(0.004650, $hasil['cr'], 1e-6);
         $this->assertSame(0.58, $hasil['ri']);
 
         $this->actingAs($this->akun('manager'))->get(route('staf.housekeeping.bobot'))->assertOk()
@@ -147,9 +175,9 @@ class SmartCleaningTest extends TestCase
             'C3' => ['Durasi kamar sudah kotor', 'benefit'],
         ], DB::table('cleaning_criteria')->orderBy('code')->get()->mapWithKeys(fn ($k) => [$k->code => [$k->name, $k->attribute_type]])->all());
 
-        $sql = file_get_contents(database_path('sql/2026-10-11-modul-6.sql'));
-        $this->assertStringContainsString("name = 'Durasi kamar sudah kotor'", $sql);
-        $this->assertStringContainsString('DROP INDEX uq_hktasks_date_room', $sql);
+        $sql = file_get_contents(database_path('sql/struktur-dan-data-tetap.sql'));
+        $this->assertStringContainsString("'Durasi kamar sudah kotor'", $sql);
+        $this->assertStringNotContainsString('uq_hktasks_date_room', $sql);
     }
 
     /* ---------- C1, C2, C3 ---------- */
@@ -158,7 +186,7 @@ class SmartCleaningTest extends TestCase
     {
         $n = $this->nilai();
         $this->assertSame(240.0, $n['201']['nilai']['C1']);
-        $this->assertSame('Tamu berikutnya RSV-0008 check-in 14.00', $n['201']['keterangan']['C1']);
+        $this->assertSame('Disiapkan untuk RSV-0008 (nomor kamar sudah ditetapkan), check-in 14.00', $n['201']['keterangan']['C1']);
         $this->assertSame(1440.0, $n['112']['nilai']['C1']);
         $this->assertSame('Tidak ada tamu berikutnya hari ini', $n['112']['keterangan']['C1']);
 
@@ -179,7 +207,7 @@ class SmartCleaningTest extends TestCase
 
         $n = $this->nilai()['105'];
         $this->assertSame(240.0, $n['nilai']['C1']);
-        $this->assertSame('Tipe Standard Room kurang 1 kamar untuk tamu hari ini', $n['keterangan']['C1']);
+        $this->assertSame('Dibutuhkan: Standard Room kurang 1 untuk check-in 14.00', $n['keterangan']['C1']);
         // Tipe lain tidak terpengaruh
         $this->assertSame(1440.0, $this->nilai()['112']['nilai']['C1']);
     }
@@ -243,14 +271,74 @@ class SmartCleaningTest extends TestCase
             ->assertSee('Belum ada perhitungan hari ini.')
             ->call('hitung')->assertHasNoErrors()
             ->assertSeeInOrder(['201', '105', '112', '203'])
-            ->assertSee('Tamu berikutnya RSV-0008 check-in 14.00')->assertSee('Waktu menuju check-in tamu berikutnya')
+            ->assertSee('Disiapkan untuk RSV-0008 (nomor kamar sudah ditetapkan), check-in 14.00')->assertSee('Waktu menuju check-in tamu berikutnya')
             ->assertSee('0,9111')->assertSee('Belum terbagi')->assertSee('oleh Lina Hartono')
             ->set('lihatPerhitungan', true)->assertSee('Matriks keputusan (nilai mentah)')->assertSee('cost: min ÷ x')->assertSee('0,91114036');
 
         // Kamar kotor baru setelah perhitungan
         app(RoomStatusService::class)->change($this->kamar('204'), RoomStatus::OccupiedDirty, null, $this->akun('fo'));
         Livewire::actingAs($this->akun('manager'))->test(PrioritasPembersihan::class)
-            ->assertSee('Ada 1 kamar kotor sejak perhitungan terakhir (204). Hitung ulang?');
+            ->assertSee('Ada 1 kamar kotor sejak perhitungan terakhir (204).')->assertSee('Hitung ulang');
+    }
+
+    public function test_keterangan_c1_c2_mengikuti_nilai_tersimpan_setelah_keadaan_berubah(): void
+    {
+        Livewire::actingAs($this->akun('manager'))->test(PrioritasPembersihan::class)->call('hitung')->assertHasNoErrors();
+
+        // Waktu berjalan saja tidak dianggap keadaan berubah; keterangan dari nilai tersimpan
+        Carbon::setTestNow('2026-10-06 10:30:00');
+        Livewire::actingAs($this->akun('manager'))->test(PrioritasPembersihan::class)
+            ->assertSee('Dibutuhkan untuk check-in pukul 14.00')->assertSee('Disiapkan untuk RSV-0008 (nomor kamar sudah ditetapkan), check-in 14.00')
+            ->assertSee('Tidak dibutuhkan tamu dalam 24 jam')->assertSee('Tamu masih menginap')
+            ->assertSee('Kosong, kotor')->assertSee('Terisi, kotor')
+            ->assertDontSee('Tidak ada tamu berikutnya hari ini')->assertDontSee('data-keadaan-berubah', false);
+
+        // Sesudah dihitung: RSV-0008 batal, tamu baru ditetapkan ke 112, kamar 105 sudah dibersihkan
+        DB::table('reservations')->where('reservation_code', 'RSV-0008')->update(['status' => 'cancelled']);
+        $this->pesan('RSV-0020', '112', 1, '2026-10-06', '2026-10-07', 'booked');
+        DB::table('rooms')->where('room_number', '105')->update(['status' => 'available', 'dirty_since' => null]);
+
+        $halaman = Livewire::actingAs($this->akun('manager'))->test(PrioritasPembersihan::class)
+            // Nilai dan keterangan tetap seperti saat dihitung; alasan rinci yang sudah tidak berlaku disembunyikan
+            ->assertSee('Dibutuhkan untuk check-in pukul 14.00')->assertDontSee('Disiapkan untuk RSV-0008 (nomor kamar sudah ditetapkan), check-in 14.00')
+            ->assertSee('Tidak dibutuhkan tamu dalam 24 jam')->assertSee('240 menit')
+            ->assertSee('Keadaan berubah sejak dihitung (sekarang: Kosong, kotor · Tidak ada tamu berikutnya hari ini).')
+            ->assertSee('Keadaan berubah sejak dihitung (sekarang: Kosong, kotor · Disiapkan untuk RSV-0020 (nomor kamar sudah ditetapkan), check-in 14.00).')
+            ->assertSee('Keadaan berubah sejak dihitung (sekarang: Siap).')
+            ->assertSee('Tekan Hitung ulang untuk memperbarui.');
+        // 203 (tamu masih menginap) tidak berubah
+        $this->assertSame(3, substr_count($halaman->html(), 'data-keadaan-berubah'));
+
+        // Housekeeping melihat penandanya tanpa ajakan Hitung ulang
+        Livewire::actingAs($this->akun('hk'))->test(PrioritasPembersihan::class)
+            ->assertSee('Keadaan berubah sejak dihitung (sekarang: Siap).')->assertDontSee('Hitung ulang');
+    }
+
+    public function test_cara_membaca_tabel_dan_jenis_kasur_tampil_untuk_manager_dan_housekeeping(): void
+    {
+        app(PrioritasPembersihanService::class)->hitungBatch($this->akun('manager'));
+        $k = $this->kamar('201');
+        $bobot = app(AhpService::class)->bobot((int) app(AhpService::class)->sesiAktif()->id);
+        $c1 = DB::table('cleaning_criteria')->where('code', 'C1')->value('id');
+
+        foreach (['manager', 'hk'] as $peran) {
+            Livewire::actingAs($this->akun($peran))->test(PrioritasPembersihan::class)
+                ->assertSee('data-cara-membaca', false)->assertSee('Cara membaca tabel')
+                ->assertSee('makin kecil makin mendesak')->assertSee('kosong kotor 3, terisi kotor 2')
+                ->assertSee('Nilai V')->assertSee('V = '.number_format($bobot[$c1], 3, ',', '.').' × nilai ternormalisasi C1')
+                ->assertSee('Bila V sama: C1 lebih kecil dulu, lalu nomor kamar.')
+                ->assertSee($k->roomType->name.' · '.$k->bedTypeLabel());
+        }
+    }
+
+    public function test_peringatan_penjadwal_mati_hanya_untuk_manager(): void
+    {
+        $teks = 'Penjadwal tidak berjalan, jadwal 06.00 tidak akan jalan otomatis.';
+        Livewire::actingAs($this->akun('manager'))->test(PrioritasPembersihan::class)->assertSee($teks);
+        Livewire::actingAs($this->akun('hk'))->test(PrioritasPembersihan::class)->assertDontSee($teks);
+        // Penjadwal berdenyut: peringatan hilang
+        KesehatanSistem::denyutPenjadwal();
+        Livewire::actingAs($this->akun('manager'))->test(PrioritasPembersihan::class)->assertDontSee($teks);
     }
 
     /* ---------- Pembagian tugas ---------- */
@@ -312,6 +400,22 @@ class SmartCleaningTest extends TestCase
         $this->assertSame(['verified', 2], [$t->fresh()->status, $t->fresh()->verified_by]);
     }
 
+    public function test_komponen_pembagian_tugas_drag_drop_tanpa_tombol_pindahkan(): void
+    {
+        $this->hanyaRahmatDanRina();
+        $this->bagi();
+        $t105 = $this->tugas('105');
+
+        Livewire::actingAs($this->akun('manager'))->test(PembagianTugas::class)
+            ->assertDontSee('>Pindahkan</button>', false)
+            ->assertSee('draggable="true"', false)
+            ->assertSee('data-staf-kartu="'.self::RAHMAT.'"', false)
+            ->call('pindahkan', $t105->id, self::RAHMAT)
+            ->assertHasNoErrors();
+
+        $this->assertSame([self::RAHMAT], $t105->fresh()->assignees->pluck('user_id')->all());
+    }
+
     /* ---------- Pelaksanaan oleh Housekeeping ---------- */
 
     public function test_hk_mulai_dan_selesai_lewat_tugas_saya(): void
@@ -320,7 +424,7 @@ class SmartCleaningTest extends TestCase
         $this->bagi();
 
         Livewire::actingAs($this->akun('hk'))->test(TugasSaya::class)
-            ->assertSee('0 dari 2 kamar selesai · beban 2 dari 4')->assertSee('Tamu berikutnya RSV-0008 check-in 14.00')
+            ->assertSee('0 dari 2 kamar selesai · beban 2 dari 10')->assertSee('Disiapkan untuk RSV-0008 (nomor kamar sudah ditetapkan), check-in 14.00')
             ->call('mulai', $this->tugas('201')->id)->assertHasNoErrors()
             ->call('bukaSelesai', $this->tugas('201')->id)->set('catatan', 'Seprai diganti')->call('selesai')->assertHasNoErrors()
             ->assertSee('1 dari 2 kamar selesai');
@@ -549,7 +653,7 @@ class SmartCleaningTest extends TestCase
         $butir = fn ($akun) => collect($kerja->kelompok($this->akun($akun)))->flatMap(fn ($k) => $k['butir'])->keyBy('kunci');
         $this->assertSame(['4', 4], [$kotor(), $butir('manager')['pembagian']['angka']]);
         $this->actingAs($this->akun('manager'))->get(route('staf.dashboard'))
-            ->assertSeeInOrder(['Kamar kotor', '4', 'Kamar kotor belum dibagi ke staf', 'Buat pembagian tugas hari ini', '4']);
+            ->assertSeeInOrder(['Kamar kotor', '4', 'Kamar kotor belum dibagi ke staf', 'Dibagi otomatis pukul 06.00 WITA dan saat ada kamar kotor baru', '4']);
 
         $this->bagi();
         app(TugasHousekeepingService::class)->mulai($this->tugas('201'), User::find(self::RAHMAT));
@@ -574,8 +678,8 @@ class SmartCleaningTest extends TestCase
 
         $staf = app(PembagianTugasService::class)->staf(today())->keyBy('id');
         // Tugas rangkap dibaca dari peran: Rahmat HK murni
-        $this->assertSame([true, 4.0, null], [$staf[self::RAHMAT]['hadir'], $staf[self::RAHMAT]['batas'], $staf[self::RAHMAT]['rangkap']]);
-        $this->assertSame([false, 4.0], [$staf[self::RINA]['hadir'], $staf[self::RINA]['batas']]);
+        $this->assertSame([true, 10.0, null], [$staf[self::RAHMAT]['hadir'], $staf[self::RAHMAT]['batas'], $staf[self::RAHMAT]['rangkap']]);
+        $this->assertSame([false, 10.0], [$staf[self::RINA]['hadir'], $staf[self::RINA]['batas']]);
         $this->assertSame(1, DB::table('staff_availabilities')->where('user_id', self::RINA)->count());
     }
 }

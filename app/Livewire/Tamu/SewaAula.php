@@ -12,12 +12,12 @@ use App\Services\Notifikasi\NotifikasiManager;
 use App\Support\BatasPublik;
 use App\Support\Pelanggan;
 use App\Support\PersonName;
-use App\Support\PesananPerangkat;
 use App\Support\Phone;
 use App\Support\Rapikan;
 use App\Support\TokenSekali;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Js;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -26,12 +26,24 @@ use Livewire\Component;
 use Throwable;
 
 /**
+ * Pengajuan wajib masuk akun tamu (keputusan pemilik, pola pengajuan instansi): jendela masuk dibuka saat halaman dimuat
+ * dan saat Kirim pengajuan; isian disimpan sebagai draf di session (SESI_DRAF) lalu dipulihkan setelah masuk.
+ *
  * Halaman /aula/ajukan: formulir pengajuan sewa (informasi aula di /aula, InfoLayananController). Jadwal pemesanan lain tidak ditampilkan; bentrok tetap dicek. Tamu tidak mengisi harga;
  * kisaran tarif per hari (Hall::tarif) hanya informasi, harga sewa dirundingkan staf lalu ditetapkan Manager saat menyetujui.
  */
 class SewaAula extends Component
 {
     use JebakanBot;
+
+    public const SESI_DRAF = 'sewa-aula-draf';
+
+    /** Isian yang disimpan sebagai draf sebelum masuk akun. */
+    private const ISIAN_DRAF = ['aula', 'tanggal', 'jamMulai', 'tanggalSelesai', 'jamSelesai', 'peserta', 'keperluan', 'instansi', 'nama', 'hp', 'email', 'catatan'];
+
+    /** Isian dipulihkan dari draf setelah masuk akun. */
+    #[Locked]
+    public bool $dipulihkan = false;
 
     public string $aula = '';
 
@@ -41,8 +53,8 @@ class SewaAula extends Component
 
     public string $tanggalSelesai = '';
 
-    /** Sewa dihitung per hari (full day), jadi bawaannya sehari penuh. */
-    public string $jamSelesai = '17:00';
+    /** Sewa dihitung per hari penuh; jam acara hanya untuk persiapan ruangan dan konsumsi. */
+    public string $jamSelesai = '16:00';
 
     public string $peserta = '';
 
@@ -71,6 +83,26 @@ class SewaAula extends Component
         $this->tokenKirim = TokenSekali::buat('sewa-aula');
         $this->aula = (string) Hall::where('is_active', true)->orderBy('id')->value('id');
         // Penanggung jawab acara belum tentu pemilik akun: data kontaknya diisi sendiri, tidak diambil dari akun
+        if (Auth::check() && is_array($draf = session()->pull(self::SESI_DRAF))) {
+            foreach (self::ISIAN_DRAF as $k) {
+                if (isset($draf[$k]) && is_string($draf[$k])) {
+                    $this->{$k} = mb_substr($draf[$k], 0, 200);
+                }
+            }
+            $this->dipulihkan = true;
+        }
+    }
+
+    /** Isi event buka-akun: kembali ke formulir ini setelah masuk atau daftar. */
+    public static function bukaMasuk(): array
+    {
+        return ['mode' => 'masuk', 'kembali' => route('aula.ajukan')];
+    }
+
+    /** Atribut @click.prevent tombol "Ajukan sewa" untuk tamu belum masuk (href tetap /aula/ajukan tanpa JavaScript). */
+    public static function klikMasuk(): string
+    {
+        return Auth::check() ? '' : ' x-data @click.prevent="'.e("\$dispatch('buka-akun', ".Js::from(self::bukaMasuk()).')').'" data-masuk-aula-dulu';
     }
 
     /** Waktu mulai dan selesai dari isian; null bila belum lengkap atau tidak valid. */
@@ -84,6 +116,12 @@ class SewaAula extends Component
         }
 
         return $mulai && $selesai ? [$mulai, $selesai] : null;
+    }
+
+    /** Tanggal mulai berubah: tanggal berakhir di luar rentang (mulai sampai mulai + 6 hari) dikosongkan. */
+    public function updatedTanggal(): void
+    {
+        $this->tanggalSelesai = AulaService::rapikanTanggalAkhir($this->tanggal, $this->tanggalSelesai);
     }
 
     /** Selesai satu pengajuan: formulir untuk jadwal lain memakai token baru. */
@@ -117,31 +155,38 @@ class SewaAula extends Component
             'keperluan' => ['required', 'string', 'min:3', 'max:150'],
             'instansi' => ['nullable', 'string', 'max:150'],
             'nama' => ['required', 'string', 'min:3', 'max:100', PersonName::rule()],
-            'hp' => ['required', new NomorHp],
+            'hp' => ['required', new NomorHp('Nomor WhatsApp belum benar. Gunakan format 08xxxxxxxxxx.')],
             'email' => ['nullable', 'max:150', new EmailWajar],
             'catatan' => ['nullable', 'string', 'max:200'],
         ], [
             // Nama isian di pesan mengikuti label formulir
             'tanggal.required' => 'Tanggal mulai wajib diisi.',
-            'tanggal.date_format' => 'Tanggal mulai tidak valid.',
-            'tanggal.after_or_equal' => 'Tanggal mulai tidak boleh sebelum hari ini.',
-            'tanggalSelesai.date_format' => 'Tanggal berakhir tidak valid.',
+            'tanggal.date_format' => 'Tanggal mulai belum benar. Pilih tanggal dari kalender.',
+            'tanggal.after_or_equal' => 'Tanggal mulai sudah lewat. Pilih hari ini atau tanggal sesudahnya.',
+            'tanggalSelesai.date_format' => 'Tanggal berakhir belum benar. Pilih tanggal dari kalender.',
             'tanggalSelesai.after_or_equal' => 'Tanggal berakhir tidak boleh sebelum tanggal mulai.',
             'jamMulai.*' => 'Jam mulai wajib diisi.',
             'jamSelesai.*' => 'Jam selesai wajib diisi.',
             'peserta.required' => 'Perkiraan jumlah peserta wajib diisi.',
-            'peserta.*' => 'Perkiraan jumlah peserta tidak valid.',
+            'peserta.*' => 'Jumlah peserta belum benar. Isi dengan angka, misalnya 50.',
             'keperluan.required' => 'Nama atau jenis acara wajib diisi.',
             'keperluan.min' => 'Nama atau jenis acara minimal 3 huruf.',
             'nama.required' => 'Nama kontak wajib diisi.',
             'nama.min' => 'Nama kontak minimal 3 huruf.',
             'nama.regex' => PersonName::MESSAGE,
             'hp.required' => 'Nomor WhatsApp wajib diisi.',
-            'catatan.max' => 'Catatan tambahan maksimal 200 karakter.',
+            'catatan.max' => 'Catatan tambahan terlalu panjang. Isi paling banyak 200 karakter.',
         ]);
         [$mulai, $selesai] = $this->waktu() ?? [null, null];
         if (! $mulai) {
-            $this->addError('jamMulai', 'Waktu acara tidak valid.');
+            $this->addError('jamMulai', 'Waktu acara belum benar. Periksa lagi tanggal, jam mulai, dan jam selesai.');
+
+            return;
+        }
+        // Wajib masuk akun: isian disimpan sebagai draf, lalu jendela masuk dibuka (kembali ke formulir ini)
+        if (! Auth::check()) {
+            session()->put(self::SESI_DRAF, collect(self::ISIAN_DRAF)->mapWithKeys(fn ($k) => [$k => (string) $this->{$k}])->all());
+            $this->dispatch('buka-akun', ...self::bukaMasuk());
 
             return;
         }
@@ -156,8 +201,6 @@ class SewaAula extends Component
             $notifikasi->aula($b);
             // BPMN 4.2.1: Manager diberi tahu pengajuan baru
             app(NotifikasiManager::class)->pengajuanAula($b);
-            // Tamu tanpa akun: masuk ke tab "Pesanan terakhir" di Cek Pesanan
-            PesananPerangkat::aula($b);
 
             return ['kode' => $b->booking_code, 'url' => route('cek')];
         });
@@ -171,13 +214,17 @@ class SewaAula extends Component
         $aula = Hall::where('is_active', true)->orderBy('id')->get();
         $dipilih = $aula->firstWhere('id', (int) $this->aula) ?? $aula->first();
         $waktu = $this->waktu();
-        $bentrok = $dipilih && $waktu && $waktu[1]->gt($waktu[0]) ? app(AulaService::class)->bentrok($dipilih->id, $waktu[0], $waktu[1]) : null;
+        // Aula disewa per hari penuh: bentrok dicek per tanggal, jam berapa pun
+        $bentrok = $dipilih && $waktu && $waktu[1]->toDateString() >= $waktu[0]->toDateString() ? app(AulaService::class)->bentrok($dipilih->id, $waktu[0], $waktu[1]) : null;
 
         return view('livewire.tamu.sewa-aula', [
             'daftarAula' => $aula,
             'dipilih' => $dipilih,
             'bentrok' => $bentrok,
+            'teksBentrok' => $bentrok ? AulaService::teksBentrok($bentrok, ...$waktu) : null,
+            'terpakai' => $dipilih ? app(AulaService::class)->tanggalTerpakai($dipilih->id) : [],
             'tarif' => Hall::tarif(),
+            'bukaMasuk' => Auth::check() ? null : self::bukaMasuk(),
         ])->layout('components.layouts.guest', ['title' => 'Ajukan sewa aula']);
     }
 }

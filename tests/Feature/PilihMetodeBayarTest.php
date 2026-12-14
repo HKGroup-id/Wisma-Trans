@@ -64,6 +64,8 @@ class PilihMetodeBayarTest extends TestCase
 
     private function bayar(Reservation $r, string $metode)
     {
+        $this->pastikanTamuMasuk();
+
         return $this->postJson(route('reservasi.bayar', ['kode' => $r->reservation_code, 't' => $r->access_token]), ['metode' => $metode]);
     }
 
@@ -130,6 +132,7 @@ class PilihMetodeBayarTest extends TestCase
 
     public function test_PM04_halaman_pesan_kamar_memakai_accordion_dan_tombol_bayar(): void
     {
+        $this->pastikanTamuMasuk();
         Livewire::withQueryParams(['masuk' => '2026-10-20', 'keluar' => '2026-10-22', 'tamu' => '2-0'])->test(PesanKamar::class, ['kode' => 'std'])
             ->assertSee('Metode pembayaran uang muka')->assertSee('data-pilih-metode', false)
             ->assertSee('E-wallet & QRIS')->assertSee('Kartu kredit / debit')->assertSee('Virtual account')->assertSee('Bayar di gerai')

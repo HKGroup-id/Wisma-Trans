@@ -9,11 +9,13 @@ use App\Services\Layanan\LaundryService;
 use App\Services\Notifikasi\NotifikasiLayanan;
 use App\Services\Reservasi\AksesReservasi;
 use App\Support\BatasPublik;
+use App\Support\InfoLaundry;
 use App\Support\Pelanggan;
 use App\Support\PersonName;
 use App\Support\Phone;
 use App\Support\Rapikan;
 use App\Support\TokenSekali;
+use App\Support\WajibMasukBayar;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -35,7 +37,7 @@ class PesanLaundry extends Component
     use JebakanBot;
 
     /** Pesan berat di luar batas, sama di browser (perkiraan biaya) dan di server. */
-    public const GALAT_BERAT = 'Isi berat antara 0,1 sampai 50 kg';
+    public const GALAT_BERAT = 'Berat belum benar. Isi angka 0,1 sampai '.LaundryService::MAKS_PERKIRAAN_KG.' kg';
 
     /** menginap | luar */
     #[Url(except: 'menginap')]
@@ -45,6 +47,9 @@ class PesanLaundry extends Component
 
     /** Isian "Token reservasi" (tab Tamu menginap), boleh huruf kecil dan dengan/tanpa tanda hubung. */
     public string $token = '';
+
+    /** Isian "Masukkan nomor WhatsApp pemesan" setelah token cocok (AksesReservasi::verifikasiHp). */
+    public string $hpPemesan = '';
 
     /** Kode reservasi terpilih dari daftar reservasi aktif (session atau akun). */
     public string $reservasiKode = '';
@@ -106,6 +111,27 @@ class PesanLaundry extends Component
         $this->pilihReservasi($r->reservation_code);
     }
 
+    /** Konfirmasi nomor WhatsApp pemesan untuk reservasi dari token/tautan; status terverifikasi disimpan di session. */
+    public function verifikasiHp(AksesReservasi $akses): void
+    {
+        $r = $akses->reservasi();
+        if (! $r || $r->reservation_code !== $this->reservasiKode) {
+            $this->addError('hpPemesan', AksesReservasi::TOKEN_SALAH);
+
+            return;
+        }
+        try {
+            $akses->verifikasiHp($r, $this->hpPemesan, Auth::user());
+        } catch (ValidationException $e) {
+            $this->addError('hpPemesan', collect($e->errors())->flatten()->first());
+
+            return;
+        }
+        $this->resetErrorBag('hpPemesan');
+        $this->hpPemesan = '';
+        $this->pilihReservasi($r->reservation_code);
+    }
+
     /** Ganti token: lupakan reservasi di session; reservasi milik akun yang masuk tetap tersedia. */
     public function gantiToken(AksesReservasi $akses): void
     {
@@ -127,7 +153,11 @@ class PesanLaundry extends Component
     {
         $akses = app(AksesReservasi::class);
 
-        return $akses->daftarAktif(Auth::user())->map(fn ($r) => $akses->ringkas($r) + ['sesi' => $r->id === $akses->reservasiSesi()])->values()->all();
+        return $akses->daftarAktif(Auth::user())->map(fn ($r) => $akses->ringkas($r) + [
+            'sesi' => $r->id === $akses->reservasiSesi(),
+            'perluHp' => $akses->perluVerifikasiHp($r, Auth::user()),
+            'petunjukHp' => AksesReservasi::petunjukHp($r),
+        ])->values()->all();
     }
 
     /** Reservasi terpilih, atau null. */
@@ -156,6 +186,11 @@ class PesanLaundry extends Component
         // Kamar hanya dari reservasi terpilih yang sedang menginap; sebelum check-in laundry belum bisa dipesan
         $res = $this->terpilih();
         $kamar = $res && $res['tahap'] === 'menginap' ? collect($res['kamar'])->pluck('id') : collect();
+        if ($menginap && $res && $res['perluHp'] && $res['tahap'] === 'menginap') {
+            $this->addError('hpPemesan', AksesReservasi::PERLU_HP);
+
+            return null;
+        }
         if ($menginap && $res && $res['tahap'] !== 'menginap') {
             $this->addError('kamar', AksesReservasi::LAUNDRY_NANTI);
 
@@ -165,22 +200,33 @@ class PesanLaundry extends Component
             'kamar' => [$menginap ? 'required' : 'nullable', Rule::in($kamar->map(fn ($id) => (string) $id)->all())],
             'tagih' => [$menginap ? 'required' : 'nullable', Rule::in(['kamar', 'sekarang'])],
             'nama' => [$menginap ? 'nullable' : 'required', 'string', 'min:3', 'max:100', PersonName::rule()],
-            'hp' => [$menginap ? 'nullable' : 'required', $menginap ? 'string' : new NomorHp],
+            'hp' => [$menginap ? 'nullable' : 'required', $menginap ? 'string' : new NomorHp('Nomor WhatsApp belum benar. Gunakan format 08xxxxxxxxxx.')],
             'email' => ['nullable', 'max:150', new EmailWajar],
             'perkiraan' => ['nullable', 'numeric', 'min:0.1', 'max:'.LaundryService::MAKS_PERKIRAAN_KG],
             'catatan' => ['nullable', 'string', 'max:200'],
         ], [
-            'kamar.required' => $res ? 'Pilih kamar Anda.' : 'Masukkan token reservasi dulu.',
+            'kamar.required' => $res ? 'Pilih kamar Anda.' : 'Isi token reservasi Anda terlebih dahulu.',
             'kamar.in' => AksesReservasi::TIDAK_BOLEH,
             'nama.required' => 'Isi nama Anda.',
-            'nama.min' => 'Minimal 3 huruf.',
+            'nama.min' => 'Nama terlalu pendek. Isi minimal 3 huruf.',
             'nama.regex' => PersonName::MESSAGE,
-            'hp.required' => 'Isi nomor WhatsApp untuk kabar cucian.',
+            'hp.required' => 'Isi nomor WhatsApp Anda. Kabar cucian kami kirim ke nomor ini.',
             'perkiraan.numeric' => self::GALAT_BERAT,
             'perkiraan.min' => self::GALAT_BERAT,
             'perkiraan.max' => self::GALAT_BERAT,
-            'catatan.max' => 'Maksimal 200 karakter.',
+            'catatan.max' => 'Catatan terlalu panjang. Isi paling banyak 200 karakter.',
         ]);
+
+        // Dibayar online setelah ditimbang (tamu luar, atau tamu menginap yang tidak menagihkan ke kamar): wajib masuk
+        // dengan akun tamu supaya pesanan terhubung ke akun. Tagihkan ke kamar tetap tanpa akun.
+        if ((! $menginap || $this->tagih === 'sekarang') && ($alasan = WajibMasukBayar::alasan())) {
+            $this->addError('aksi', $alasan['pesan']);
+            if ($alasan['kode'] === 401) {
+                $this->dispatch('buka-akun', mode: 'masuk', kembali: route('laundry.pesan', ['jenis' => $this->jenis]));
+            }
+
+            return null;
+        }
 
         // Penangkal bot sebelum data pelanggan dibuat
         $this->periksaJebakan('pesan-laundry');
@@ -234,6 +280,8 @@ class PesanLaundry extends Component
                 ? AksesReservasi::keterangan($r, 'laundry') : null,
             'urlCekPesanan' => route('cek'),
             'minKg' => LaundryService::MIN_KG,
+            // Di luar jam penerimaan cucian: kotak info kecil (teks sama dengan WhatsApp, InfoLaundry::teksLuarJam)
+            'luarJam' => InfoLaundry::diLuarJam(),
             // Harga per kg dan minimum untuk perkiraan biaya yang dihitung Alpine di browser (tanpa request setiap ketik)
             'ketentuan' => LaundryService::ketentuan($layanan),
             // Isian saat ini untuk tampilan awal kotak perkiraan (sebelum Alpine berjalan)

@@ -52,6 +52,7 @@ class PerpanjangPindahTest extends TestCase
     {
         $c = Customer::create(['full_name' => 'Rizky Pratama', 'phone' => '081299110022']);
         $r = $this->reservasi->buatLangsung($c, $this->tgl('2026-10-06'), $this->tgl('2026-10-09'), [$this->kamar('209')->id], $this->akun('fo'));
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         $this->reservasi->checkIn($r, [], false, null, $this->akun('fo'));
 
         return $r->fresh();
@@ -93,12 +94,12 @@ class PerpanjangPindahTest extends TestCase
             ->assertSet('tawarPindah', true)->assertSet('aksi', 'perpanjang')
             ->assertSee('Kamar 209 sudah dipesan mulai 9 Okt 2026. Pilih kamar lain untuk pindah dan perpanjang:')
             ->assertDontSee('sudah dipesan tamu lain pada tanggal tambahan');
-        // Tipe dan jenis kasur yang sama di atas; kamar kosong yang belum Siap tampil pudar
+        // Tipe dan jenis kasur yang sama di atas; tamu pindah sekarang, jadi hanya kamar Siap yang ditampilkan, tanpa label status
         $kandidat = $layar->viewData('tawaran')['kandidat'];
         $this->assertSame([2, 'twin_double'], [$kandidat->first()->room_type_id, $kandidat->first()->bed_type]);
         $this->assertFalse($kandidat->pluck('room_number')->contains('209'));
-        $this->assertStringContainsString('Belum siap', str($layar->html())->after('data-kamar-alternatif="113"')->before('</label>')->toString());
-        $this->assertStringContainsString('disabled', str($layar->html())->after('data-kamar-alternatif="113"')->before('</label>')->toString());
+        $this->assertFalse($kandidat->pluck('room_number')->contains('113'));
+        $layar->assertDontSee('data-kamar-alternatif="113"', false)->assertDontSee('Belum siap');
 
         $layar->set('kamarBaru', (string) $this->kamar('115')->id)
             ->assertSee('Pindah ke Kamar 115 hari ini, menginap sampai 11 Okt 2026')

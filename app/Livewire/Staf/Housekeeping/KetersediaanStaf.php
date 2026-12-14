@@ -18,7 +18,7 @@ use Livewire\Component;
 /**
  * Ketersediaan staf Housekeeping per tanggal (sampai 7 hari ke depan; tanggal lewat hanya dilihat): hadir dan catatan.
  * Tugas rangkap dan batas beban hanya tampilan: batas selalu otomatis (BatasBebanStaf, HK murni atau multi-role dari
- * peran staf, angkanya dari settings). Saat disimpan max_workload ditulis NULL. Staf tanpa baris dianggap hadir.
+ * peran staf, angkanya dari settings). Staf tanpa baris dianggap hadir.
  */
 class KetersediaanStaf extends Component
 {
@@ -97,8 +97,6 @@ class KetersediaanStaf extends Component
                 }
                 StaffAvailability::updateOrCreate(['user_id' => $id, 'work_date' => $this->tanggal], [
                     'is_available' => (bool) $b['hadir'],
-                    // Batas selalu otomatis (BatasBebanStaf); nilai manual lama ikut dikosongkan
-                    'max_workload' => null,
                     'note' => filled($b['catatan']) ? trim($b['catatan']) : null,
                 ]);
             }

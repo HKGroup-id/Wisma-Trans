@@ -96,6 +96,7 @@
                         </tr>
                     @endforeach
                 </table>
+                @if ($g['keterangan'] ?? null)<div class="redup" style="margin-top: 3px; font-size: 7.5px;">{{ $g['keterangan'] }}</div>@endif
             </div>
         @endforeach
 
@@ -114,6 +115,9 @@
                     <tfoot><tr>@foreach (array_values($t['total']) as $i => $v)<td @if (($t['kolom'][$i][1] ?? 'teks') !== 'teks') class="angka" @endif>{{ Format::tampil($v, $t['kolom'][$i][1] ?? 'teks') }}</td>@endforeach</tr></tfoot>
                 @endisset
             </table>
+            @if (! empty($t['catatan']))
+                <div class="catatan" style="margin-top: 4px;">{{ $t['catatan'] }}</div>
+            @endif
         @endforeach
 
         @if ($d['catatan'])

@@ -36,8 +36,9 @@ class TolakPengajuanTest extends TestCase
 
     private function ajukan(): Reservation
     {
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => 'PT Sinar Palopo', 'name' => 'Rachel Simanjuntak', 'phone' => '081455500006', 'email' => 'rachel@contoh.id',
+            'instansi' => 'PT Sinar Palopo', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Rachel Simanjuntak', 'phone' => '081455500006', 'email' => 'rachel@contoh.id',
             'masuk' => '2026-10-29', 'keluar' => '2027-01-27', 'jumlah' => 10, 'peserta' => 20, 'catatan' => 'tes input',
         ])->assertRedirect();
 

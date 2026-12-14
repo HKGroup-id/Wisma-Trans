@@ -12,14 +12,23 @@ use Illuminate\Support\Collection;
  *   7-hari     → 7 hari sebelumnya
  *   bulan-ini  → tanggal yang sama bulan lalu (1–12 Okt dibanding 1–12 Sep)
  *   bulan-lalu → bulan sebelumnya, satu bulan penuh
+ *   30-hari, 3-bulan, 6-bulan, 12-bulan, tahun-ini → panjang yang sama, tepat sebelumnya
  *   rentang    → panjang yang sama, tepat sebelumnya
- * Grafik per hari, atau per bulan bila rentang lebih dari BATAS_HARIAN hari.
+ * Grafik tabel laporan per hari, atau per bulan bila rentang lebih dari BATAS_HARIAN hari.
+ * Grafik pertumbuhan (GrafikPertumbuhan) memakai granularitas(): harian ≤ 31 hari, mingguan ≤ 92 hari, bulanan di atasnya.
  */
 final class Periode
 {
-    public const PRESET = ['hari-ini' => 'Hari ini', '7-hari' => '7 hari terakhir', 'bulan-ini' => 'Bulan ini', 'bulan-lalu' => 'Bulan lalu', 'rentang' => 'Rentang bebas'];
+    public const PRESET = ['hari-ini' => 'Hari ini', '7-hari' => '7 hari terakhir', '30-hari' => '30 hari terakhir', 'bulan-ini' => 'Bulan ini',
+        'bulan-lalu' => 'Bulan lalu', '3-bulan' => '3 bulan terakhir', '6-bulan' => '6 bulan terakhir', '12-bulan' => '12 bulan terakhir',
+        'tahun-ini' => 'Tahun ini', 'rentang' => 'Rentang khusus'];
 
     public const BATAS_HARIAN = 62;
+
+    /** Granularitas grafik pertumbuhan: harian sampai 31 hari, mingguan sampai 92 hari, bulanan di atasnya. */
+    public const BATAS_GRAFIK_HARIAN = 31;
+
+    public const BATAS_GRAFIK_MINGGUAN = 92;
 
     public function __construct(public readonly CarbonImmutable $mulai, public readonly CarbonImmutable $akhir, public readonly string $preset = 'rentang') {}
 
@@ -35,6 +44,11 @@ final class Periode
         return match ($preset) {
             'hari-ini' => new self($hari, $hari, $preset),
             '7-hari' => new self($hari->subDays(6), $hari, $preset),
+            '30-hari' => new self($hari->subDays(29), $hari, $preset),
+            '3-bulan' => new self($hari->subMonthsNoOverflow(3)->addDay(), $hari, $preset),
+            '6-bulan' => new self($hari->subMonthsNoOverflow(6)->addDay(), $hari, $preset),
+            '12-bulan' => new self($hari->subYear()->addDay(), $hari, $preset),
+            'tahun-ini' => new self($hari->startOfYear(), $hari, $preset),
             'bulan-lalu' => new self($hari->startOfMonth()->subMonth(), $hari->startOfMonth()->subDay(), $preset),
             'rentang' => self::rentang($dari, $sampai) ?? new self($hari->startOfMonth(), $hari, 'bulan-ini'),
             default => new self($hari->startOfMonth(), $hari, 'bulan-ini'),
@@ -71,6 +85,69 @@ final class Periode
             'bulan-lalu' => new self($this->mulai->subMonthNoOverflow()->startOfMonth(), $this->mulai->subDay(), 'pembanding'),
             default => new self($this->mulai->subDays($this->jumlahHari()), $this->mulai->subDay(), 'pembanding'),
         };
+    }
+
+    /** Pembanding grafik pertumbuhan: periode sebelumnya, digeser bila panjangnya berbeda (bulan lalu vs bulan sebelumnya). */
+    public function pembandingSamaPanjang(): self
+    {
+        $s = $this->sebelumnya();
+
+        return $s->jumlahHari() === $this->jumlahHari() ? $s : new self($this->mulai->subDays($this->jumlahHari()), $this->mulai->subDay(), 'pembanding');
+    }
+
+    /** 'hari', 'minggu', atau 'bulan'. */
+    public function granularitas(): string
+    {
+        return match (true) {
+            $this->jumlahHari() <= self::BATAS_GRAFIK_HARIAN => 'hari',
+            $this->jumlahHari() <= self::BATAS_GRAFIK_MINGGUAN => 'minggu',
+            default => 'bulan',
+        };
+    }
+
+    /**
+     * Ekspresi SQL kunci bucket (Y-m-d awal bucket: tanggal itu, Senin minggu itu, atau tanggal 1 bulan itu) untuk kolom tanggal/waktu.
+     */
+    public function ekspresiBucket(string $kolom): string
+    {
+        return match ($this->granularitas()) {
+            'hari' => "DATE_FORMAT({$kolom}, '%Y-%m-%d')",
+            'minggu' => "DATE_FORMAT(DATE_SUB(DATE({$kolom}), INTERVAL WEEKDAY({$kolom}) DAY), '%Y-%m-%d')",
+            default => "DATE_FORMAT({$kolom}, '%Y-%m-01')",
+        };
+    }
+
+    /** Kunci bucket untuk satu tanggal, sama dengan ekspresiBucket(). */
+    public function kunciBucket(CarbonImmutable $d): string
+    {
+        return match ($this->granularitas()) {
+            'hari' => $d->toDateString(),
+            'minggu' => $d->subDays($d->dayOfWeekIso - 1)->toDateString(),
+            default => $d->startOfMonth()->toDateString(),
+        };
+    }
+
+    /**
+     * Bucket grafik pertumbuhan berurutan. Bucket pertama dan terakhir bisa terpotong batas periode (hari dihitung di dalam periode saja).
+     *
+     * @return array<string, array{label: string, hari: int}> kunci bucket => label sumbu dan jumlah hari di dalam periode
+     */
+    public function bucket(): array
+    {
+        $hasil = [];
+        foreach ($this->hari() as $d) {
+            $k = $this->kunciBucket($d);
+            if (! isset($hasil[$k])) {
+                $hasil[$k] = ['label' => match ($this->granularitas()) {
+                    'hari' => $d->translatedFormat('j M'),
+                    'minggu' => $d->translatedFormat('j M'),
+                    default => $d->translatedFormat($this->mulai->isSameYear($this->akhir) ? 'M' : 'M Y'),
+                }, 'hari' => 0];
+            }
+            $hasil[$k]['hari']++;
+        }
+
+        return $hasil;
     }
 
     public function jumlahHari(): int

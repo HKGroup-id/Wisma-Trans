@@ -9,6 +9,8 @@ use App\Models\MaintenanceSchedule;
 use App\Models\Room;
 use App\Models\User;
 use App\Services\Kamar\RoomStatusService;
+use App\Services\Kamar\SaranKamar;
+use App\Services\Notifikasi\NotifikasiManager;
 use App\Services\SmartCleaning\TugasHousekeepingService;
 use App\Support\Nomor;
 use Illuminate\Support\Carbon;
@@ -24,6 +26,14 @@ use Illuminate\Validation\ValidationException;
  */
 class MaintenanceService
 {
+    /** Pilihan status kamar setelah perbaikan (Selesai dan jalur cepat); kunci pertama = bawaan. */
+    public const PILIHAN_STATUS_KAMAR = [
+        'vacant_dirty' => 'Kosong kotor — perlu dibersihkan HK (disarankan)',
+        'available' => 'Siap — kamar sudah bersih',
+    ];
+
+    public const STATUS_KAMAR_BAWAAN = 'vacant_dirty';
+
     public function __construct(private RoomStatusService $statusKamar) {}
 
     /** Staf internal yang bisa ditugasi memperbaiki: akun aktif dengan peran operasional. */
@@ -69,6 +79,11 @@ class MaintenanceService
             $kamarTerkait = $unit?->room ?? $kamar;
             if ($tidakBisaDipakai && $kamarTerkait) {
                 $peringatan = $this->tutupKamar($laporan, $kamarTerkait, $oleh);
+                // Kamar instansi yang sudah ditetapkan dan belum check-in: Manager diberi tahu untuk mencarikan pengganti
+                $terdampak = SaranKamar::barisPerluPengganti([$kamarTerkait->id]);
+                if ($terdampak->isNotEmpty()) {
+                    app(NotifikasiManager::class)->kamarInstansiDiperbaiki($kamarTerkait, $terdampak, $laporan->reported_at);
+                }
             }
 
             return [$laporan, $peringatan];
@@ -250,15 +265,21 @@ class MaintenanceService
     }
 
     /**
-     * Jalur cepat: kamar Perbaikan dibuka (Siap) dengan menutup semua laporan penahannya (blocks_room) yang masih terbuka,
-     * atas persetujuan $manager (handled_by); vendor yang sedang mengerjakan tetap tercatat. Biaya dilengkapi Manager nanti (Lengkapi). Laporan yang tidak menahan kamar
-     * dibiarkan terbuka. Nama peminta hanya dicatat di log status kamar.
+     * Jalur cepat: kamar Perbaikan dibuka menjadi $statusKamar (vacant_dirty atau available, selain itu ditolak) dengan
+     * menutup semua laporan penahannya (blocks_room) yang masih terbuka, atas persetujuan $manager (handled_by); vendor yang
+     * sedang mengerjakan tetap tercatat. Biaya dilengkapi Manager nanti (Lengkapi). Laporan yang tidak menahan kamar
+     * dibiarkan terbuka. Nama peminta hanya dicatat di log status kamar. Kosong kotor memicu Smart Cleaning lewat RoomStatusService.
      *
      * @return string pesan sukses
      */
-    public function selesaikanCepat(Room $room, User $manager, User $peminta): string
+    public function selesaikanCepat(Room $room, User $manager, User $peminta, string $statusKamar): string
     {
-        return DB::transaction(function () use ($room, $manager, $peminta) {
+        $tujuan = RoomStatus::tryFrom($statusKamar);
+        if (! in_array($tujuan, [RoomStatus::VacantDirty, RoomStatus::Available], true)) {
+            throw ValidationException::withMessages(['status_kamar' => 'Pilih status kamar setelah dibuka: Kosong kotor atau Siap.']);
+        }
+
+        return DB::transaction(function () use ($room, $manager, $peminta, $tujuan) {
             $kamar = Room::whereKey($room->getKey())->lockForUpdate()->firstOrFail();
             if ($kamar->status !== RoomStatus::Maintenance) {
                 throw ValidationException::withMessages(['sandi_manager' => 'Jalur cepat hanya untuk kamar berstatus Perbaikan.']);
@@ -281,12 +302,13 @@ class MaintenanceService
             }
 
             $kode = $laporan->pluck('request_code')->implode(', ');
-            $this->statusKamar->change($kamar, RoomStatus::Available,
-                trim(MaintenanceRequest::CATATAN_JALUR_CEPAT.' '.$kode)." oleh {$manager->name}, diminta {$peminta->name}", $manager, 'maintenance');
+            $label = $tujuan === RoomStatus::VacantDirty ? 'Kosong kotor' : 'Siap';
+            $this->statusKamar->change($kamar, $tujuan,
+                trim(MaintenanceRequest::CATATAN_JALUR_CEPAT.' '.$kode)." oleh {$manager->name}, diminta {$peminta->name}, kamar menjadi {$label}", $manager, 'maintenance');
             $room->refresh();
             $namaManager = Str::before($manager->name, ' ');
 
-            return "Kamar {$kamar->room_number} dibuka lewat jalur cepat."
+            return "Kamar {$kamar->room_number} dibuka lewat jalur cepat dan menjadi {$label}."
                 .($kode !== '' ? " {$kode} ditutup atas persetujuan {$namaManager}." : " Disetujui {$namaManager}.");
         });
     }

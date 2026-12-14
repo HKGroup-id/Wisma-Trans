@@ -3,9 +3,11 @@
 namespace App\Support;
 
 use App\Models\Customer;
+use App\Models\HallBooking;
 use App\Models\Reservation;
 use App\Models\ServiceOrder;
 use App\Models\User;
+use App\Services\Layanan\AulaService;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Support\Collection;
@@ -17,7 +19,7 @@ use Illuminate\Support\Facades\DB;
  *
  * Pesanan dikenali dari data pelanggan yang tertaut ke akun, atau yang belum tertaut tetapi
  * bernomor HP sama dengan akun (pesanan lama sebelum akun ditautkan).
- * Bentuk yang sama dipakai tab "Pesanan terakhir" untuk tamu tanpa akun (dariKode, lihat PesananPerangkat).
+ * Bentuk yang sama dipakai kartu hasil pencarian aula di Cek Pesanan (dariKode).
  */
 final class PesananAkun
 {
@@ -30,6 +32,9 @@ final class PesananAkun
         'selesai' => 'Selesai',
         'batal' => 'Dibatalkan',
     ];
+
+    /** Keadaan yang masih bisa berubah (dipantau di Pesanan saya): menunggu pembayaran dan aktif. */
+    public const AKTIF = ['belum-bayar', 'diproses'];
 
     /**
      * @return Collection<int, array{jenis: string, kode: string, judul: string, waktu: string, total: float,
@@ -47,12 +52,13 @@ final class PesananAkun
             fn ($q) => $q->whereIn('customer_id', $pelanggan),
             fn ($q) => $q->whereIn('customer_id', $pelanggan),
             fn ($q) => $q->whereIn('hall_bookings.customer_id', $pelanggan),
+            true,
         );
     }
 
     /**
      * Pesanan tertentu menurut kodenya (kode reservasi, kode pesanan makanan/laundry, kode sewa aula), dalam bentuk yang
-     * sama dengan untuk(). Pemanggil yang memastikan pesanan itu boleh dilihat (lihat PesananPerangkat).
+     * sama dengan untuk(). Pemanggil yang memastikan pesanan itu boleh dilihat (misalnya kode + WhatsApp cocok di Cek Pesanan).
      */
     public static function dariKode(array $kamar, array $layanan, array $aula): Collection
     {
@@ -64,12 +70,12 @@ final class PesananAkun
     }
 
     /** Gabungan kamar, layanan, dan aula; tiap penyaring diterapkan ke kueri jenisnya. */
-    private static function susun(Closure $kamar, Closure $layanan, Closure $aula): Collection
+    private static function susun(Closure $kamar, Closure $layanan, Closure $aula, bool $akun = false): Collection
     {
         return collect()
             ->concat(self::kamar($kamar))
             ->concat(self::layanan($layanan))
-            ->concat(self::aula($aula))
+            ->concat(self::aula($aula, $akun))
             // Terbaru dibuat di atas (created_at), lalu id terbesar bila waktunya sama; bukan tanggal menginap atau jam siap
             ->sort(fn ($a, $b) => [$b['urut'], $b['urutId']] <=> [$a['urut'], $a['urutId']])
             // Tanggal dan bulan pemesanan: untuk penyaring periode dan pengelompokan, misalnya "Oktober 2026"
@@ -173,7 +179,7 @@ final class PesananAkun
     /** Pesanan makanan dan laundry. Permintaan perlengkapan kamar saja (amenity) tidak ditampilkan. */
     private static function layanan(Closure $saring): Collection
     {
-        return ServiceOrder::with(['invoice', 'items.service'])
+        return ServiceOrder::with(['invoice', 'items.service', 'reservationRoom.room'])
             ->where($saring)
             ->get()
             ->each(fn (ServiceOrder $o) => $o->batalkanBilaKedaluwarsa())
@@ -195,9 +201,11 @@ final class PesananAkun
                 return [
                     'jenis' => $laundry ? 'laundry' : 'makanan',
                     'kode' => $o->order_code,
-                    'judul' => $o->items->map(fn ($i) => ($i->service?->name ?? 'Layanan').($laundry && $i->service?->unit ? ' '.(float) $i->quantity.' '.$i->service->unit : ' ×'.(float) $i->quantity))->join(', '),
-                    'waktu' => $o->order_date->translatedFormat('D, j M Y · H.i').' WITA'
-                        .($laundry ? '' : ' · '.(ServiceOrder::SERVING[$o->serving_type] ?? 'Antar ke kamar')),
+                    // Judul = cara layanan + tujuan (makanan) atau berat (laundry); daftar menu hanya di rincian dan halaman detail
+                    'judul' => $o->judulTamu(),
+                    'judulRingkas' => $laundry ? $o->judulTamu() : $o->judulTamu(true),
+                    // "4 item · Kam, 12 Nov 2026 · 15.30 WITA": status dan cara layanan tidak diulang
+                    'waktu' => ($laundry ? '' : $o->jumlahPorsi().' item · ').$o->order_date->translatedFormat('D, j M Y · H.i').' WITA',
                     // Pesanan tamu menginap memakai nota kamar bersama, jadi totalnya dihitung dari item pesanan ini saja
                     'total' => (float) $o->items->sum('subtotal'),
                     'keadaan' => $keadaan,
@@ -216,37 +224,46 @@ final class PesananAkun
             ->values();
     }
 
-    private static function aula(Closure $saring): Collection
+    /**
+     * Sewa aula. Label penyewa satu sumber HallBooking::labelTamu. Di Pesanan saya ($akun) kartunya bertautan ke halaman
+     * pemesanan aula (bayar uang muka/pelunasan/lunas atau lihat detail); hasil Cek Pesanan tetap lihat saja.
+     */
+    private static function aula(Closure $saring, bool $akun = false): Collection
     {
-        return DB::table('hall_bookings')
+        return HallBooking::query()
             ->join('halls', 'halls.id', '=', 'hall_bookings.hall_id')
             ->leftJoin('invoices', 'invoices.id', '=', 'hall_bookings.invoice_id')
             ->where($saring)
+            ->with('invoice', 'reservation')
             ->get(['hall_bookings.*', 'halls.name as aula', 'invoices.total_amount as total_nota'])
-            ->map(function ($b) {
-                $mulai = CarbonImmutable::parse($b->start_at);
-                $selesai = CarbonImmutable::parse($b->end_at);
-                [$keadaan, $label] = match ($b->status) {
-                    'pending' => ['diproses', 'Menunggu konfirmasi'],
-                    'confirmed' => ['diproses', 'Terkonfirmasi'],
-                    'completed' => ['selesai', 'Selesai'],
-                    'rejected' => ['batal', 'Ditolak'],
-                    default => ['batal', 'Dibatalkan'],
+            ->map(function (HallBooking $b) use ($akun) {
+                $langkah = AulaService::langkahBayar($b);
+                $keadaan = match (true) {
+                    $b->status === 'completed' => 'selesai',
+                    in_array($b->status, ['rejected', 'cancelled'], true) => 'batal',
+                    $langkah !== null => 'belum-bayar',
+                    default => 'diproses',
                 };
+                $url = $akun ? $b->urlPesanan() : null;
 
                 return [
                     'jenis' => 'aula',
                     'kode' => $b->booking_code,
                     'judul' => $b->aula.($b->purpose ? ' · '.$b->purpose : ''),
-                    'waktu' => ($mulai->isSameDay($selesai)
-                        ? $mulai->translatedFormat('D, j M Y · H.i').'–'.$selesai->format('H.i')
-                        : $mulai->translatedFormat('D, j M H.i').' – '.$selesai->translatedFormat('D, j M Y H.i'))
-                        .' WITA'.($b->participant_count ? ' · '.$b->participant_count.' peserta' : ''),
+                    'waktu' => $b->jadwal().' WITA'.($b->participant_count ? ' · '.$b->participant_count.' peserta' : ''),
                     'total' => (float) ($b->total_nota ?? $b->rental_price),
                     'keadaan' => $keadaan,
-                    'label' => $label,
-                    'catatan' => $keadaan === 'diproses' && $b->status === 'pending' ? 'Kami menghubungi Anda setelah jadwal diperiksa' : null,
-                    'aksi' => [],
+                    'label' => $b->labelTamu(),
+                    'catatan' => match (true) {
+                        $b->status === 'pending' => 'Manager kami menghubungi Anda paling lambat 3×24 jam',
+                        $langkah !== null => $langkah['teks'],
+                        default => null,
+                    },
+                    'aksi' => match (true) {
+                        $url === null => [],
+                        $langkah !== null => [[$langkah['tombol'], $url, true]],
+                        default => [['Lihat detail', $url, false]],
+                    },
                     'urut' => CarbonImmutable::parse($b->created_at ?? $b->start_at)->getTimestamp(),
                     'urutId' => (int) $b->id,
                 ];

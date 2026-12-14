@@ -42,6 +42,9 @@ class UbahReservasi extends Component
     /** id baris reservasi => ['pilihan' => "id tipe|jenis kasur", 'dewasa', 'anak', 'extra', 'sarapan'] */
     public array $kamar = [];
 
+    /** id baris => true bila sarapan tambahannya baru dipotong karena extra bed (catatan di kamar itu). */
+    public array $sarapanDipotong = [];
+
     /** $masukAwal: tanggal masuk yang langsung terisi (dari Check-in: hari ini, tanggal keluar tetap). */
     public function mount(Reservation $reservasi, string $masukAwal = ''): void
     {
@@ -66,10 +69,16 @@ class UbahReservasi extends Component
         }
     }
 
-    public function updated(): void
+    public function updated(string $nama = ''): void
     {
         $this->resetErrorBag();
+        $sebelum = array_map(fn ($k) => (int) ($k['sarapan'] ?? 0), $this->kamar);
         $this->rapikan();
+        // Extra bed membuat sarapan tambahan melebihi batas: dipotong (rapikan), dengan catatan di kamar itu sampai pilihan berubah
+        $this->sarapanDipotong = [];
+        if (preg_match('/^kamar\.(\d+)\.extra$/', $nama, $m) && (int) ($this->kamar[$m[1]]['sarapan'] ?? 0) < ($sebelum[$m[1]] ?? 0)) {
+            $this->sarapanDipotong[$m[1]] = true;
+        }
     }
 
     /** Tombol "Pakai pilihan ini": tipe/kasur lain untuk satu kamar. */
@@ -201,15 +210,29 @@ class UbahReservasi extends Component
             }
         }
 
-        // Batas isian per kamar: dewasa sampai kapasitas kasur + extra bed, anak sampai batas anak, sarapan sampai maksSarapan
+        // Pilihan per kamar: hanya tipe/kasur yang masih tersedia pada tanggal itu (KetersediaanKamar, tanpa menghitung reservasi
+        // ini), ditambah pilihan yang sedang terpasang di kamar itu (tetap tampil dan terpilih). Tanpa label status kamar.
+        $terpasang = collect($layanan->pilihanUbah($r))->map(fn ($p) => $p['tipe'].'|'.$p['kasur']);
+        $pilihanBaris = [];
+        foreach ($this->kamar as $id => $k) {
+            $tetap = array_filter([(string) $k['pilihan'], (string) ($terpasang[$id] ?? '')]);
+            $pilihanBaris[$id] = collect($pilihan)->filter(fn ($p, $nilai) => ! $sah || $p['sisa'] > 0 || in_array((string) $nilai, $tetap, true))->all();
+        }
+        $tanpaKamar = $sah && collect($pilihan)->every(fn ($p) => $p['sisa'] <= 0);
+
+        // Batas isian per kamar: dewasa sampai dewasa maks + extra bed, anak sampai anak maks + extra bed (server memeriksa total),
+        // sarapan sampai maksSarapan
         $layananTambahan = $tambahan->layanan();
         $batas = [];
         foreach ($this->kamar as $id => $k) {
             [$tid, $kasur] = $this->pisah((string) $k['pilihan']);
             $t = $tipe[$tid] ?? null;
-            $kap = $t && $kasur ? $t->kapasitasKasur($kasur) : ['dewasa' => 1, 'anak' => 0];
-            $batas[$id] = ['dewasa' => $kap['dewasa'] + $tambahan->extraTersedia(), 'anak' => $kap['anak'], 'kapasitas' => RoomType::teksBatas($kap),
-                'sarapan' => $t && $kasur && $layananTambahan['sarapan'] ? TambahanKamar::maksSarapan($t, $kasur, (int) $k['dewasa'], (int) $k['anak'], (int) $k['extra']) : 0];
+            $kap = $t && $kasur ? $t->kapasitasKasur($kasur) : ['dewasa' => 1, 'anak' => 0, 'total' => 1];
+            // Satu sumber angka (TambahanKamar::hitungSarapan) untuk batas dan keterangan sarapan tambahan
+            $h = $t && $kasur && $layananTambahan['sarapan'] ? TambahanKamar::hitungSarapan($t, $kasur, (int) $k['dewasa'], (int) $k['anak'], (int) $k['extra']) : null;
+            $batas[$id] = ['dewasa' => $kap['dewasa'] + $tambahan->extraTersedia(), 'anak' => $kap['anak'] + $tambahan->extraTersedia(), 'kapasitas' => RoomType::teksBatas($kap),
+                'sarapan' => $h['maks'] ?? 0,
+                'ketSarapan' => $h ? TambahanKamar::keteranganSarapanStaf($h, (int) $k['sarapan'], $tambahan->extraTersedia()) : null];
         }
 
         // Ringkasan: total lama → baru, yang sudah dibayar, sisa dibayar saat check-in
@@ -229,6 +252,8 @@ class UbahReservasi extends Component
             'tidakTersedia' => $kurang->isNotEmpty(),
             'uangMuka' => $r->dpDibayar(),
             'pilihan' => $pilihan,
+            'pilihanBaris' => $pilihanBaris,
+            'tanpaKamar' => $tanpaKamar,
             'saranKamar' => $saranKamar,
             'saranTanggal' => $saranTanggal,
             'batas' => $batas,

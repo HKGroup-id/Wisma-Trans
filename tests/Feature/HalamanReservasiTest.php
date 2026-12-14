@@ -20,7 +20,6 @@ use App\Services\Keuangan\PembayaranMidtrans;
 use App\Services\Reservasi\PesanBagikan;
 use App\Services\Reservasi\ReservasiService;
 use App\Support\KontakWisma;
-use App\Support\PesananPerangkat;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -66,21 +65,26 @@ class HalamanReservasiTest extends TestCase
 
     private function pesanOnline(string $kode = 'dlx', array $q = ['masuk' => '2026-10-10', 'keluar' => '2026-10-13', 'tamu' => '2-0_2-0']): Reservation
     {
+        $this->pastikanTamuMasuk();
         Livewire::withQueryParams($q)->test(PesanKamar::class, ['kode' => $kode])
             ->set('nama', 'Rizky Pratama')->set('hp', '0812 9911 0022')->set('metode', 'bca_va')
             ->call('pesan')->assertHasNoErrors();
+        // Langkah tes berikutnya kembali sebagai tamu tanpa akun (tautan bertoken)
+        $this->sebagaiTamu();
 
         return Reservation::latest('id')->first();
     }
 
     public function test_HR01_data_pemesan_membuat_reservasi_lalu_halaman_reservasi_menampilkan_nomor_bayar(): void
     {
+        $this->pastikanTamuMasuk();
         Livewire::withQueryParams(['masuk' => '2026-10-10', 'keluar' => '2026-10-13', 'tamu' => '2-0_2-0'])
             ->test(PesanKamar::class, ['kode' => 'dlx'])
             // Kartu Detail menginap menggantikan baris rentang tanggal
             ->assertSee('Deluxe Room × 2')->assertSeeInOrder(['Sab, 10 Okt', '3 malam', 'Sel, 13 Okt'])->assertSee('(2x) Deluxe Room')
             ->assertSee('Rp2.760.000')
-            ->assertSee('Bayar Rp1.380.000')
+            ->assertSee('Bayar uang muka')->assertSee('Rp1.380.000')
+            ->set('nama', '')->set('hp', '')
             ->call('pesan')
             ->assertHasErrors(['nama' => 'required', 'hp' => 'required', 'metode']);
 
@@ -100,10 +104,11 @@ class HalamanReservasiTest extends TestCase
         $r = $this->pesanOnline('std', ['masuk' => '2026-10-10', 'keluar' => '2026-10-11', 'tamu' => '2-0_2-1', 'pilihan' => 'STD,FAM']);
         $this->assertSame(['STD', 'FAM'], $r->rooms()->with('roomType')->orderBy('id')->get()->map(fn ($k) => $k->roomType->code)->all());
         $this->assertSame(455000.0, (float) $r->dp_amount_required); // (360.000 + 550.000) × 50%
+        $this->pastikanTamuMasuk();
 
         Livewire::withQueryParams(['masuk' => '2026-10-10', 'keluar' => '2026-10-11', 'tamu' => '4-0'])
             ->test(PesanKamar::class, ['kode' => 'std'])
-            ->assertSee('Standard Room hanya muat 2 dewasa + 1 anak, kamar 1 berisi 4 dewasa.');
+            ->assertSee('Kamar yang dipilih belum cukup untuk 4 dewasa. Tambah 1 kamar lagi.');
     }
 
     public function test_HR03_halaman_reservasi_butuh_token_atau_akun_pemilik_dan_cek_pesanan(): void
@@ -144,7 +149,7 @@ class HalamanReservasiTest extends TestCase
         $this->get($r2->urlStatus())->assertOk()->assertSee('Ya, batalkan')->assertDontSee('Simpan tanggal baru')
             ->assertSee('Batas ubah tanggal (Selasa, 6 Okt 2026 pukul 14.00 WITA) sudah lewat.')->assertSee('Tidak tersedia')->assertDontSee('data-aturan-ubah', false);
         $this->post(route('reservasi.ubah', ['kode' => $r2->reservation_code]), ['t' => $r2->access_token, 'masuk' => '2026-10-08', 'keluar' => '2026-10-09'])
-            ->assertSessionHasErrors(['tanggal' => 'Batas ubah tanggal sudah lewat (Selasa, 6 Okt 2026 pukul 14.00 WITA). Hubungi resepsionis.']);
+            ->assertSessionHasErrors(['tanggal' => 'Batas ubah tanggal sudah lewat (Selasa, 6 Okt 2026 pukul 14.00 WITA).']);
         $this->post(route('reservasi.batal', ['kode' => $r2->reservation_code]), ['t' => $r2->access_token, 'alasan' => 'Rencana berubah'])->assertRedirect($r2->urlStatus());
         $this->assertSame('cancelled', $r2->fresh()->status);
     }
@@ -164,21 +169,21 @@ class HalamanReservasiTest extends TestCase
             ->assertSeeInOrder(['Data instansi dan penanggung jawab', 'Rencana menginap', 'Catatan tambahan', 'Kirim pengajuan'])
             ->assertSeeInOrder(['Butuh aula', 'Butuh konsumsi', 'Butuh laundry', 'Kamar berdekatan', 'Pisah kamar laki-laki/perempuan'])
             ->assertSee('Perkiraan, bisa berubah')->assertSee('Ringkasan pengajuan')->assertSee('Alurnya')
-            ->assertSee('Tidak ada pembayaran sekarang. Kami menghubungi Anda lewat WhatsApp dalam 1×24 jam.')
+            ->assertSee('Tidak ada pembayaran sekarang. Kami menghubungi Anda lewat WhatsApp dalam 1 × 24 jam.')
             ->assertSee('name="masuk"', false)->assertSee('name="keluar"', false)->assertSee('name="jumlah"', false)->assertSee('name="catatan"', false);
         // Formulir tanpa placeholder "Contoh: …"
         $html = $this->get(route('instansi'))->getContent();
         $form = substr($html, strpos($html, 'id="form-instansi"'), strpos($html, '</form>', strpos($html, 'id="form-instansi"')) - strpos($html, 'id="form-instansi"'));
         $this->assertStringNotContainsString('Contoh:', $form);
 
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => 'PT PLN UP3 Palopo', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
+            'instansi' => 'PT PLN UP3 Palopo', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
             'masuk' => '2026-10-12', 'keluar' => '2026-10-15', 'jumlah' => 2, 'peserta' => 4, 'kegiatan' => 'Pemeliharaan jaringan distribusi',
         ])->assertRedirect();
         $r = Reservation::sole();
         $this->assertSame(['waiting_approval', null], [$r->status, $r->institution_id]);
-        $this->assertSame('Jumlah peserta: 4 orang
-Instansi: PT PLN UP3 Palopo', $r->special_request);
+        $this->assertSame("Jumlah peserta: 4 orang\nInstansi: PT PLN UP3 Palopo\nAlamat instansi: Jl. Andi Djemma No. 1, Palopo\nTelepon kantor: 0474321456\nEmail kantor: kantor@instansi.contoh.id", $r->special_request);
 
         // FO melihat tetapi tidak bisa memutuskan
         Livewire::actingAs($this->akun('fo'))->test(PengajuanInstansi::class)
@@ -204,7 +209,9 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
             ->assertSee('Email kantor untuk tagihan (opsional)')->assertSee('Kosongkan bila tagihan cukup dikirim ke email penanggung jawab.')
             ->assertSee('placeholder="Catatan tambahan untuk pengajuan ini"', false)->assertDontSee('Contoh: potongan')
             ->set('alamatBaru', 'Jl. Andi Djemma No. 1, Palopo')
-            ->set('skema', 'due_after_checkout')->set('jatuhTempo', '7')
+            // Instansi baru belum terverifikasi: hanya bayar langsung (kredit perlu verifikasi dan surat)
+            ->assertSee('Kredit (setelah check-out atau tagihan bulanan): perlu instansi terverifikasi, PIC dikonfirmasi, dan surat.')
+            ->set('skema', 'upfront')
             ->set('kamar', [(string) $this->kamar('106')->id, (string) $this->kamar('107')->id])
             ->assertSet('harga.'.$this->kamar('106')->id.'.harga', '360000')
             ->assertSee('Rp2.160.000')
@@ -223,27 +230,30 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
 
         $r->refresh();
         $pln = Institution::sole();
-        $this->assertSame(['confirmed', $pln->id, 7], [$r->status, $r->institution_id, $pln->due_days]);
-        // Tanpa telepon kantor dan tanpa email pemohon: keduanya kosong, alamat tersimpan
-        $this->assertSame(['Jl. Andi Djemma No. 1, Palopo', null, null], [$pln->address, $pln->phone, $pln->email]);
+        // Disetujui: menunggu uang muka
+        $this->assertSame(['pending_payment', $pln->id, 'upfront', null], [$r->status, $r->institution_id, $pln->default_billing_scheme, $pln->due_days]);
+        // Data kantor dari pengajuan terisi otomatis dan tersimpan (bukan email pemohon)
+        $this->assertSame(['Jl. Andi Djemma No. 1, Palopo', '0474321456', 'kantor@instansi.contoh.id'], [$pln->address, $pln->phone, $pln->email]);
         $this->assertSame($pln->id, $r->customer->institution_id);
         $this->assertSame(['106', '107'], $r->rooms()->with('room')->get()->map(fn ($k) => $k->room->room_number)->all());
     }
 
     public function test_HR05c_instansi_baru_wajib_alamat_email_kantor_tidak_diisi_otomatis(): void
     {
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => 'PT PLN UP3 Palopo', 'name' => 'Fajar Nugroho', 'phone' => '081455500006', 'email' => 'fajar@pln.test',
+            'instansi' => 'PT PLN UP3 Palopo', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006', 'email' => 'fajar@pln.test',
             'masuk' => '2026-10-12', 'keluar' => '2026-10-15', 'jumlah' => 1, 'peserta' => 2,
         ])->assertRedirect();
         $r = Reservation::sole();
 
         $dialog = Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)
             ->call('open', $r->id, 'setuju')
-            // Email kantor tidak diisi dengan email pemohon; kosong berarti tagihan ke narahubung utama
-            ->assertSet('emailBaru', '')
+            // Data kantor dari pengajuan menjadi isian awal; email kantor bukan email pemohon (fajar@pln.test)
+            ->assertSet('alamatBaru', 'Jl. Andi Djemma No. 1, Palopo')->assertSet('teleponBaru', '0474321456')->assertSet('emailBaru', 'kantor@instansi.contoh.id')
             ->set('pilihan', 'baru')
-            ->set('skema', 'due_after_checkout')->set('jatuhTempo', '7')
+            // Instansi baru belum terverifikasi: bayar langsung
+            ->set('skema', 'upfront')
             ->set('kamar', [(string) $this->kamar('106')->id])
             // Alamat wajib; telepon dan email divalidasi seperti formulir instansi
             ->set('alamatBaru', '  ')->set('teleponBaru', '0474-abc')->set('emailBaru', 'bukan-email')
@@ -258,8 +268,9 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
         $this->assertSame($pln->id, $r->fresh()->institution_id);
 
         // Memilih instansi terdaftar tidak mewajibkan alamat dan tidak mengubah kontak instansi itu
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => 'PT PLN UP3 Palopo', 'name' => 'Fajar Nugroho', 'phone' => '081455500006', 'email' => 'fajar@pln.test',
+            'instansi' => 'PT PLN UP3 Palopo', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006', 'email' => 'fajar@pln.test',
             'masuk' => '2026-10-20', 'keluar' => '2026-10-21', 'jumlah' => 1, 'peserta' => 2,
         ])->assertRedirect();
         Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)
@@ -271,14 +282,18 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
 
     public function test_HR05d_tanggal_tagih_dan_jatuh_tempo_instansi_terdaftar(): void
     {
-        $pln = Institution::create(['name' => 'PT PLN UP3 Palopo', 'address' => 'Jl. Andi Djemma No. 1', 'default_billing_scheme' => 'due_after_checkout', 'due_days' => 7]);
+        $pln = Institution::create(['name' => 'PT PLN UP3 Palopo', 'address' => 'Jl. Andi Djemma No. 1', 'default_billing_scheme' => 'due_after_checkout', 'due_days' => 7, 'verified_at' => now()]);
+        $this->picOtomatisDikonfirmasi($pln);
         $ajukan = function (string $masuk, string $keluar) {
+            $this->masukSebagaiPic();
             $this->post(route('instansi.store'), [
-                'instansi' => 'PT PLN UP3 Palopo', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
+                'instansi' => 'PT PLN UP3 Palopo', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
                 'masuk' => $masuk, 'keluar' => $keluar, 'jumlah' => 1, 'peserta' => 2,
             ])->assertRedirect();
+            $r = Reservation::latest('id')->first();
+            $this->lampirkanSurat($r);
 
-            return Reservation::latest('id')->first();
+            return $r;
         };
 
         // Terisi dari due_days instansi; kolom tampil untuk instansi terdaftar beserta bantuan
@@ -307,21 +322,25 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
 
     public function test_HR05b_pengajuan_instansi_jumlah_peserta_dan_batas_180_malam(): void
     {
-        $isi = ['instansi' => 'PT PLN UP3 Palopo', 'name' => 'Fajar Nugroho', 'phone' => '081455500006', 'masuk' => '2026-10-12', 'keluar' => '2026-10-15', 'jumlah' => 3];
+        $this->masukSebagaiPic();
+        $isi = ['instansi' => 'PT PLN UP3 Palopo', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006', 'masuk' => '2026-10-12', 'keluar' => '2026-10-15', 'jumlah' => 3];
 
         // Peserta lebih sedikit dari kamar ditolak; tanpa peserta juga ditolak
         $this->from(route('instansi'))->post(route('instansi.store'), $isi + ['peserta' => 2])
             ->assertSessionHasErrors(['peserta' => 'Jumlah tamu tidak boleh lebih sedikit dari jumlah kamar.']);
+        $this->masukSebagaiPic();
         $this->from(route('instansi'))->post(route('instansi.store'), $isi)->assertSessionHasErrors(['peserta' => 'Isi jumlah tamu.']);
+        $this->masukSebagaiPic();
         $this->from(route('instansi'))->post(route('instansi.store'), ['name' => '', 'instansi' => ''] + $isi + ['peserta' => 6])
             ->assertSessionHasErrors(['name' => 'Isi nama penanggung jawab.', 'instansi' => 'Isi nama instansi atau perusahaan.']);
         $this->assertSame(0, Reservation::count());
 
         // 3 kamar, 10 peserta: baris pertama catatan, ditampilkan terpisah ke Manager
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), $isi + ['peserta' => 10, 'catatan' => 'Butuh aula'])->assertRedirect();
         $r = Reservation::sole();
         $this->assertStringStartsWith('Jumlah peserta: 10 orang', $r->special_request);
-        $this->assertSame("Jumlah peserta: 10 orang\nInstansi: PT PLN UP3 Palopo\nButuh aula", $r->special_request);
+        $this->assertSame("Jumlah peserta: 10 orang\nInstansi: PT PLN UP3 Palopo\nAlamat instansi: Jl. Andi Djemma No. 1, Palopo\nTelepon kantor: 0474321456\nEmail kantor: kantor@instansi.contoh.id\nButuh aula", $r->special_request);
         $this->assertSame([10, 'Butuh aula'], [$r->pesertaInstansi(), $r->catatanTamu()]);
         Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)
             ->assertSee('Jumlah tamu')->assertSee('10 orang')->assertDontSee('Peserta')->assertSee('“Butuh aula”', false)->assertDontSee('Jumlah peserta: 10 orang')
@@ -330,6 +349,7 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
         // Pengajuan instansi 60 malam diterima; lebih dari 180 malam ditolak
         $this->post(route('instansi.store'), ['masuk' => '2026-10-12', 'keluar' => '2026-12-11', 'peserta' => 6] + $isi)->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame(60, Reservation::latest('id')->first()->request->malam());
+        $this->masukSebagaiPic();
         $this->from(route('instansi'))->post(route('instansi.store'), ['masuk' => '2026-10-12', 'keluar' => '2027-04-20', 'peserta' => 6] + $isi)
             ->assertSessionHasErrors(['keluar' => 'Maksimal 180 malam per pengajuan. Hubungi kami untuk masa menginap lebih lama.']);
         $this->assertSame(180, ReservasiService::MAKS_MALAM_INSTANSI);
@@ -367,7 +387,7 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
         Livewire::actingAs($this->akun('fo'))->test(ReservasiLangsung::class)
             ->set('kamar', [(string) $this->kamar('104')->id])
             ->set('nama', 'Agus Salim')->set('hp', '081277003344')->set('namaKtp', 'Salim Agus Wijaya')
-            ->call('simpan')->assertHasNoErrors()->assertRedirect();
+            ->set('diterima', '1.000.000')->call('simpan')->assertHasNoErrors()->assertRedirect();
 
         $r = Reservation::sole();
         $this->assertSame(['checked_in', 'walk_in', 'Salim Agus Wijaya'], [$r->status, $r->booking_channel, $r->id_card_holder_name]);
@@ -426,16 +446,15 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
         $this->assertStringNotContainsString('KODE KAMAR', $pesan['wa'].$pesan['biasa']);
         $this->assertStringNotContainsString('data-sertakan-kode', $html);
 
-        // Penerima tautan: baca saja, tanpa bayar, batal, ubah, kode, nota, atau nomor lengkap; tidak dicatat di perangkatnya
-        // (antrean cookie dari kunjungan pemesan di atas dikosongkan dulu, karena tes memakai satu aplikasi)
-        app('cookie')->flushQueuedCookies();
-        $lihat = $this->get($url)->assertOk()->assertCookieMissing(PesananPerangkat::COOKIE)
+        // Penerima tautan: baca saja, tanpa bayar, batal, ubah, kode, nota, atau nomor lengkap; tidak ada riwayat di peramban
+        $lihat = $this->get($url)->assertOk()->assertCookieMissing('wt_pesanan')
             ->assertSee('Dibagikan oleh pemesan, hanya untuk melihat.')->assertSee($r->reservation_code)
             ->assertDontSee('8277000012345678')->assertDontSee('Ya, batalkan')->assertDontSee('Pilih tanggal baru')
             ->assertDontSee('data-bagikan', false)->assertDontSee('Kode kamar')->assertDontSee('Pembayaran online sedang tidak tersedia')
             ->assertSee('0812')->assertDontSee('081299110022');
         $this->assertStringNotContainsString($r->token(), $lihat->getContent());
         $this->assertStringNotContainsString($r->access_token, $lihat->getContent());
+        $this->pastikanTamuMasuk();
         $this->assertStringNotContainsString(route('reservasi.bayar', ['kode' => $r->reservation_code]), $lihat->getContent());
 
         // Tanda tangan diubah atau tidak ada: ditolak
@@ -453,8 +472,9 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
 
     public function test_HR10_kartu_pengajuan_instansi_dan_kode_akses(): void
     {
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => 'PT Baru Sekali', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
+            'instansi' => 'PT Baru Sekali', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
             'masuk' => '2026-10-12', 'keluar' => '2026-10-15', 'jumlah' => 3, 'peserta' => 6,
             'catatan' => "Butuh aula\nButuh konsumsi\nMohon kamar lantai bawah\nuntuk peserta lansia",
         ])->assertRedirect();
@@ -536,8 +556,9 @@ Instansi: PT PLN UP3 Palopo', $r->special_request);
         $this->assertStringContainsString(Js::from($pesan)->toHtml(), $html);
 
         // Instansi menunggu persetujuan: baris instansi, kode akses tidak ikut
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => 'PT Baru Sekali', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
+            'instansi' => 'PT Baru Sekali', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
             'masuk' => '2026-10-12', 'keluar' => '2026-10-15', 'jumlah' => 3, 'peserta' => 6,
         ])->assertRedirect();
         $aju = Reservation::where('status', 'waiting_approval')->sole();

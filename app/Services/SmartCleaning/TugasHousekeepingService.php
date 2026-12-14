@@ -104,7 +104,7 @@ class TugasHousekeepingService
         };
     }
 
-    /** Poin beban tugas berubah; bagian tiap penerima ikut, dibagi rata bila dikerjakan bersama. */
+    /** Poin beban tugas berubah; bagian (workload_share) penerima tugas ikut diperbarui. Satu tugas satu staf. */
     private function ubahPoin(HousekeepingTask $t, float $poin): void
     {
         if (abs((float) $t->workload_point - $poin) < 1e-9) {

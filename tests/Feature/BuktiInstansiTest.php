@@ -12,6 +12,7 @@ use App\Models\Reservation;
 use App\Models\RoomStatusLog;
 use App\Services\Reservasi\BuktiInstansi;
 use App\Services\Reservasi\ReservasiService;
+use App\Support\QrReservasi;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -56,23 +57,25 @@ class BuktiInstansiTest extends TestCase
     /** Pengajuan dari situs, lalu disetujui Manager dengan dua kamar. */
     private function disetujui(string $masuk = '2026-10-06', string $keluar = '2026-10-08', array $kamar = ['106', '107']): Reservation
     {
+        $this->instansiTerverifikasi('PT PLN UP3 Palopo');
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => 'PT PLN UP3 Palopo', 'name' => 'Fajar Nugroho', 'phone' => self::HP_PIC, 'email' => 'fajar@pln.test',
+            'instansi' => 'PT PLN UP3 Palopo', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => self::HP_PIC, 'email' => 'fajar@pln.test',
             'masuk' => $masuk, 'keluar' => $keluar, 'jumlah' => count($kamar), 'peserta' => count($kamar) * 2, 'kegiatan' => 'Pemeliharaan jaringan',
         ])->assertRedirect();
         $r = Reservation::latest('id')->first();
+        $this->lampirkanSurat($r);
 
-        // Pengajuan pertama membuat instansi baru; pengajuan berikutnya dengan nama yang sama sudah tertaut otomatis
+        // Instansi terverifikasi sudah terdaftar: pengajuan tertaut otomatis; surat terlampir (syarat skema kredit)
         $dialog = Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)->call('open', $r->id, 'setuju');
-        if ($dialog->get('instansi') === '') {
-            $dialog->set('pilihan', 'baru')->set('alamatBaru', 'Jl. Andi Djemma No. 1, Palopo');
-        }
         $dialog
             ->set('skema', 'due_after_checkout')->set('jatuhTempo', '7')
             ->set('kamar', array_map(fn ($n) => (string) $this->kamar($n)->id, $kamar))
             ->call('setujui')->assertHasNoErrors();
+        // Kode bukti dikirim setelah uang muka dibayar (semua reservasi instansi membayar uang muka)
+        $this->assertSame('pending_payment', $r->fresh()->status);
 
-        return $r->fresh();
+        return $this->bayarUangMukaInstansi($r);
     }
 
     /** @return list<string> isi pesan WhatsApp ke PIC */
@@ -95,7 +98,13 @@ class BuktiInstansiTest extends TestCase
         $this->assertMatchesRegularExpression('/^[A-Z2-9]{4}-[A-Z2-9]{4}$/', $r->kodeBukti());
 
         $wa = collect($this->pesanWaPic())->last();
-        $this->assertStringContainsString("pengajuan reservasi *{$r->reservation_code}* disetujui", $wa);
+        // Dikirim setelah uang muka diterima: pembuka uang muka, rincian pembayaran, dan sisa ditagihkan ke instansi (kredit)
+        $dp = 'Rp'.number_format((float) $r->dp_amount_required, 0, ',', '.');
+        $this->assertStringContainsString("uang muka *{$dp}* sudah kami terima. Reservasi *{$r->reservation_code}* *terkonfirmasi*.", $wa);
+        $this->assertStringContainsString("Uang muka: -{$dp}", $wa);
+        $this->assertStringContainsString('ditagihkan ke instansi*', $wa);
+        // Pesan persetujuan sebelumnya (menunggu uang muka) tanpa kode bukti
+        $this->assertStringNotContainsString($r->kodeBukti(), collect($this->pesanWaPic())->first(fn ($t) => str_contains($t, 'PENGAJUAN DISETUJUI')));
         $this->assertStringContainsString("*KODE BUKTI: {$r->kodeBukti()}*", $wa);
         // Tanpa kode kamar
         $this->assertStringNotContainsString('KODE KAMAR', $wa);
@@ -103,7 +112,8 @@ class BuktiInstansiTest extends TestCase
         $this->assertStringContainsString("Kode *{$r->reservation_code}* · Token *{$r->token()}*", $wa);
         $this->assertStringContainsString('/bukti-instansi/'.$r->reservation_code.'?expires=', $wa);
         $this->assertStringContainsString('Teruskan kode ini kepada staf yang ditugaskan menginap. Tunjukkan di resepsionis bersama KTP saat kedatangan.', $wa);
-        $this->assertStringNotContainsString('QR', $wa);
+        // Tanpa gambar: tautan reservasi dengan ajakan membuka QR reservasi
+        $this->assertStringContainsString(QrReservasi::TEKS_WA, $wa);
 
         // Email ringkasan (sama dengan uang muka diterima): skema tagihan instansi, kode, dan bukti PDF terlampir
         Mail::assertSent(RingkasanReservasi::class, fn (RingkasanReservasi $m) => $m->hasTo('fajar@pln.test')
@@ -150,7 +160,7 @@ class BuktiInstansiTest extends TestCase
         $this->assertMatchesRegularExpression('/'.preg_quote($tipe, '/').' · [A-Za-z ]+/', $teks);
 
         // Halaman status: satu kode berlabel "Kode bukti", tanpa baris Token dan tanpa QR
-        $halaman = $this->get($r->urlStatus())->assertOk()->assertSee('Kode bukti')->assertSee('Unduh bukti (PDF)')
+        $halaman = $this->sebagaiTamu()->get($r->urlStatus())->assertOk()->assertSee('Kode bukti')->assertSee('Unduh bukti (PDF)')
             ->assertDontSee('· Token')->assertDontSee('data:image/png', false);
         // Tampil sekali di halaman; selebihnya hanya di data pesan Bagikan (pesan Bagikan)
         $this->assertSame(1, substr_count(strip_tags($halaman->getContent()), $r->kodeBukti()));
@@ -245,6 +255,7 @@ class BuktiInstansiTest extends TestCase
         $r = app(ReservasiService::class)->buatLangsung(Customer::create(['full_name' => 'Hasan Basri', 'phone' => '081322006677']),
             CarbonImmutable::parse('2026-10-06'), CarbonImmutable::parse('2026-10-08'), [$this->kamar('104')->id], $fo);
 
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         $this->checkIn()->assertSee('data-tombol-checkin', false)->assertDontSee('data-tombol-verifikasi', false)
             ->call('open', $r->id)->assertSet('selectedId', $r->id)
             ->set('ktpDitahan', false)->call('simpan')->assertHasNoErrors();
@@ -260,7 +271,8 @@ class BuktiInstansiTest extends TestCase
         Livewire::actingAs($this->akun('fo'))->test(DetailReservasi::class, ['kode' => $r->reservation_code])->call('kirimUlangBukti')
             ->assertDispatched('toast', teks: "Bukti {$r->reservation_code} dikirim ulang ke Fajar Nugroho.");
         $this->assertCount($sebelum + 1, $this->pesanWaPic());
-        $this->assertStringContainsString("berikut bukti pemesanan {$r->reservation_code}", collect($this->pesanWaPic())->last());
+        $terakhir = collect($this->pesanWaPic())->last();
+        $this->assertStringStartsWith("*BUKTI PEMESANAN · {$r->reservation_code}*\nHalo Fajar, berikut bukti pemesanan dengan data terbaru.", $terakhir);
 
         Livewire::actingAs($this->akun('manager'))->test(DetailReservasi::class, ['kode' => $r->reservation_code])->call('kirimUlangBukti')->assertForbidden();
     }

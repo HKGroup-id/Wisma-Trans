@@ -45,7 +45,7 @@ class PengajuanKamarPotonganTest extends TestCase
     {
         $layanan = app(ReservasiService::class);
         $r = $layanan->ajukanInstansi($this->pic, $this->pln, CarbonImmutable::parse($masuk), CarbonImmutable::parse($keluar), 1, null, null);
-        $layanan->setujui($r, $this->pln, [['room_id' => $this->kamar($nomor)->id, 'price' => 360000]], null, 'satu_nota', null, $this->akun('manager'));
+        $layanan->setujui($r, $this->pln, [['room_id' => $this->kamar($nomor)->id, 'price' => 360000]], 'upfront', 'satu_nota', null, $this->akun('manager'));
     }
 
     private function dialog(Reservation $r)
@@ -63,18 +63,21 @@ class PengajuanKamarPotonganTest extends TestCase
         $this->pakai('104');
         // 103 sedang Perbaikan (data contoh); 104 dipakai reservasi lain yang beririsan; 105 dipakai di luar rentang
         $this->pakai('105', '2026-10-14', '2026-10-16');
+        // Kamar yang tidak bisa dipilih tetap tampil abu-abu dengan alasan (model campuran: instansi per nomor kamar)
         $this->dialog($this->ajukan())
             ->assertDontSee('data-kamar-bebas="103"', false)->assertDontSee('data-kamar-bebas="104"', false)
+            ->assertSee('data-kamar-nonaktif="103"', false)->assertSee('data-kamar-nonaktif="104"', false)
+            ->assertSee('Perbaikan')->assertSee('Terpakai RSV-')
             ->assertSee('data-kamar-bebas="105"', false)->assertSee('data-kamar-bebas="101"', false)
-            ->assertSee('Standard Room')->assertSee('data-tersedia', false)->assertDontSee('bisa dijual');
+            ->assertSee('Standard Room')->assertSee('data-pilih-otomatis', false)->assertSee('data-penghitung-tipe', false)->assertDontSee('bisa dijual');
     }
 
     public function test_PK02_tombol_kamar_menampilkan_kasur_dan_saring_chip(): void
     {
         $layar = $this->dialog($this->ajukan())
-            ->assertSeeHtml('data-kasur="twin_single"')->assertSeeHtml('data-kasur="king"')->assertSee('data-legenda', false);
-        // Kartu kamar (sama dengan Reservasi Langsung): nomor, jenis kasur, lalu label status berwarna
-        $this->assertMatchesRegularExpression('/data-kamar-bebas="101"[^>]*>\s*<input[^>]*>\s*<span[^>]*>101<\/span>\s*<span[^>]*>Twin Single<\/span>\s*<span[^>]*data-status-ubin>Siap<\/span>/', $layar->html());
+            ->assertSeeHtml('data-kasur="twin_single"')->assertSeeHtml('data-kasur="king"')->assertDontSee('data-legenda', false)->assertDontSee('data-status-ubin', false);
+        // Kartu kamar (sama dengan Reservasi Langsung): nomor dan jenis kasur, tanpa label status kamar
+        $this->assertMatchesRegularExpression('/data-kamar-bebas="101"[^>]*>\s*<input[^>]*>\s*<span[^>]*>101<\/span>\s*<span[^>]*>Twin Single<\/span>/', $layar->html());
         $this->assertMatchesRegularExpression('/Semua.*Twin Single.*Double Bed.*Queen Bed.*Twin Double.*King Bed/s', $layar->html());
         $layar->set('saringKasur', 'king')
             ->assertDontSee('data-kasur="twin_single"', false)->assertDontSee('data-kamar-bebas="101"', false);
@@ -85,7 +88,7 @@ class PengajuanKamarPotonganTest extends TestCase
 
         // Penghitung: kurang, sama, lebih dari pengajuan
         $layar->set('kamar', [$this->id('112')])->assertSee('1 dari 3 diajukan · kurang 2 kamar')
-            ->set('kamar', [$this->id('112'), $this->id('114'), $this->id('116')])->assertDontSee('kurang')->assertDontSee('lebih')
+            ->set('kamar', [$this->id('112'), $this->id('114'), $this->id('116')])->assertDontSee('diajukan · kurang')->assertDontSee('dari pengajuan')
             ->set('kamar', [$this->id('112'), $this->id('114'), $this->id('116'), $this->id('202')])->assertSee('lebih 1 dari pengajuan');
     }
 

@@ -9,6 +9,7 @@ use App\Models\ReservationRoom;
 use App\Models\Room;
 use App\Models\RoomType;
 use App\Services\Kamar\KetersediaanKamar;
+use App\Services\Kamar\SaranKamar;
 use App\Services\Keuangan\NotaPdf;
 use App\Services\Keuangan\PembayaranMidtrans;
 use App\Services\Keuangan\PengembalianDana;
@@ -18,6 +19,7 @@ use App\Services\Pelanggan\ProfilPelanggan;
 use App\Services\Reservasi\BuktiInstansi;
 use App\Services\Reservasi\FolioService;
 use App\Services\Reservasi\ReservasiService;
+use App\Support\KetentuanReservasi;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -69,6 +71,15 @@ class DetailReservasi extends Component
     #[Url(except: '')]
     public string $kembali = '';
 
+    /** Ganti kamar instansi yang perlu pengganti (Manager): ?ganti={id baris} dari kartu Pengajuan Instansi. */
+    #[Url(except: '')]
+    public string $ganti = '';
+
+    public string $kamarPengganti = '';
+
+    /** Alasan "Lepas kamar" (datang sebagian), wajib. */
+    public string $alasanLepas = '';
+
     /** Tanggal masuk awal untuk komponen Ubah reservasi (hanya hari ini). */
     #[Locked]
     public string $masukUbah = '';
@@ -83,6 +94,10 @@ class DetailReservasi extends Component
             $this->mulai('ubah');
             $this->masukUbah = $this->ubah;
         }
+        if (ctype_digit($this->ganti) && Gate::allows('approve-reservations')) {
+            $this->mulaiGanti((int) $this->ganti);
+        }
+        $this->ganti = '';
         $this->ubah = '';
         $this->kembali = $this->kembali === 'check-in' && $this->masukUbah !== '' ? 'check-in' : '';
     }
@@ -90,7 +105,7 @@ class DetailReservasi extends Component
     public function tutupAksi(): void
     {
         $this->masukUbah = '';
-        $this->reset('aksi', 'barisId', 'masuk', 'keluar', 'alasan', 'kamarBaru', 'tawarPindah', 'tibaTanggal', 'tibaJam', 'catatanTerlambat');
+        $this->reset('aksi', 'barisId', 'masuk', 'keluar', 'alasan', 'kamarBaru', 'kamarPengganti', 'alasanLepas', 'tawarPindah', 'tibaTanggal', 'tibaJam', 'catatanTerlambat');
         $this->resetValidation();
     }
 
@@ -109,6 +124,78 @@ class DetailReservasi extends Component
         }
         $this->masuk = $r->masuk()?->toDateString() ?? '';
         $this->keluar = $this->barisId ? $r->rooms->firstWhere('id', $this->barisId)->check_out_date->addDay()->toDateString() : ($r->keluar()?->toDateString() ?? '');
+    }
+
+    /**
+     * "Ubah reservasi" pada reservasi instansi aturan baru: hanya Manager (komponen UbahInstansi); FO mendapat pesan bahwa
+     * perubahan hanya bisa dilakukan Manager.
+     */
+    public function mulaiUbahInstansi(): void
+    {
+        Gate::authorize('view-reservations');
+        $r = $this->terpilih();
+        if (! Gate::allows('approve-reservations')) {
+            $this->dispatch('toast', teks: KetentuanReservasi::TEKS_HANYA_MANAGER, galat: true);
+
+            return;
+        }
+        if ($r->status !== 'confirmed' || ! ReservasiService::aturanInstansiBaru($r) || $r->kamarBerlaku()->contains(fn ($k) => $k->status !== 'booked')) {
+            return;
+        }
+        $this->tutupAksi();
+        $this->aksi = 'ubah-instansi';
+    }
+
+    /**
+     * Manager: buka "Ganti kamar" untuk baris instansi yang kamarnya sudah ditetapkan dan belum check-in (misalnya
+     * kamarnya masuk perbaikan). Pilihan: kamar setipe yang bebas untuk seluruh rentang (saran menyambung), atau tipe
+     * lebih tinggi bila tidak ada (upgrade, harga tetap).
+     */
+    public function mulaiGanti(int $baris): void
+    {
+        Gate::authorize('approve-reservations');
+        $r = $this->terpilih();
+        $b = $r->rooms->firstWhere('id', $baris);
+        if (! $b || $b->status !== 'booked' || ! $b->room_id || ! $r->institution_id) {
+            return;
+        }
+        $this->tutupAksi();
+        $this->aksi = 'ganti';
+        $this->barisId = $b->id;
+    }
+
+    /**
+     * Lepas kamar (FO dan Manager) yang belum check-in pada rombongan yang sebagian kamarnya sudah check-in: alasan
+     * wajib, kamar bebas dijual lagi, tanpa pengembalian dana (ReservasiService::lepasKamar).
+     */
+    public function mulaiLepas(int $baris): void
+    {
+        Gate::authorize('release-room');
+        $r = $this->terpilih();
+        $b = $r->rooms->where('status', 'booked')->firstWhere('id', $baris);
+        abort_if(! $b || ! ReservasiService::bolehCheckInSusulan($r), 404);
+        $this->tutupAksi();
+        $this->aksi = 'lepas';
+        $this->barisId = $b->id;
+    }
+
+    public function simpanLepas(ReservasiService $layanan): void
+    {
+        Gate::authorize('release-room');
+        $this->validate(['alasanLepas' => 'required|string|max:150'], ['alasanLepas.required' => 'Isi alasan kamar dilepas.', 'alasanLepas.max' => 'Alasan paling banyak 150 karakter.']);
+        $b = $layanan->lepasKamar($this->baris(), $this->alasanLepas, Auth::user());
+        $this->selesai(ReservasiService::namaBaris($b).' dilepas dan bisa dijual lagi.');
+    }
+
+    public function simpanGanti(ReservasiService $layanan): void
+    {
+        Gate::authorize('approve-reservations');
+        $this->validate(['kamarPengganti' => 'required|integer'], ['kamarPengganti.*' => 'Pilih kamar pengganti.']);
+        $b = $this->baris();
+        $lama = $b->room?->room_number;
+        $sebab = SaranKamar::perluPengganti($b) ? 'kamar diperbaiki' : 'diganti Manager';
+        $baru = $layanan->gantiKamar($b, Room::findOrFail((int) $this->kamarPengganti), Auth::user(), $sebab);
+        $this->selesai("Kamar diganti: {$lama} → {$baru->room->room_number}.");
     }
 
     /** Bukti pemesanan instansi dikirim ulang ke PIC (bukti hilang atau data diubah); PDF dibuat dari data terbaru. */
@@ -271,8 +358,10 @@ class DetailReservasi extends Component
         $keluarLama = CarbonImmutable::parse($b->check_out_date);
         $keluarBaru = CarbonImmutable::parse($this->keluar);
         $kasur = $b->room?->bed_type;
+        // Tamu pindah sekarang: hanya kamar yang kosong sampai tanggal keluar baru dan sudah Siap (tanpa label status kamar)
         $kandidat = $ketersediaan->kamarBebas(today(), $keluarBaru, null, $r->id)->reject(fn ($x) => $x->id === $b->room_id)
-            ->sortBy(fn ($x) => [$x->room_type_id === $b->room_type_id ? 0 : 1, $x->bed_type === $kasur ? 0 : 1, $x->status === 'available' ? 0 : 1, strlen($x->room_number), $x->room_number])
+            ->where('status', 'available')
+            ->sortBy(fn ($x) => [$x->room_type_id === $b->room_type_id ? 0 : 1, $x->bed_type === $kasur ? 0 : 1, strlen($x->room_number), $x->room_number])
             ->values();
         $harga = $kandidat->pluck('room_type_id')->unique()->mapWithKeys(fn ($t) => [$t => ReservasiService::hargaPindahPerpanjang($b, $t)]);
         $pilih = $kandidat->firstWhere('id', (int) $this->kamarBaru);
@@ -321,16 +410,32 @@ class DetailReservasi extends Component
             }
         }
 
+        // Kamar instansi yang sudah ditetapkan lalu diblok perbaikan: lencana "Perlu kamar pengganti"
+        $diblok = SaranKamar::kamarDiblok();
+        $perluPengganti = $r->rooms->filter(fn ($b) => SaranKamar::perluPengganti($b, $diblok, $r))->pluck('id')->all();
+        $calonGanti = $this->aksi === 'ganti' && ($b = $r->rooms->firstWhere('id', $this->barisId))
+            ? app(SaranKamar::class)->calonPengganti($b) : null;
+
         return view('livewire.staf.reservasi.detail-reservasi', [
+            'perluPengganti' => $perluPengganti,
+            'calonGanti' => $calonGanti,
+            'bolehGanti' => Gate::allows('approve-reservations') && $r->institution_id !== null,
             'tawaran' => $this->aksi === 'perpanjang' && $this->tawarPindah && $this->barisId ? $this->tawaranPindah($r) : null,
             'r' => $r,
             'bolehKelola' => Gate::allows('manage-reservations'),
             'bolehUbah' => $r->status === 'confirmed' && $r->kamarBerlaku()->every(fn ($k) => $k->status === 'booked'),
+            // Instansi aturan baru: Ubah reservasi lewat Manager (UbahInstansi); FO melihat tombolnya dan mendapat pesan
+            'ubahInstansi' => ReservasiService::aturanInstansiBaru($r),
+            'bolehUbahInstansi' => Gate::allows('approve-reservations'),
             'bolehBatal' => in_array($r->status, ['pending_payment', 'waiting_approval', 'confirmed'], true) && ! $r->rooms->contains('status', 'checked_in'),
             'pengembalian' => $layanan->pengembalian($r),
-            // Tamu datang terlambat: hanya reservasi terkonfirmasi yang belum check-in
-            'bolehTerlambat' => $r->status === 'confirmed' && $r->rooms->contains('status', 'booked')
-                && ! $r->rooms->contains(fn ($b) => in_array($b->status, ['checked_in', 'checked_out'], true)),
+            // Tamu datang terlambat: reservasi terkonfirmasi yang belum check-in, atau rombongan yang sebagian kamarnya belum check-in
+            'bolehTerlambat' => ($r->status === 'confirmed' && $r->rooms->contains('status', 'booked')
+                && ! $r->rooms->contains(fn ($b) => in_array($b->status, ['checked_in', 'checked_out'], true))) || ReservasiService::bolehCheckInSusulan($r),
+            // Datang sebagian: lencana "n kamar belum check-in" (mulai jam check-out H+1), check-in susulan, dan Lepas kamar
+            'belumCheckIn' => ReservasiService::kamarBelumCheckIn($r)->pluck('id')->all(),
+            'susulan' => ReservasiService::bolehCheckInSusulan($r),
+            'bolehLepas' => Gate::allows('release-room') && ReservasiService::bolehCheckInSusulan($r),
             'kamarPindah' => $kamarPindah,
             'kasurPindah' => $kasurPindah,
             'kurangPindah' => $kurangPindah,
@@ -340,8 +445,9 @@ class DetailReservasi extends Component
                 'label' => ProfilPelanggan::labelKunjungan(app(ProfilPelanggan::class)->kunjunganKe($r), $p['kunjungan']['rombongan'] > 0),
                 'tautan' => Gate::allows('view-customers') ? route('staf.pelanggan', ['lihat' => $r->customer_id]) : null,
             ] : null,
-            'polaRombongan' => $r->institution && ! ProfilPelanggan::pribadi($r)
-                ? ['pola' => app(ProfilPelanggan::class)->untukInstansi($r->institution), 'nama' => $r->institution->name] : null,
+            'profilInstansi' => $r->institution && ! ProfilPelanggan::pribadi($r)
+                ? ['instansi' => $r->institution, 'profil' => app(ProfilPelanggan::class)->untukInstansi($r->institution),
+                    'tautan' => Gate::allows('manage-institutions') ? route('staf.pelanggan.instansi', ['buka' => $r->institution_id]) : null] : null,
             'namaTipe' => RoomType::pluck('name', 'id'),
             // Kirim ulang manual: setelah uang muka diterima, pesannya berisi tautan nota
             'waUlang' => WhatsAppService::tautan($r->customer?->phone, $r->dpDibayar() > 0

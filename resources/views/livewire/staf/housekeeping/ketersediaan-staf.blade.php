@@ -1,4 +1,5 @@
 <div>
+    <p class="mb-4 mt-0 text-xs text-ink-500" data-catatan-absensi>Data kehadiran mengacu pada catatan absensi staf wisma; sistem menampilkannya untuk perencanaan pembagian tugas.</p>
     <div class="mb-4 flex flex-wrap items-end gap-3">
         <div class="block">
             <span class="wt-field-label mb-1.5 block">Tanggal</span>

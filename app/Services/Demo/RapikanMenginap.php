@@ -66,7 +66,7 @@ class RapikanMenginap
         $lewat = $this->kamarLewat($r);
         $ids = $lewat->pluck('id')->all();
         $saat = FolioService::batasKeluar($lewat->sortBy('check_out_date')->last());
-        $f = WaktuDemo::pada($saat, fn () => $this->folio->rincian($r, $saat, ['kamar' => $ids, 'keluar_awal' => 'dipakai', 'bebas_terlambat' => $ids]));
+        $f = WaktuDemo::pada($saat, fn () => $this->folio->rincian($r, $saat, ['kamar' => $ids, 'bebas_terlambat' => $ids]));
         $pesanan = $this->pesananTerbuka($r)->count();
         $tanggal = $lewat->map(fn ($b) => $b->check_out_date->toDateString())->unique()->count();
 
@@ -116,7 +116,7 @@ class RapikanMenginap
                     if ($akhir) {
                         $this->lunasi($r, $ids, $saat, $fo);
                     }
-                    $this->checkOut->proses($r, $ids, ['keluar_awal' => 'dipakai', 'ktp_kembali' => true], $fo);
+                    $this->checkOut->proses($r, $ids, ['ktp_kembali' => true], $fo);
                 });
 
                 // Dibersihkan dua jam setelah check-out: Kosong-kotor → Sedang dibersihkan → Siap
@@ -162,7 +162,7 @@ class RapikanMenginap
     /** Tamu umum: sisa nota yang dibayar di meja dilunasi tunai sebelum check-out; nota kredit instansi dibiarkan. */
     private function lunasi(Reservation $r, array $ids, Carbon $saat, User $fo): void
     {
-        $f = $this->folio->rincian($r, $saat, ['kamar' => $ids, 'keluar_awal' => 'dipakai', 'bebas_terlambat' => $ids]);
+        $f = $this->folio->rincian($r, $saat, ['kamar' => $ids, 'bebas_terlambat' => $ids]);
         foreach ($f['nota'] as $jenis => $ringkas) {
             if ($ringkas['termin'] !== 'immediate' || $ringkas['sisa'] <= 0) {
                 continue;

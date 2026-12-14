@@ -36,7 +36,10 @@ class LaporanHunian
             ->whereIn('rr.status', ['checked_in', 'checked_out', 'moved'])
             ->where('rr.check_in_date', '<=', $p->akhir->toDateString())->where('rr.check_out_date', '>', $p->mulai->toDateString())
             ->selectRaw('rr.room_type_id, rr.check_in_date, rr.check_out_date, rr.price_per_night, rr.discount_type, rr.discount_value,
-                r.id AS reservasi, r.customer_id, r.institution_id, '.SegmenPelanggan::ekspresiReservasi().' AS b2b, '.SegmenPelanggan::ekspresiAsal().' AS asal')
+                r.id AS reservasi, r.customer_id, '
+                // Instansi pemilik reservasi B2B (HitunganPelanggan): reservasi, lalu instansi pemesannya
+                .'COALESCE(r.institution_id, CASE WHEN ('.SegmenPelanggan::ekspresiReservasi().') = 1 THEN (SELECT chi.institution_id FROM customers chi WHERE chi.id = r.customer_id) END) AS institution_id, '
+                .SegmenPelanggan::ekspresiReservasi().' AS b2b, '.SegmenPelanggan::ekspresiAsal().' AS asal')
             ->get();
 
         $hasil = collect();
@@ -159,12 +162,10 @@ class LaporanHunian
                 $this->kartu('Okupansi', $ini['okupansi'], $lalu['okupansi'], 'persen', $ini['terisi'].' dari '.$ini['tersedia'].' malam kamar'),
                 $this->kartu('ADR', $ini['adr'], $lalu['adr'], 'rp', 'Rata-rata nilai kamar per malam terisi'),
                 $this->kartu('RevPAR', $ini['revpar'], $lalu['revpar'], 'rp', 'Nilai kamar per malam tersedia'),
-                $this->kartu('Nilai kamar terjual', $ini['nilai'], $lalu['nilai'], 'rp'),
-                $this->kartu('Check-in', $gerak['checkIn'], $gerakLalu['checkIn'], 'angka'),
-                $this->kartu('Check-out', $gerak['checkOut'], $gerakLalu['checkOut'], 'angka'),
-                $this->kartu('Tidak datang', $gerak['tidakDatang'], $gerakLalu['tidakDatang'], 'angka'),
-                $this->kartu('Pembatalan', $gerak['batal'], $gerakLalu['batal'], 'angka'),
-                $this->kartu('Malam hilang karena Perbaikan', $hilang, $this->hilangPerbaikan($p->sebelumnya()), 'angka', 'Status kamar pukul 14.00'),
+                // Batal dan tidak datang dihitung per reservasi (tanggal perubahan status), perbaikan per malam kamar: satuannya
+                // berbeda, jadi tidak dijumlah. Nilai utama = reservasi batal + tidak datang; malam perbaikan di keterangan.
+                $this->kartu('Penjualan hilang', $gerak['batal'] + $gerak['tidakDatang'], $gerakLalu['batal'] + $gerakLalu['tidakDatang'], 'angka',
+                    'Batal '.$gerak['batal'].' · Tidak datang '.$gerak['tidakDatang'].' · Perbaikan '.$hilang.' malam'),
             ],
             'grafik' => [[
                 'judul' => 'Okupansi per '.($p->bulanan() ? 'bulan' : 'hari'),
@@ -178,6 +179,17 @@ class LaporanHunian
                 'kolom' => [['Tipe', 'teks'], ['Kamar', 'angka'], ['Malam tersedia', 'angka'], ['Malam terisi', 'angka'], ['Okupansi', 'persen'], ['Nilai terjual', 'rp'], ['ADR', 'rp']],
                 'baris' => collect($ini['perTipe'])->map(fn ($t) => [$t['nama'], $t['kamar'], $t['tersedia'], $t['terisi'], $t['okupansi'], $t['nilai'], $t['adr']])->all(),
                 'total' => ['Semua tipe', collect($ini['perTipe'])->sum('kamar'), $ini['tersedia'], $ini['terisi'], $ini['okupansi'], $ini['nilai'], $ini['adr']],
+            ], [
+                // Angka yang dulu berupa kartu terpisah (check-in, check-out, tidak datang, pembatalan, malam perbaikan)
+                'judul' => 'Pergerakan tamu dan penjualan hilang',
+                'kolom' => [['Keterangan', 'teks'], ['Periode ini', 'angka'], ['Periode sebelumnya', 'angka']],
+                'baris' => [
+                    ['Check-in (kamar)', $gerak['checkIn'], $gerakLalu['checkIn']],
+                    ['Check-out (kamar)', $gerak['checkOut'], $gerakLalu['checkOut']],
+                    ['Tidak datang (reservasi)', $gerak['tidakDatang'], $gerakLalu['tidakDatang']],
+                    ['Pembatalan (reservasi)', $gerak['batal'], $gerakLalu['batal']],
+                    ['Malam hilang karena Perbaikan (status kamar pukul 14.00)', $hilang, $this->hilangPerbaikan($p->sebelumnya())],
+                ],
             ]],
             'catatan' => [LaporanPendapatan::CATATAN_SELISIH, 'Kamar tersedia per malam = jumlah kamar aktif saat ini.'],
         ];

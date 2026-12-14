@@ -4,7 +4,6 @@
     $rp = fn ($n) => 'Rp'.number_format((float) $n, 0, ',', '.');
     $wa = 'https://wa.me/'.$wisma['whatsapp'].'?text='.rawurlencode('Halo Wisma Trans, saya ingin menanyakan ketersediaan kamar'.($cari->aktif() ? ' untuk '.$cari->rentang() : '').'.');
     $jumlahKamar = $tipe->sum(fn ($t) => $t->rooms->count());
-    $adaPilihan = $ringkasan['jumlah'] > 0;
     // Latar kepala halaman: semua foto di public/ds/img/kamar (urut nama berkas), bergantian; cadangan kamar-hotel.jpg
     $latar = collect(glob(public_path('ds/img/kamar/*')) ?: [])
         ->filter(fn ($f) => in_array(strtolower(pathinfo($f, PATHINFO_EXTENSION)), ['jpg', 'jpeg', 'png', 'webp'], true))
@@ -14,7 +13,7 @@
     }
 @endphp
 
-<div @class(['animate-wt-masuk', 'pb-36 md:pb-28' => $adaPilihan])
+<div class="animate-wt-masuk"
      x-data="cariKamar(@js(['hariIni' => today()->toDateString(), 'masuk' => $cari->masuk?->toDateString(), 'keluar' => $cari->keluar?->toDateString(), 'kamar' => $susunanTamu, 'batasTamu' => $batasTamu]))"
      @resize.window.debounce.150ms="lebar = window.innerWidth">
 
@@ -99,6 +98,24 @@
             <span class="text-xs text-ink-500">Harga per kamar per malam, termasuk pajak &amp; sarapan</span>
         </div>
 
+        @if ($pesanLagi)
+            {{-- Tamu langganan: tipe dan jenis kasur kamar terakhir yang ditempati, ke halaman detail dengan kasur itu ditandai --}}
+            <section class="mb-5 flex items-center gap-4 rounded-xl border border-cream-300 bg-cream-50 p-3 pr-4 shadow-wt-xs sm:p-4" aria-label="Pesan lagi" data-pesan-lagi>
+                <div class="h-16 w-20 flex-none overflow-hidden rounded-lg bg-cream-200 sm:h-[72px] sm:w-24">
+                    @if ($pesanLagi['foto'])
+                        <img src="{{ $pesanLagi['foto'] }}" alt="Foto {{ $pesanLagi['tipe']->name }}" loading="lazy" class="h-full w-full object-cover">
+                    @else
+                        <span class="flex h-full w-full items-center justify-center text-clay-600" aria-hidden="true"><x-tamu.ikon nama="kasur" ukuran="24" /></span>
+                    @endif
+                </div>
+                <div class="min-w-0 flex-1">
+                    <div class="font-display text-[15px] font-bold text-ink-900">Pesan lagi {{ $pesanLagi['tipe']->name }} · {{ $pesanLagi['kasur'] }}</div>
+                    <div class="mt-0.5 text-[13px] text-ink-500">Terakhir menginap {{ $pesanLagi['terakhir'] }}</div>
+                </div>
+                <a href="{{ $pesanLagi['url'] }}" class="wt-btn-primary h-10 flex-none px-4 text-xs tracking-[.08em]" data-tombol-pesan-lagi>Pesan lagi</a>
+            </section>
+        @endif
+
         @if ($semuaPenuh)
             <div class="mb-5 rounded-md border border-cream-300 bg-cream-200 px-5 py-5 sm:px-6" wire:loading.remove wire:target="cek">
                 <p class="m-0 font-semibold text-ink-900">Semua kamar penuh untuk {{ $cari->rentang() }}.</p>
@@ -106,7 +123,7 @@
                 <div class="mt-4 flex flex-wrap gap-2.5">
                     <button type="button" @click="ubahTanggal()" class="wt-btn-primary h-10 px-5 text-xs tracking-[.08em]">Ubah tanggal</button>
                     <a href="{{ $wa }}" target="_blank" rel="noopener" class="wt-btn-outline h-10 gap-2 px-5 text-xs tracking-[.08em]">
-                        <img src="{{ asset('ds/icons/whatsapp.svg') }}" alt="" width="16" height="16">Hubungi via WhatsApp
+                        <x-tamu.ikon nama="whatsapp" ukuran="18" />Hubungi via WhatsApp
                     </a>
                 </div>
             </div>
@@ -171,37 +188,42 @@
             @endfor
         </div>
 
-        {{-- Kartu tipe kamar: badge karakter, info ringkas di tengah, harga + jenis kasur + satu tombol di kanan.
-             Urut: muat, perlu extra bed, lalu tidak muat (diredupkan, tersembunyi di balik "Tampilkan n tipe lain"). --}}
-        @php $jumlahTidakMuat = $tipe->where('cocok', \App\Models\RoomType::TIDAK_MUAT)->count(); @endphp
-        <div wire:loading.remove wire:target="cek" class="flex flex-col gap-5" x-data="{ lainTerbuka: false }">
+        {{-- Kartu tipe kamar: info ringkas di tengah, harga + jenis kasur + satu tombol di kanan. Setelah pencarian, tipe termurah
+             yang memuat semua tamu dalam 1 kamar diberi penanda biru "Cocok untuk ..." dan naik ke urutan pertama (DaftarKamar::penandaCocok).
+             Sisanya urut termurah, habis di bawah. Semua tipe tampil normal walau tidak muat semua tamu dalam 1 kamar (tamu bisa
+             memesan beberapa kamar; kecukupan diperiksa di bar pilihan dan halaman pemesan). Kartu habis cukup bertanda teks:
+             lencana netral di atas judul, tombol "Penuh", dan kasur habis tercoret. --}}
+        <div wire:loading.remove wire:target="cek" class="flex flex-col gap-5">
             @forelse ($tipe as $t)
                 @php
                     $urlDetail = route('kamar.tipe', ['kode' => Str::lower($t->code)] + $queryCari);
                     $fasilitas = $t->facilities;
-                    $vip = Str::upper($t->code) === 'VIP';
-                    $badge = $t->badge();
-                    $tidakMuat = $t->cocok === \App\Models\RoomType::TIDAK_MUAT;
-                    $redup = $t->habis || $tidakMuat;
+                    $cocokSusunan = $penanda && $penanda['id'] === $t->id;
+                    $redup = $t->habis;
                 @endphp
-                <article wire:key="tipe-{{ $t->id }}" data-tipe-kamar="{{ $t->code }}" data-cocok="{{ $t->cocok }}" @if ($tidakMuat) x-show="lainTerbuka" x-cloak @endif
-                         @class(['group/kartu relative grid overflow-hidden rounded-lg border bg-cream-50 shadow-wt-xs transition-shadow duration-200 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]',
-                             'border-sand-300' => $vip, 'border-cream-300' => ! $vip, 'hover:shadow-wt-lg' => ! $redup])>
-                    @if ($vip)
-                        <span class="absolute inset-x-0 top-0 z-20 h-[3px] bg-sand-300" aria-hidden="true"></span>
-                    @endif
-                    <x-tamu.galeri :tipe="$t" :tautan="$urlDetail" :redup="$redup" zoom :class="Arr::toCssClasses(['aspect-[16/10] lg:aspect-auto lg:min-h-[260px]', 'opacity-60' => $redup])" />
+                {{-- Seluruh kartu menuju halaman detail (seperti foto, judul, dan "Lihat detail"). Klik pada tautan/tombol di dalamnya
+                     tetap menjalankan aksinya sendiri; teks yang sedang diblok tidak memicu pindah halaman; Ctrl/Cmd+klik membuka tab baru.
+                     Untuk keyboard dan pembaca layar tetap lewat tautan judul dan "Lihat detail & foto". --}}
+                <article wire:key="tipe-{{ $t->id }}" data-tipe-kamar="{{ $t->code }}" 
+                         data-kartu-tautan="{{ $urlDetail }}"
+                         @click="if (! $event.target.closest('a, button, input, select, textarea, label') && ! String(window.getSelection()).trim()) { ($event.ctrlKey || $event.metaKey) ? window.open($el.dataset.kartuTautan, '_blank') : (window.location.href = $el.dataset.kartuTautan) }"
+                         @if ($cocokSusunan) data-cocok-susunan @endif
+                         @class(['group/kartu relative grid cursor-pointer overflow-hidden rounded-lg bg-cream-50 shadow-wt-xs transition-shadow duration-200 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]',
+                             'border-2 border-aksen-700' => $cocokSusunan, 'border border-cream-300' => ! $cocokSusunan, 'hover:shadow-wt-lg' => ! $redup])>
+                    <x-tamu.galeri :tipe="$t" :tautan="$urlDetail" zoom class="aspect-[16/10] lg:aspect-auto lg:min-h-[260px]" />
 
                     <div class="flex min-w-0 flex-col p-5 sm:p-6 lg:flex-row lg:gap-7">
-                        <div @class(['min-w-0 flex-1', 'opacity-60' => $redup])>
-                            @if ($badge)
-                                <span @class(['mb-2 inline-flex rounded-full px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-[.16em]',
-                                    'bg-brown-800 text-sand-300' => $vip, 'bg-cream-200 text-clay-600' => ! $vip]) data-badge-tipe>{{ $badge }}</span>
+                        <div class="min-w-0 flex-1">
+                            @if ($redup)
+                                <span class="mb-2 inline-flex rounded-full border border-cream-300 bg-cream-100 px-2.5 py-1 text-[11px] font-semibold text-ink-500" data-lencana-tidak-tersedia>Habis di tanggal ini</span>
+                            @endif
+                            @if ($cocokSusunan)
+                                <span class="mb-2 inline-flex rounded-full bg-aksen-700 px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-[.16em] text-white" data-penanda-cocok>{{ $penanda['teks'] }}</span>
                             @endif
                             <h3 class="m-0 font-display text-lg font-extrabold uppercase leading-snug tracking-[.04em]">
                                 <a href="{{ $urlDetail }}" class="text-ink-900 hover:text-clay-600 hover:no-underline">{{ $t->name }}</a>
                             </h3>
-                            {{-- Hanya paragraf pertama; deskripsi lengkap di "Tentang kamar" halaman detail --}}
+                            {{-- Hanya paragraf pertama; deskripsi lengkap di bawah judul halaman detail --}}
                             @if ($singkat = $t->deskripsiSingkat())
                                 <p class="mb-0 mt-1.5 line-clamp-3 text-sm leading-relaxed text-ink-500">{{ $singkat }}</p>
                             @endif
@@ -209,6 +231,9 @@
                                 <span class="inline-flex items-center gap-1.5"><x-tamu.ikon nama="orang" ukuran="16" class="text-clay-600" />Maks. {{ \App\Models\RoomType::teksBatas($t->kapasitas) }}</span>
                                 @if ($t->barisKasur)
                                     <span class="inline-flex items-center gap-1.5"><x-tamu.ikon nama="kasur" ukuran="16" class="text-clay-600" />{{ count($t->barisKasur) }} pilihan kasur</span>
+                                @endif
+                                @if ($luas = $t->luasTeks())
+                                    <span class="inline-flex items-center gap-1.5" data-luas-kamar><x-tamu.ikon nama="luas" ukuran="16" class="text-clay-600" />{{ $luas }}</span>
                                 @endif
                             </div>
                             @if ($fasilitas->isNotEmpty())
@@ -233,20 +258,13 @@
                                 <span @class(['font-display text-[24px] font-extrabold leading-tight tabular-nums', 'text-ink-500' => $redup, 'text-clay-600' => ! $redup])>{{ $rp($t->base_price) }}</span>
                                 <span class="text-xs text-ink-500">/ malam</span>
                             </div>
-                            {{-- Sisa tipe ini untuk tanggal yang dipilih tinggal 1-2 (penuh memakai tampilan Penuh yang sudah ada) --}}
-                            @if ($cari->aktif() && ! $t->habis && ! $tidakMuat)
-                                <x-tamu.lencana-sisa :sisa="$t->sisaTipe" class="mt-1 self-start" />
-                            @endif
                             @if ($t->diKeranjang > 0)
                                 <span class="mt-1 text-xs font-semibold text-clay-600" data-di-keranjang>{{ $t->diKeranjang }} kamar di keranjang · {{ $rp((float) $t->base_price * $t->diKeranjang * max(1, $cari->malam())) }}</span>
                             @endif
 
                             <ul class="m-0 mt-3.5 flex list-none flex-col gap-2 border-t border-cream-300 p-0 pt-3.5 text-[13px]" data-kasur-kartu>
                                 @foreach ($t->barisKasur as $k)
-                                    @php
-                                        $kasurTidakMuat = $k['cocok'] === \App\Models\RoomType::TIDAK_MUAT;
-                                        $kasurRedup = $kasurTidakMuat || $k['sisa'] === 0;
-                                    @endphp
+                                    @php $kasurRedup = $k['sisa'] === 0; @endphp
                                     <li class="flex items-start gap-2" data-kasur="{{ $k['kode'] }}" data-cocok="{{ $k['cocok'] }}">
                                         <x-tamu.ikon nama="kasur" ukuran="14" @class(['mt-0.5 flex-none', 'text-clay-600' => ! $kasurRedup, 'text-ink-500 opacity-60' => $kasurRedup]) />
                                         <span class="min-w-0 flex-1">
@@ -255,9 +273,7 @@
                                                 <span class="block whitespace-nowrap text-[11px] leading-tight text-ink-500" data-perlu-extra>perlu extra bed</span>
                                             @endif
                                         </span>
-                                        @if ($kasurTidakMuat)
-                                            <span class="flex-none text-xs text-ink-500 opacity-70" data-kasur-tidak-muat>Tidak muat</span>
-                                        @elseif ($k['sisa'] === 0)
+                                        @if ($k['sisa'] === 0)
                                             <span class="flex-none text-xs text-ink-500 line-through opacity-60" data-sisa-kasur="0">Habis</span>
                                         @elseif ($k['sisa'] !== null && $k['sisa'] <= 2)
                                             {{-- Angka sisa hanya bila tinggal 1-2 --}}
@@ -268,9 +284,7 @@
                             </ul>
 
                             <div class="mt-4 flex flex-col lg:mt-auto lg:pt-4">
-                                @if ($tidakMuat)
-                                    <button type="button" disabled class="h-11 w-full cursor-not-allowed rounded border border-cream-300 bg-cream-200 px-3 text-xs font-semibold text-ink-500" data-tipe-tidak-muat>{{ $teksTidakMuat }}</button>
-                                @elseif (! $cari->aktif())
+                                @if (! $cari->aktif())
                                     <button type="button" @click="ubahTanggal()" class="wt-btn-primary h-11 w-full px-4 text-xs tracking-[.08em]" data-pilih-tanggal>Pilih tanggal dulu</button>
                                     <span class="mt-1.5 text-center text-[11px] text-ink-500">Pilih tanggal untuk cek ketersediaan</span>
                                 @elseif ($t->habis)
@@ -288,13 +302,6 @@
                 <div class="rounded-md border border-cream-300 bg-cream-50 px-6 py-12 text-center text-ink-500">Belum ada kamar yang dapat dipesan online. Silakan hubungi kami.</div>
             @endforelse
 
-            @if ($jumlahTidakMuat > 0)
-                <button type="button" @click="lainTerbuka = ! lainTerbuka" :aria-expanded="lainTerbuka"
-                        class="mx-auto inline-flex h-11 items-center gap-2 rounded-full border border-cream-300 bg-cream-50 px-5 text-[13px] font-semibold text-brown-800 hover:bg-cream-200" data-tampilkan-tipe-lain>
-                    <span x-text="lainTerbuka ? 'Sembunyikan tipe yang tidak muat' : @js('Tampilkan '.$jumlahTidakMuat.' tipe lain')">Tampilkan {{ $jumlahTidakMuat }} tipe lain</span>
-                    <img src="{{ asset('ds/icons/chevron-up.svg') }}" alt="" width="12" height="12" class="opacity-60 transition-transform" :class="lainTerbuka ? '' : 'rotate-180'">
-                </button>
-            @endif
         </div>
 
         {{-- Informasi dan jalur instansi --}}
@@ -360,7 +367,9 @@
                         @endforeach
                     </ul>
                     <div class="mt-6 flex w-full flex-col items-stretch gap-3 sm:items-start lg:mt-auto lg:pt-6">
-                        <a href="{{ route('instansi') }}" class="inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-clay-500 px-4 font-display text-xs font-semibold uppercase tracking-[.05em] text-cream-50 sm:gap-2 sm:px-5 sm:tracking-[.1em] hover:bg-clay-600 hover:text-cream-50 hover:no-underline" data-ajukan-instansi>
+                        {{-- Tamu belum masuk: jendela masuk konteks instansi (MasukInstansi), kembali ke /instansi dengan tanggal, kamar, dan tamu yang dipilih --}}
+                        @php $qInstansi = $cari->aktif() ? \App\Support\MasukInstansi::query($cari->masuk->toDateString(), $cari->keluar->toDateString(), $cari->kamar) : []; @endphp
+                        <a href="{{ route('instansi', $qInstansi) }}"{!! \App\Support\MasukInstansi::klik($qInstansi) !!} class="inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-clay-500 px-4 font-display text-xs font-semibold uppercase tracking-[.05em] text-cream-50 sm:gap-2 sm:px-5 sm:tracking-[.1em] hover:bg-clay-600 hover:text-cream-50 hover:no-underline" data-ajukan-instansi>
                             Ajukan pemesanan instansi<x-tamu.ikon nama="kanan" ukuran="16" />
                         </a>
                         <a href="{{ route('cek') }}" class="text-center text-[13px] text-sand-300 underline underline-offset-2 hover:text-cream-50 sm:text-left">Sudah mengajukan? Cek status pengajuan</a>

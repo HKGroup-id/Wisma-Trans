@@ -41,7 +41,7 @@ class Service extends Model
     }
 
     /**
-     * Kolom is_recommended ditambahkan lewat SQL terpisah (database/sql/2026-11-08-menu-rekomendasi.sql). Selama belum
+     * Kolom is_recommended ditambahkan lewat SQL terpisah (database/sql/struktur.sql). Selama belum
      * dijalankan di sebuah basis data, tidak ada menu rekomendasi dan sakelarnya disembunyikan agar halaman tidak galat.
      */
     public static function adaPenandaRekomendasi(): bool

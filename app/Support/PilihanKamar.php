@@ -11,6 +11,9 @@ use Illuminate\Support\Str;
  * Pilihan kamar tamu di halaman /kamar dan detail tipe: jumlah kamar per tipe dan jenis kasur, dibawa di URL
  * (?pilih=FAM.king:1,VIP.king:1), lalu dipecah menjadi kamar fisik dan pembagian tamu per kamar.
  *
+ * Kapasitas memakai aturan total orang (RoomType::kapasitasKasur/muatBatas): tiap kamar minimal 1 dewasa, dewasa sampai
+ * dewasa maks kasurnya, dan dewasa + anak sampai total (anak boleh mengisi slot dewasa, anak maks = total - 1).
+ *
  * Kamar fisik selalu berurutan per tipe (urutan kemunculan tipe di pilihan) supaya nomor "Kamar n" sama dengan urutan baris
  * kamar yang dibuat ReservasiService::buatOnline.
  */
@@ -92,8 +95,9 @@ final class PilihanKamar
     }
 
     /**
-     * Pembagian tamu otomatis tanpa extra bed: kamar berkapasitas terbesar diisi lebih dulu. Tiap kamar mendapat satu dewasa
-     * dulu (anak selalu bersama dewasa), lalu sisa dewasa sampai batas dewasa kasurnya, lalu anak sampai batas anak kamar itu.
+     * Pembagian tamu otomatis tanpa extra bed: kamar berkapasitas terbesar (total orang) diisi lebih dulu. Tiap kamar mendapat
+     * satu dewasa dulu (anak selalu bersama dewasa), lalu sisa dewasa sampai dewasa maks kasurnya, lalu anak sampai total
+     * orang kamar itu (anak boleh mengisi slot dewasa yang kosong).
      * Tamu yang tidak tertampung tidak dibagi; status() melaporkannya.
      *
      * @param  list<array{tipe: RoomType, kasur: string}>  $kamar
@@ -103,7 +107,7 @@ final class PilihanKamar
     {
         $hasil = array_fill(0, count($kamar), ['dewasa' => 0, 'anak' => 0]);
         $kap = array_map(fn ($k) => $k['tipe']->kapasitasKasur($k['kasur']), $kamar);
-        $urut = collect($kap)->map(fn ($c, $i) => [-$c['dewasa'], -$c['anak'], $i])->sort()->keys()->all();
+        $urut = collect($kap)->map(fn ($c, $i) => [-$c['total'], -$c['dewasa'], $i])->sort()->keys()->all();
 
         foreach ($urut as $i) {
             if ($dewasa > 0) {
@@ -122,7 +126,7 @@ final class PilihanKamar
             if ($hasil[$i]['dewasa'] === 0) {
                 continue;
             }
-            $n = min($anak, $kap[$i]['anak'] - $hasil[$i]['anak']);
+            $n = min($anak, $kap[$i]['total'] - $hasil[$i]['dewasa'] - $hasil[$i]['anak']);
             if ($n > 0) {
                 $hasil[$i]['anak'] += $n;
                 $anak -= $n;
@@ -150,9 +154,9 @@ final class PilihanKamar
         $urutKamar = collect($kamar)->map(function ($k, $i) {
             $c = $k['tipe']->kapasitasKasur($k['kasur']);
 
-            return [-$c['dewasa'], -$c['anak'], $i];
+            return [-$c['total'], -$c['dewasa'], $i];
         })->sort()->keys()->all();
-        $urutTamu = collect($susunan)->map(fn ($s, $i) => [-$s['dewasa'], -$s['anak'], $i])->sort()->keys()->values()->all();
+        $urutTamu = collect($susunan)->map(fn ($s, $i) => [-($s['dewasa'] + $s['anak']), -$s['dewasa'], $i])->sort()->keys()->values()->all();
         $muat = function (int $i, array $s) use ($kamar, $extraTersedia) {
             $perlu = $kamar[$i]['tipe']->extraPerlu($kamar[$i]['kasur'], $s['dewasa'], $s['anak']);
 
@@ -196,7 +200,7 @@ final class PilihanKamar
      * yang muat tanpa extra bed dan masih tersisa (kasur terkecil yang muat bila harga sama). Null bila ada kamar yang
      * tidak kebagian.
      *
-     * @param  list<array{kode: string, kasur: string, harga: float, dewasa: int, anak: int, sisa: int, sisaTipe: int}>  $opsi
+     * @param  list<array{kode: string, kasur: string, harga: float, dewasa: int, anak: int, total: int, sisa: int, sisaTipe: int}>  $opsi
      * @param  list<array{dewasa: int, anak: int}>  $susunan
      * @return list<array{kode: string, kasur: string, jumlah: int}>|null
      */
@@ -226,10 +230,11 @@ final class PilihanKamar
     {
         $sisa = collect($opsi)->mapWithKeys(fn ($o) => [$o['kode'].'.'.$o['kasur'] => $o['sisa']])->all();
         $sisaTipe = collect($opsi)->mapWithKeys(fn ($o) => [$o['kode'] => $o['sisaTipe']])->all();
-        $urutOpsi = collect($opsi)->sortBy(fn ($o) => [$o['harga'], $o['dewasa'], $o['anak']])->values();
-        $muat = fn ($o, $s) => $s['dewasa'] <= $o['dewasa'] && $s['anak'] <= $o['anak'];
+        $urutOpsi = collect($opsi)->sortBy(fn ($o) => [$o['harga'], RoomType::totalBatas($o), $o['dewasa']])->values();
+        // Muat tanpa extra bed menurut aturan total orang (minimal 1 dewasa, dewasa <= dewasa maks, dewasa + anak <= total)
+        $muat = fn ($o, $s) => RoomType::muatBatas($o, $s['dewasa'], $s['anak']);
         $hasil = [];
-        foreach (collect($susunan)->sortBy(fn ($s) => [$urutOpsi->filter(fn ($o) => $muat($o, $s))->count(), -$s['dewasa'], -$s['anak']]) as $i => $s) {
+        foreach (collect($susunan)->sortBy(fn ($s) => [$urutOpsi->filter(fn ($o) => $muat($o, $s))->count(), -($s['dewasa'] + $s['anak']), -$s['dewasa']]) as $i => $s) {
             $o = $urutOpsi->first(fn ($o) => $muat($o, $s) && $sisa[$o['kode'].'.'.$o['kasur']] > 0 && $sisaTipe[$o['kode']] > 0);
             if (! $o) {
                 return null;
@@ -279,11 +284,12 @@ final class PilihanKamar
 
     /**
      * Kombinasi kamar termurah yang menampung semua tamu (tombol "Isi otomatis termurah"), paling banyak MAKS_KAMAR kamar.
-     * Pemrograman dinamis atas sisa tamu (dewasa, anak): tiap kamar diisi 1..batas dewasa kasurnya dan anak sampai batas anaknya.
-     * Jatah kamar per tipe dibagi ke jenis kasurnya mulai dari yang terbesar, sehingga tidak melebihi sisa tipe.
+     * Pemrograman dinamis atas sisa tamu (dewasa, anak): tiap kamar diisi 1..dewasa maks kasurnya, lalu anak sampai total
+     * orang kamar itu (anak boleh mengisi slot dewasa; tiap kamar minimal 1 dewasa). Jatah kamar per tipe dibagi ke jenis
+     * kasurnya mulai dari yang terbesar, sehingga tidak melebihi sisa tipe.
      * Bila harga sama, kamar paling sedikit menang. Null bila sisa kamar tidak cukup.
      *
-     * @param  list<array{kode: string, kasur: string, harga: float, dewasa: int, anak: int, sisa: int, sisaTipe: int}>  $opsi
+     * @param  list<array{kode: string, kasur: string, harga: float, dewasa: int, anak: int, total: int, sisa: int, sisaTipe: int}>  $opsi
      * @return list<array{kode: string, kasur: string, jumlah: int}>|null
      */
     public static function termurah(array $opsi, int $dewasa, int $anak): ?array
@@ -292,7 +298,7 @@ final class PilihanKamar
         $salinan = [];
         foreach (collect($opsi)->groupBy('kode') as $kelompok) {
             $jatah = (int) $kelompok->first()['sisaTipe'];
-            foreach ($kelompok->sortBy(fn ($o) => [-$o['dewasa'], -$o['anak']]) as $o) {
+            foreach ($kelompok->sortBy(fn ($o) => [-RoomType::totalBatas($o), -$o['dewasa']]) as $o) {
                 $n = min($o['sisa'], $jatah, PencarianInap::MAKS_KAMAR);
                 $jatah -= $n;
                 for ($i = 0; $i < $n; $i++) {
@@ -312,7 +318,7 @@ final class PilihanKamar
                     continue;
                 }
                 for ($x = min($d, $o['dewasa']); $x >= 1; $x--) {
-                    $y = min($a, $o['anak']);
+                    $y = min($a, RoomType::totalBatas($o) - $x);
                     $k = ($d - $x).','.($a - $y);
                     $calon = [$biaya + $o['harga'], $n + 1, [...$jejak, $j]];
                     if (! isset($baru[$k]) || [$calon[0], $calon[1]] < [$baru[$k][0], $baru[$k][1]]) {
@@ -336,6 +342,36 @@ final class PilihanKamar
     }
 
     /** "2 dewasa · 2 anak" atau "2 dewasa"; pemisah lain misalnya ", " untuk "2 dewasa, 2 anak". */
+    /**
+     * Berapa kamar lagi (setipe dan sekasur dengan $contoh) yang dibutuhkan agar $dewasa dan $anak tertampung di $kamar,
+     * memakai pembagian otomatis yang sama dengan bar pilihan (bagiOtomatis + status, tanpa extra bed). 0 bila sudah cukup,
+     * null bila sampai MAKS_KAMAR kamar pun belum cukup.
+     *
+     * @param  list<array{tipe: RoomType, kasur: string}>  $kamar
+     * @param  array{tipe: RoomType, kasur: string}  $contoh
+     */
+    public static function kamarKurang(array $kamar, array $contoh, int $dewasa, int $anak): ?int
+    {
+        for ($n = 0; count($kamar) + $n <= PencarianInap::MAKS_KAMAR; $n++) {
+            $coba = array_merge($kamar, array_fill(0, $n, $contoh));
+            if (self::status(self::bagiOtomatis($coba, $dewasa, $anak), $dewasa, $anak)['lengkap']) {
+                return $n;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Pesan kamar belum cukup (bar pilihan dan halaman pemesan): "Kamar yang dipilih belum cukup untuk 4 dewasa + 2 anak.
+     * Tambah 1 kamar lagi." Tanpa jumlah ($kurang null) hanya kalimat pertama.
+     */
+    public static function teksKamarKurang(int $dewasa, int $anak, ?int $kurang): string
+    {
+        return 'Kamar yang dipilih belum cukup untuk '.RoomType::teksSusunan(['dewasa' => $dewasa, 'anak' => $anak]).'.'
+            .($kurang ? " Tambah {$kurang} kamar lagi." : '');
+    }
+
     public static function teksTamu(int $dewasa, int $anak, string $pemisah = ' · '): string
     {
         return $dewasa.' dewasa'.($anak > 0 ? $pemisah.$anak.' anak' : '');
@@ -365,13 +401,13 @@ final class PilihanKamar
             array_values($susunan), array_keys(array_values($susunan)));
     }
 
-    /** Daya tampung kasur untuk tamu: "2 dewasa + 2 anak". */
+    /** Daya tampung kasur untuk tamu: "3 orang (dewasa maks. 2)". */
     public static function teksKapasitas(RoomType $tipe, string $kasur): string
     {
         return $tipe->teksKapasitas($kasur);
     }
 
-    /** Teks kartu kasur: "Maks. 2 dewasa + 1 anak". */
+    /** Teks kartu kasur: "Maks. 3 orang (dewasa maks. 2)". */
     public static function teksMaks(RoomType $tipe, string $kasur): string
     {
         return 'Maks. '.$tipe->teksKapasitas($kasur);

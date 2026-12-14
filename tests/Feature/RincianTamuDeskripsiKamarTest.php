@@ -16,7 +16,7 @@ use Tests\TestCase;
 
 /**
  * Kotak Tamu di kartu "Pesan kamar" (baris utama dan rincian per kamar dari ?tamu=), rincian yang sama di kartu Pesanan Anda,
- * dan deskripsi tipe kamar: paragraf pertama di kartu, semua paragraf di "Tentang kamar".
+ * dan deskripsi tipe kamar: paragraf pertama di kartu, semua paragraf di bawah judul halaman detail (bagian Fasilitas kamar tanpa teks deskripsi).
  */
 class RincianTamuDeskripsiKamarTest extends TestCase
 {
@@ -81,7 +81,7 @@ class RincianTamuDeskripsiKamarTest extends TestCase
             ->test(PesanKamar::class, ['kode' => 'dlx'])->assertSee('1 kamar · 2 dewasa')->assertDontSee('data-rincian-tamu', false);
     }
 
-    public function test_RT04_deskripsi_paragraf_pertama_di_kartu_semua_paragraf_di_tentang_kamar(): void
+    public function test_RT04_deskripsi_paragraf_pertama_di_kartu_semua_paragraf_di_bawah_judul_tentang_hanya_fasilitas(): void
     {
         $pertama = 'Kamar nyaman dan bersih untuk istirahat setelah perjalanan dinas atau liburan singkat. Pilihan tepat dengan harga terbaik.';
         RoomType::where('code', 'STD')->update(['description' => $pertama."\r\n\r\nParagraf kedua tentang kasur & <b>kapasitas</b>.\n\n\n  Paragraf ketiga tentang lokasi.  "]);
@@ -94,12 +94,18 @@ class RincianTamuDeskripsiKamarTest extends TestCase
         // Kartu di daftar kamar: hanya paragraf pertama
         Livewire::test(DaftarKamar::class)->assertSee($pertama)->assertDontSee('Paragraf kedua')->assertDontSee('Paragraf ketiga');
 
-        // Tentang kamar: semua paragraf, masing-masing <p>, HTML di-escape
+        // Detail: semua paragraf berurutan di bawah judul (HTML di-escape); bagian Fasilitas kamar hanya ubin fasilitas, tanpa teks diulang
         $html = Livewire::test(DetailKamar::class, ['kode' => 'std'])->html();
-        $tentang = Str::before(Str::after($html, 'data-deskripsi-kamar'), '</div>');
-        $this->assertSame(3, substr_count($tentang, '<p '));
-        $this->assertStringContainsString('Paragraf kedua tentang kasur &amp; &lt;b&gt;kapasitas&lt;/b&gt;.', $tentang);
+        $pembuka = Str::before(Str::after($html, 'data-pembuka-kamar>'), '</div>');
+        $this->assertSame(3, substr_count($pembuka, '<p '));
+        $this->assertTrue(strpos($pembuka, $pertama) < strpos($pembuka, 'Paragraf kedua tentang kasur &amp; &lt;b&gt;kapasitas&lt;/b&gt;.'));
+        $this->assertTrue(strpos($pembuka, 'Paragraf kedua') < strpos($pembuka, 'Paragraf ketiga tentang lokasi.'));
+        $this->assertSame(1, substr_count($html, $pertama));
         $this->assertStringNotContainsString('<b>kapasitas</b>', $html);
-        $this->assertStringContainsString('<p class="m-0 whitespace-pre-line">Paragraf ketiga tentang lokasi.</p>', $tentang);
+        $this->assertStringNotContainsString('data-deskripsi-kamar', $html);
+        $this->assertStringNotContainsString('data-baca-selengkapnya', $html);
+        $tentang = Str::before(Str::after($html, 'data-tentang-kamar'), '</section>');
+        $this->assertStringContainsString('data-fasilitas-kamar', $tentang);
+        $this->assertStringNotContainsString('Paragraf', $tentang);
     }
 }

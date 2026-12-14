@@ -22,7 +22,7 @@ class Payment extends Model
     protected $fillable = [
         'payment_code', 'invoice_id', 'billing_statement_id', 'transaction_type', 'payment_purpose', 'amount',
         'method', 'channel', 'status', 'paid_at', 'midtrans_order_id', 'midtrans_transaction_id',
-        'gateway_response', 'received_by', 'note',
+        'gateway_response', 'received_by', 'refund_bank_name', 'refund_account_number', 'refund_account_name', 'note',
     ];
 
     protected function casts(): array
@@ -39,6 +39,9 @@ class Payment extends Model
     public const TUJUAN = [
         'down_payment' => 'Uang muka', 'settlement' => 'Pelunasan', 'service' => 'Layanan', 'hall' => 'Aula', 'other' => 'Lainnya',
     ];
+
+    /** Status pengembalian dana yang tidak dilanjutkan (refund expired lewat PembayaranService::hanguskanRefund). */
+    public const TIDAK_DIKEMBALIKAN = 'Dana tidak dikembalikan';
 
     public const STATUS = [
         'pending' => 'Menunggu', 'success' => 'Berhasil', 'failed' => 'Gagal', 'expired' => 'Kedaluwarsa',
@@ -85,6 +88,24 @@ class Payment extends Model
         }
 
         return self::METHODS[$this->method] ?? (string) $this->method;
+    }
+
+    /**
+     * Label status untuk lencana: refund pending "Menunggu dikembalikan", refund yang tidak dilanjutkan "Dana tidak
+     * dikembalikan" (catatan lama "Tidak diambil" ikut dikenali); selain itu STATUS.
+     */
+    public function labelStatus(): string
+    {
+        if ($this->transaction_type === 'refund' && $this->status === 'pending') {
+            return 'Menunggu dikembalikan';
+        }
+        $note = (string) $this->note;
+        if ($this->transaction_type === 'refund' && $this->status === 'expired'
+            && (str_contains($note, '· '.self::TIDAK_DIKEMBALIKAN.',') || str_contains($note, '· Tidak diambil,'))) {
+            return self::TIDAK_DIKEMBALIKAN;
+        }
+
+        return self::STATUS[$this->status] ?? (string) $this->status;
     }
 
     /** Jumlah bertanda: refund negatif. */

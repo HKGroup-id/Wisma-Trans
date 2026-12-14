@@ -137,6 +137,7 @@ class DashboardPeranTest extends TestCase
     {
         $nasi = Service::create(['code' => 'F-NGK', 'name' => 'Nasi Goreng Kampung', 'category' => 'fnb', 'menu_group' => 'Makanan Utama',
             'department' => 'fnb', 'unit' => 'porsi', 'price' => 35000, 'is_active' => true]);
+        $this->pastikanTamuMasuk();
         $this->postJson(route('resto.pesan'), ['items' => [['id' => $nasi->id, 'qty' => 1]], 'name' => 'Dian Permata', 'phone' => '081234567890',
             'serving_type' => 'dine_in', 'metode' => 'bca_va'])->assertOk();
 

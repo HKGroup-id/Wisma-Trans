@@ -44,8 +44,8 @@
         <x-staf.field nama="code" label="Kode">
             <input type="text" x-model="isi.code" readonly class="wt-input font-mono text-[13px]">
         </x-staf.field>
-        <x-staf.field nama="name" label="Nama tampilan">
-            <input type="text" name="name" x-model="isi.name" @input="hapus('name')" maxlength="50" data-fokus class="wt-input" :class="pesan('name') && 'is-invalid'">
+        <x-staf.field nama="name" label="Nama tampilan" wajib>
+            <input type="text" name="name" x-model="isi.name" @input="hapus('name')" maxlength="50" data-fokus aria-required="true" class="wt-input" :class="pesan('name') && 'is-invalid'">
         </x-staf.field>
     </x-staf.panel>
 </div>

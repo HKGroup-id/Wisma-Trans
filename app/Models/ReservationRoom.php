@@ -66,6 +66,25 @@ class ReservationRoom extends Model
             ->whereNotNull('service_start_date')->where('status', '!=', 'cancelled');
     }
 
+    /** Status baris yang masuk tagihan kamar (NotaService::susunKamar, FolioService::rincian, uang muka instansi). */
+    public const DITAGIH = ['booked', 'checked_in', 'checked_out', 'moved'];
+
+    /**
+     * Baris yang dilepas FO karena tamu rombongan tidak datang (ReservasiService::lepasKamar): dibatalkan dan kamarnya
+     * bebas, tetapi malamnya (sampai porsi uang muka) tetap ditagih. Penanda: actual_check_out_at = waktu dilepas
+     * (baris batal biasa tidak pernah mengisinya).
+     */
+    public function dilepas(): bool
+    {
+        return $this->status === 'cancelled' && $this->actual_check_out_at !== null;
+    }
+
+    /** Baris yang ikut ditagih: status DITAGIH, atau baris yang dilepas. */
+    public function ditagih(): bool
+    {
+        return in_array($this->status, self::DITAGIH, true) || $this->dilepas();
+    }
+
     public function malam(): int
     {
         return (int) $this->check_in_date->diffInDays($this->check_out_date);

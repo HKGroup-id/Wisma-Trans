@@ -79,10 +79,10 @@ class UbahTanggalTest extends TestCase
         $this->assertSame('2026-11-05', $a->fresh()->masuk()->toDateString());
 
         Carbon::setTestNow('2026-11-03 14:01:00');
-        $this->galat(fn () => $this->ubah($b, '2026-11-05', '2026-11-07'), 'Batas ubah tanggal sudah lewat (Selasa, 3 Nov 2026 pukul 14.00 WITA). Hubungi resepsionis.');
+        $this->galat(fn () => $this->ubah($b, '2026-11-05', '2026-11-07'), 'Batas ubah tanggal sudah lewat (Selasa, 3 Nov 2026 pukul 14.00 WITA).');
         $this->assertSame('2026-11-04', $b->fresh()->masuk()->toDateString());
         $this->get($b->urlStatus())->assertOk()->assertDontSee('data-ubah-reservasi', false)
-            ->assertSee('Batas ubah tanggal (Selasa, 3 Nov 2026 pukul 14.00 WITA) sudah lewat.')->assertSee('Hubungi resepsionis');
+            ->assertSee('Batas ubah tanggal (Selasa, 3 Nov 2026 pukul 14.00 WITA) sudah lewat.')->assertDontSee('data-hubungi-resepsionis', false);
     }
 
     public function test_U02_batal_tepat_h_1_pukul_14_dikembalikan_penuh_14_01_tidak_dikembalikan(): void
@@ -107,6 +107,8 @@ class UbahTanggalTest extends TestCase
     public function test_U03_batal_tanpa_alasan_ditolak(): void
     {
         $r = $this->dibayar();
+        // Pemesan yang sudah mengonfirmasi nomor WhatsApp (AksesReservasi::verifikasiHp)
+        $this->konfirmasiHp($r);
         $this->get($r->urlStatus())->assertSee('Alasan pembatalan')->assertSee('placeholder="Tuliskan alasan pembatalan secara singkat"', false);
 
         $this->post(route('reservasi.batal', ['kode' => $r->reservation_code]), ['t' => $r->access_token, 'alasan' => '  '])
@@ -158,16 +160,19 @@ class UbahTanggalTest extends TestCase
     public function test_U07_halaman_tamu_hanya_ubah_tanggal_lalu_tambah_satu_malam(): void
     {
         $r = $this->dibayar();
+        // Pemesan yang sudah mengonfirmasi nomor WhatsApp (AksesReservasi::verifikasiHp)
+        $this->konfirmasiHp($r);
         $nota = $r->stayInvoice;
         [$totalLama, $dibayar, $dp] = [(float) $nota->total_amount, (float) $nota->paid_amount, (float) $r->dp_amount_required];
         $harga = (float) $r->rooms->first()->price_per_night;
         $rp = fn (float $n) => 'Rp'.number_format($n, 0, ',', '.');
 
-        // Kotak UBAH TANGGAL: tanpa pilihan tipe kamar dan jumlah tamu, diarahkan ke resepsionis
+        // Kotak UBAH TANGGAL: tanpa pilihan tipe kamar dan jumlah tamu
         $this->get($r->urlStatus())->assertOk()
             ->assertSeeInOrder(['Kelola reservasi', 'Ubah tanggal', 'Bisa diubah satu kali, paling lambat Selasa, 3 Nov 2026 pukul 14.00 WITA.', 'Lihat aturan',
                 'Paling lambat Selasa, 3 Nov 2026 pukul 14.00 WITA', 'Tanggal masuk baru paling lambat 4 Des 2026', 'Jumlah malam boleh ditambah, tidak bisa dikurangi',
-                'data-tombol-ubah-tanggal', 'Ganti tipe kamar atau jumlah tamu', 'Dilakukan oleh resepsionis sesuai ketersediaan kamar.', 'Hubungi resepsionis'], false)
+                'data-tombol-ubah-tanggal'], false)
+            ->assertDontSee('data-baris-kelola="tipe"', false)->assertDontSee('Ganti tipe kamar')
             ->assertDontSee('data-ubah-kamar', false)->assertDontSee('Tipe kamar dan jenis kasur');
 
         // Konfirmasi di halaman sebelum simpan
@@ -186,8 +191,8 @@ class UbahTanggalTest extends TestCase
         $this->assertSame($dibayar, (float) $nota->paid_amount);
         $this->assertSame($dp, (float) $r->dp_amount_required);
 
-        Http::assertSent(fn (Request $req) => str_contains($req['message'], '• Tanggal 4–6 Nov 2026 → 4–7 Nov 2026') && str_contains($req['message'], 'Menginap 4–7 Nov 2026 · 3 malam')
-            && str_contains($req['message'], 'Sisa '.$rp($totalLama + $harga - $dibayar).' dilunasi di resepsionis.'));
+        Http::assertSent(fn (Request $req) => str_contains($req['message'], "*PERUBAHAN*\n- Tanggal 4–6 Nov 2026 → 4–7 Nov 2026") && str_contains($req['message'], 'Tanggal: 4–7 Nov 2026 (3 malam)')
+            && str_contains($req['message'], 'Sisa pembayaran: '.$rp($totalLama + $harga - $dibayar).', dibayar di resepsionis'));
         Notification::assertSentOnDemand(PesanReservasi::class, fn (PesanReservasi $n, array $s, $tujuan) => $tujuan->routes['mail'] === 'rizky22@contoh.id'
             && $n->toMail($tujuan)->subject === 'Reservasi '.$r->reservation_code.' diubah');
     }
@@ -213,6 +218,8 @@ class UbahTanggalTest extends TestCase
     public function test_U09_kartu_ubah_tanggal_tombol_saat_boleh_dan_alasan_saat_tidak(): void
     {
         $r = $this->dibayar();
+        // Pemesan yang sudah mengonfirmasi nomor WhatsApp (AksesReservasi::verifikasiHp)
+        $this->konfirmasiHp($r);
         // Modal memakai kalender rentang (bahasa Indonesia) dengan batas tanggal, bukan input tanggal peramban
         $this->get($r->urlStatus())->assertOk()
             ->assertSee('data-tombol-ubah-tanggal', false)->assertSee('data-modal-ubah', false)->assertSee('role="dialog" aria-modal="true" aria-labelledby="ubah-tanggal-modal-judul"', false)
@@ -224,9 +231,9 @@ class UbahTanggalTest extends TestCase
         Carbon::setTestNow('2026-11-03 14:01:00');
         $this->get($r->urlStatus())->assertOk()->assertDontSee('data-modal-ubah', false)
             ->assertSee('Batas ubah tanggal (Selasa, 3 Nov 2026 pukul 14.00 WITA) sudah lewat.')->assertSee('Tidak tersedia')
-            // Tanpa daftar aturan dan tanpa tombol Ubah tanggal; tombol Hubungi resepsionis ke WhatsApp dengan kode reservasi
+            // Tanpa daftar aturan, tanpa tombol Ubah tanggal, dan tanpa tombol Hubungi resepsionis
             ->assertDontSee('data-aturan-ubah', false)->assertDontSee('data-tombol-ubah-tanggal', false)
-            ->assertSee('https://wa.me/6282292224111?text='.rawurlencode('Halo Wisma Trans, saya ingin mengubah tanggal reservasi '.$r->reservation_code.'.'), false);
+            ->assertDontSee('data-hubungi-resepsionis', false);
 
         // Sudah diubah sekali
         Carbon::setTestNow('2026-10-06 10:00:00');
@@ -239,6 +246,8 @@ class UbahTanggalTest extends TestCase
     public function test_U10_pratinjau_harga_dan_ketersediaan_tidak_menyimpan(): void
     {
         $r = $this->dibayar();
+        // Pemesan yang sudah mengonfirmasi nomor WhatsApp (AksesReservasi::verifikasiHp)
+        $this->konfirmasiHp($r);
         $total = (float) $r->stayInvoice->total_amount;
         $harga = (float) $r->rooms->first()->price_per_night;
         $log = $r->logs()->count();
@@ -270,6 +279,8 @@ class UbahTanggalTest extends TestCase
     public function test_U11_simpan_tetap_memakai_aturan_lama(): void
     {
         $r = $this->dibayar();
+        // Pemesan yang sudah mengonfirmasi nomor WhatsApp (AksesReservasi::verifikasiHp)
+        $this->konfirmasiHp($r);
 
         // Tanggal masuk baru di luar batas dan jumlah malam berkurang: pratinjau merah, simpan ditolak
         Livewire::test(UbahReservasi::class, ['reservasi' => $r])
@@ -287,14 +298,17 @@ class UbahTanggalTest extends TestCase
     public function test_U12_kartu_kelola_reservasi_tiga_baris_dan_tombol_ubah_tanggal_di_kartu_pembayaran_hilang(): void
     {
         $r = $this->dibayar();
+        // Pemesan yang sudah mengonfirmasi nomor WhatsApp (AksesReservasi::verifikasiHp)
+        $this->konfirmasiHp($r);
         $html = $this->get($r->urlStatus())->assertOk()
-            ->assertSeeInOrder(['data-baris-kelola="ubah"', 'data-baris-kelola="batal"', 'data-baris-kelola="tipe"'], false)
+            ->assertSeeInOrder(['data-baris-kelola="ubah"', 'data-baris-kelola="batal"'], false)
+            ->assertDontSee('data-baris-kelola="tipe"', false)
             // Baris Batalkan membuka modal pembatalan; teks alasan wajib hanya di modal
             ->assertSee('data-tombol-batal>Batalkan</button>', false)->assertSee('data-modal-batal', false)
             // Kartu pembayaran: tautan ke kartu Kelola, bukan tombol Ubah tanggal kedua
             ->assertSee('href="#kelola-reservasi"', false)->assertDontSee('bukaUbah', false)
             ->getContent();
-        $this->assertSame(3, substr_count($html, 'data-baris-kelola='));
+        $this->assertSame(2, substr_count($html, 'data-baris-kelola='));
         $this->assertSame(1, substr_count($html, 'data-tombol-ubah-tanggal'));
         preg_match('/<li id="batal-reservasi".*?<\/li>/s', $html, $baris);
         $this->assertStringNotContainsString('Alasan pembatalan wajib diisi', $baris[0] ?? 'tidak ada');

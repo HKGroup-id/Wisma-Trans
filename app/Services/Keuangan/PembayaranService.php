@@ -3,10 +3,15 @@
 namespace App\Services\Keuangan;
 
 use App\Models\BillingStatement;
+use App\Models\HallBooking;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\User;
+use App\Services\Layanan\AulaService;
+use App\Services\Notifikasi\NotifikasiLayanan;
+use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Services\Reservasi\FolioService;
+use App\Services\Reservasi\ReservasiService;
 use App\Support\KunciAksi;
 use App\Support\Nomor;
 use Carbon\CarbonInterface;
@@ -32,7 +37,7 @@ class PembayaranService
         'bank_transfer' => 'Transfer bank',
     ];
 
-    public const TUJUAN = ['settlement', 'service', 'hall', 'other'];
+    public const TUJUAN = ['down_payment', 'settlement', 'service', 'hall', 'other'];
 
     /** Pembayaran manual yang sama persis dalam rentang ini dianggap kiriman ganda (catatManual). */
     public const DETIK_KEMBAR = 15;
@@ -63,14 +68,19 @@ class PembayaranService
         return (float) ($folio['lebih'] ?? max(0, (float) $nota->paid_amount - (float) $nota->total_amount));
     }
 
-    /** Tujuan pembayaran menurut jenis nota. */
-    public static function tujuan(Invoice $nota): string
+    /**
+     * Tujuan pembayaran menurut jenis nota. Nota aula: uang muka atau pelunasan menurut jadwal bayar
+     * (AulaService::tujuanBayar, $jumlah = yang dibayar sekarang); tanpa pemesanan tercatat 'hall'.
+     */
+    public static function tujuan(Invoice $nota, ?float $jumlah = null): string
     {
-        return match ($nota->invoice_type) {
-            'service' => 'service',
-            'hall' => 'hall',
-            default => 'settlement',
-        };
+        if ($nota->invoice_type === 'hall') {
+            $b = HallBooking::where('invoice_id', $nota->id)->first();
+
+            return $b ? AulaService::tujuanBayar($b, $jumlah ?? (float) $nota->total_amount) : 'hall';
+        }
+
+        return $nota->invoice_type === 'service' ? 'service' : 'settlement';
     }
 
     public function catatManual(Invoice $nota, float $jumlah, string $metode, string $tujuan, User $oleh, ?string $catatan = null): Payment
@@ -125,12 +135,25 @@ class PembayaranService
             ]);
             $nota->paid_amount = (float) $nota->paid_amount + $jumlah;
             $this->nota->hitungUlang($nota);
+            // Uang muka reservasi instansi yang dibayar di luar Midtrans: tercatat sebagai uang muka, reservasi terkonfirmasi bila cukup
+            app(ReservasiService::class)->uangMukaDiNota($nota, $bayar, $oleh);
 
             return $bayar;
         });
 
         // Sisa berubah: QR yang sempat dibuat untuk jumlah lama diakhiri
         $this->midtrans->akhiriTagihan($nota);
+        if ($bayar->payment_purpose === 'down_payment' && $nota->reservation_id) {
+            NotifikasiReservasi::setelahUangMuka((int) $nota->reservation_id);
+        }
+        // Sewa aula: uang muka diterima atau lunas ke penyewa (sekali per tahap)
+        if ($nota->invoice_type === 'hall') {
+            NotifikasiLayanan::aulaDibayar((int) $nota->id);
+        }
+        // Laundry bayar sekarang yang baru lunas: cucian mulai dikerjakan, tamu diberi tahu (sekali)
+        if ($nota->invoice_type === 'service') {
+            NotifikasiLayanan::laundryDibayar((int) $nota->id);
+        }
 
         return $bayar;
     }
@@ -291,7 +314,7 @@ class PembayaranService
         });
     }
 
-    /** Tamu tidak mengambil dananya: refund dihanguskan (expired), paid_amount tidak berubah. */
+    /** Dana tidak dikembalikan (pengembalian tidak dilanjutkan): refund dihanguskan (expired), paid_amount tidak berubah. */
     public function hanguskanRefund(Payment $pending, string $alasan, User $oleh): Payment
     {
         return KunciAksi::jalankan('refund:'.$pending->id, 60, fn () => $this->hanguskanRefundTanpaKunci($pending, $alasan, $oleh));
@@ -301,7 +324,7 @@ class PembayaranService
     {
         $alasan = trim($alasan);
         if ($alasan === '') {
-            throw ValidationException::withMessages(['alasan' => 'Isi alasan menghanguskan pengembalian dana.']);
+            throw ValidationException::withMessages(['alasan' => 'Isi alasan dana tidak dikembalikan.']);
         }
 
         return DB::transaction(function () use ($pending, $alasan, $oleh) {
@@ -311,7 +334,7 @@ class PembayaranService
             }
             $refund->update([
                 'status' => 'expired',
-                'note' => mb_substr($refund->note.' · Dihanguskan '.$oleh->name.' '.now()->translatedFormat('j M Y H.i').': '.$alasan, 0, 255),
+                'note' => mb_substr($refund->note.' · '.Payment::TIDAK_DIKEMBALIKAN.', ditandai '.$oleh->name.' '.now()->translatedFormat('j M Y H.i').': '.$alasan, 0, 255),
             ]);
 
             return $refund;

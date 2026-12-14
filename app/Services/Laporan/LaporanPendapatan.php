@@ -50,7 +50,10 @@ class LaporanPendapatan
                 ->orWhere(fn ($q) => $q->where(fn ($q) => $q->where('it.item_type', '!=', 'room')->orWhereNull('it.service_date'))
                     ->whereRaw('COALESCE(it.service_date, i.issue_date, DATE(i.created_at)) BETWEEN ? AND ?', [$mulai, $akhir])))
             ->selectRaw('it.item_type, it.service_date, it.quantity, it.subtotal, i.id AS nota, i.subtotal AS nota_subtotal, i.discount_amount,
-                COALESCE(i.issue_date, DATE(i.created_at)) AS terbit, i.customer_id, COALESCE(i.institution_id, r.institution_id) AS instansi, '
+                COALESCE(i.issue_date, DATE(i.created_at)) AS terbit, i.customer_id, '
+                // Instansi pemilik nota B2B (HitunganPelanggan): nota, reservasi, lalu instansi pemesannya
+                .'COALESCE(i.institution_id, r.institution_id, CASE WHEN ('.SegmenPelanggan::ekspresiNota().') = 1'
+                .' THEN (SELECT cpi.institution_id FROM customers cpi WHERE cpi.id = i.customer_id) END) AS instansi, '
                 .SegmenPelanggan::ekspresiNota().' AS b2b')
             ->get();
 
@@ -116,6 +119,35 @@ class LaporanPendapatan
         ];
     }
 
+    /**
+     * Grafik PDF "Pendapatan per kategori": data dan bucket sama dengan grafik web keuangan-kategori
+     * (GrafikPertumbuhan::pendapatanKas, cash basis), bertumpuk per kategori.
+     */
+    private function grafikKategori(Periode $p): array
+    {
+        $kas = app(GrafikPertumbuhan::class)->pendapatanKas($p);
+        $bucket = $p->bucket();
+        $seri = [];
+        foreach (array_keys(GrafikPertumbuhan::KATEGORI) as $i => $k) {
+            $seri[] = ['nama' => GrafikPertumbuhan::KATEGORI[$k], 'warna' => GrafikPertumbuhan::WARNA[$i % count(GrafikPertumbuhan::WARNA)],
+                'nilai' => array_map(fn ($b) => round((float) ($kas[$b][$k] ?? 0), 2), array_keys($bucket))];
+        }
+
+        return [
+            'judul' => 'Pendapatan per kategori per '.$p->granularitas(),
+            'format' => 'rp',
+            'label' => array_values(array_column($bucket, 'label')),
+            'seri' => $seri,
+            'keterangan' => 'Kas masuk (pembayaran dikurangi pengembalian dana) menurut tanggal bayar, sama dengan grafik di halaman web.',
+        ];
+    }
+
+    /** Pendapatan layanan di luar kamar: F&B + Laundry + Aula. */
+    public static function layanan(array $kategori): float
+    {
+        return (float) $kategori['fnb'] + (float) $kategori['laundry'] + (float) $kategori['aula'];
+    }
+
     public function dokumen(Periode $p): array
     {
         $ini = $this->diakui($p);
@@ -128,15 +160,12 @@ class LaporanPendapatan
             'ringkasan' => [
                 $this->kartu('Pendapatan diakui', $ini['total'], $lalu['total'], 'rp'),
                 $this->kartu('Kas masuk bersih', $kas['bersih'], $kasLalu['bersih'], 'rp', 'Setelah pengembalian dana '.$this->rp($kas['refund'])),
-                ...collect(self::KATEGORI)->map(fn ($v, $k) => $this->kartu($v[0], $ini['kategori'][$k], $lalu['kategori'][$k], 'rp'))->values()->all(),
+                $this->kartu('Kamar', $ini['kategori']['kamar'], $lalu['kategori']['kamar'], 'rp'),
+                // Gabungan F&B + Laundry + Aula; biaya terlambat dan lainnya tetap di grafik/tabel per kategori
+                $this->kartu('Pendapatan layanan', $this->layanan($ini['kategori']), $this->layanan($lalu['kategori']), 'rp',
+                    'F&B '.$this->rp($ini['kategori']['fnb']).' · Laundry '.$this->rp($ini['kategori']['laundry']).' · Aula '.$this->rp($ini['kategori']['aula'])),
             ],
-            'grafik' => [[
-                'judul' => 'Pendapatan diakui per '.($p->bulanan() ? 'bulan' : 'hari'),
-                'format' => 'rp',
-                'label' => array_values($p->kelompok()),
-                'seri' => collect(self::KATEGORI)->map(fn ($v, $k) => ['nama' => $v[0], 'warna' => $v[1],
-                    'nilai' => array_values(array_map(fn ($kat) => $kat[$k], $ini['kelompok']))])->values()->all(),
-            ]],
+            'grafik' => [$this->grafikKategori($p)],
             'tabel' => [
                 [
                     'judul' => 'Pendapatan diakui per '.($p->bulanan() ? 'bulan' : 'hari'),

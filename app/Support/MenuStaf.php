@@ -93,7 +93,6 @@ class MenuStaf
             ['label' => 'Pelanggan', 'ikon' => 'pelanggan', 'anak' => [
                 ['label' => 'Daftar Pelanggan', 'route' => 'staf.pelanggan', 'gate' => 'view-customers'],
                 ['label' => 'Instansi', 'route' => 'staf.pelanggan.instansi', 'gate' => 'manage-institutions'],
-                ['label' => 'Riwayat Tamu', 'route' => 'staf.pelanggan.riwayat', 'gate' => 'manage-institutions'],
             ]],
 
             ['label' => 'Laporan', 'ikon' => 'laporan', 'anak' => [

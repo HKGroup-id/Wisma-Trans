@@ -24,18 +24,16 @@ use Illuminate\Validation\ValidationException;
  * perpanjang, pindah kamar, keluar lebih awal), jadi ikut uang muka, folio, check-out, nota, dan laporan pendapatan.
  *
  * Aturan: Extra bed maksimal extra_bed_max_qty per kamar (0 = tidak ditawarkan). Extra bed juga menambah daya tampung
- * kamar 1 dewasa per unit (RoomType::muatKasur). Sarapan tambahan mengikuti jumlah orang di kamar (maksSarapan): sebanyak
- * orang yang belum termasuk sarapan kamar (RoomType::sarapan), dengan atau tanpa extra bed.
- * Extra bed TIDAK termasuk sarapan; sarapan tamu extra bed dipesan terpisah sebagai Sarapan tambahan.
+ * kamar 1 slot dewasa sekaligus 1 total orang per unit (RoomType::muatKasur). Setiap extra bed sudah TERMASUK sarapan untuk
+ * 1 orang (harga extra bed tetap). Sarapan termasuk kamar mengikuti jenis kasurnya (RoomType::sarapan($kasur) = dewasa maks
+ * kasur itu, misalnya Family King 2, Triple Single 3, Twin Queen 4). Sarapan tambahan mengikuti jumlah orang di kamar
+ * (maksSarapan): sebanyak orang yang belum tercakup sarapan kamar dan sarapan dari extra bed.
  * Judul, keterangan, dan teks harga untuk tamu ditulis di sini (bukan dari keterangan di tabel services) supaya sama
  * di semua halaman, pesan, dan nota.
  */
 class TambahanKamar
 {
     public const AWALAN_KODE = 'TMB/';
-
-    /** Petunjuk netral saat Extra bed dipilih tanpa Sarapan tambahan. */
-    public const PETUNJUK_SARAPAN = 'Tamu extra bed belum mendapat sarapan. Centang sarapan tambahan bila diperlukan.';
 
     /** Judul pilihan: 'extra' => "Extra bed", 'sarapan' => "Sarapan tambahan". */
     public const NAMA = ['extra' => 'Extra bed', 'sarapan' => 'Sarapan tambahan'];
@@ -45,7 +43,7 @@ class TambahanKamar
     {
         return $jenis === 'sarapan'
             ? 'Satu kali sarapan untuk 1 orang, disajikan setiap pagi selama menginap.'
-            : 'Kasur tambahan, maksimal '.self::maksExtraBed().' per kamar. Belum termasuk sarapan.';
+            : 'Kasur tambahan, maksimal '.self::maksExtraBed().' per kamar. Termasuk sarapan untuk 1 orang.';
     }
 
     /** Satu baris rincian: "Extra bed × 1 · 3 malam" atau "Sarapan tambahan · 2 orang × 3 malam". */
@@ -62,70 +60,94 @@ class TambahanKamar
     }
 
     /**
-     * Kekurangan sarapan satu kamar, dipisah antara tamu di kasur kamar dan orang di extra bed:
-     *   diKasur     = min(dewasa, kapasitas dewasa kasur) + anak
-     *   kurangKamar = max(0, diKasur − sarapan yang termasuk kamar)   (Standard/Deluxe/VIP 2, Family 4)
-     *   maks        = max(0, diKasur + extraBed − sarapan yang termasuk kamar)
-     *   kurangExtra = maks − kurangKamar
-     * Dewasa di atas kapasitas kasur tidur di extra bed (wajib), jadi terhitung lewat extraBed, bukan dua kali.
-     * Tanpa jumlah tamu per kamar (dewasa null, tamu = false): aturan lama, kapasitas dewasa + extra bed dan hanya
-     * bersama extra bed. Teks keterangannya ikut disertakan (keteranganSarapan).
+     * Kekurangan sarapan satu kamar. Sarapan yang sudah tercakup = sarapan termasuk kasur kamar (RoomType::sarapan($kasur)
+     * = dewasa maks kasur itu) ditambah 1 orang untuk setiap extra bed (extra bed termasuk sarapan 1 orang):
+     *   orang    = dewasa + anak                                  (tamu kamar ini, termasuk yang tidur di extra bed)
+     *   termasuk = sarapan kasur + extraBed
+     *   maks     = max(0, orang − termasuk)
+     * Contoh: Standard 1 dewasa + 2 anak tanpa extra bed: orang 3, termasuk 2, sarapan tambahan maks 1.
+     * Tanpa jumlah tamu per kamar (dewasa null, tamu = false), maks adalah batas atas: kamar dianggap penuh sesuai total orang
+     * kasurnya ditambah satu orang di setiap extra bed, jadi maks = max(0, total − sarapan kasur) dan tidak bergantung pada
+     * extra bed. Teks keterangannya ikut disertakan (keteranganSarapan).
      *
-     * @return array{tamu: bool, diKasur: int, kurangKamar: int, kurangExtra: int, maks: int, wajib: bool, keterangan: string, catatan: ?string}
+     * @return array{tamu: bool, orang: int, termasuk: int, extra: int, maks: int, wajib: bool, keterangan: string, catatan: ?string, cukup: ?string}
      */
     public static function hitungSarapan(RoomType $tipe, ?string $kasur, ?int $dewasa, ?int $anak, int $extraBed): array
     {
-        $kap = ($kasur ? $tipe->kapasitasKasur($kasur) : $tipe->kapasitasTerbesar())['dewasa'];
+        $kap = $kasur ? $tipe->kapasitasKasur($kasur) : $tipe->kapasitasTerbesar();
         $extraBed = max(0, $extraBed);
-        if ($dewasa === null) {
-            $maks = $extraBed > 0 ? $kap + $extraBed : 0;
-            $h = ['tamu' => false, 'diKasur' => 0, 'kurangKamar' => 0, 'kurangExtra' => 0, 'maks' => $maks, 'wajib' => false];
-        } else {
-            $dewasa = max(0, $dewasa);
-            $diKasur = min($dewasa, $kap) + max(0, (int) $anak);
-            // Tamu di extra bed tidak pernah termasuk sarapan kamar (extra bed belum termasuk sarapan), walau kamarnya
-            // belum penuh: begitu extra bed dicentang, Sarapan tambahan selalu bisa dipilih untuk mereka
-            $kurangKamar = max(0, $diKasur - $tipe->sarapan());
-            $maks = $kurangKamar + $extraBed;
-            $h = ['tamu' => true, 'diKasur' => $diKasur, 'kurangKamar' => $kurangKamar, 'kurangExtra' => $maks - $kurangKamar, 'maks' => $maks, 'wajib' => $dewasa > $kap];
-        }
+        $termasuk = $tipe->sarapan($kasur) + $extraBed;
+        $tamu = $dewasa !== null;
+        $orang = $tamu
+            ? max(0, $dewasa) + max(0, (int) $anak)
+            : $kap['total'] + $extraBed;
+        // Extra bed wajib bila dewasa melebihi dewasa maks atau jumlah orang melebihi total kasur
+        $h = ['tamu' => $tamu, 'orang' => $orang, 'termasuk' => $termasuk, 'extra' => $extraBed, 'maks' => max(0, $orang - $termasuk),
+            'wajib' => $tamu && ($dewasa > $kap['dewasa'] || $orang > $kap['total'])];
 
         return $h + self::keteranganSarapan($h);
     }
 
     /**
-     * Keterangan di bawah "Sarapan tambahan", misalnya "2 orang di kamar dan 1 orang di extra bed belum termasuk sarapan."
-     * dengan catatan "Bila extra bed dipakai salah satu dari 6 tamu tadi, cukup pilih 2." Catatan tidak ditulis bila
-     * extra bed wajib, karena tamu di extra bed itu memang di luar kapasitas kasur.
+     * Keterangan di bawah "Sarapan tambahan", misalnya "1 orang di kamar ini belum termasuk sarapan." dengan catatan
+     * "Sarapan 1 orang dari extra bed sudah diperhitungkan." bila extra bed dipilih.
      *
-     * @return array{keterangan: string, catatan: ?string}
+     * @return array{keterangan: string, catatan: ?string, cukup: ?string}
      */
     public static function keteranganSarapan(array $h): array
     {
-        $k = $h['kurangKamar'];
-        $e = $h['kurangExtra'];
+        $catatan = $h['extra'] > 0 ? 'Sarapan '.$h['extra'].' orang dari extra bed sudah diperhitungkan.' : null;
+        // Semua tamu sudah tercakup berkat extra bed: "Sarapan semua tamu sudah termasuk (2 dari kamar + 1 dari extra bed)."
+        $cukup = $h['tamu'] && $h['maks'] === 0 && $h['extra'] > 0
+            ? 'Sarapan semua tamu sudah termasuk ('.($h['termasuk'] - $h['extra']).' dari kamar + '.$h['extra'].' dari extra bed).' : null;
 
         return match (true) {
-            ! $h['tamu'] => ['keterangan' => "Paling banyak {$h['maks']} orang. Isi jumlah tamu kamar ini untuk hitungan yang tepat.", 'catatan' => null],
-            $k > 0 && $e > 0 => ['keterangan' => "{$k} orang di kamar dan {$e} orang di extra bed belum termasuk sarapan.",
-                'catatan' => $h['wajib'] ? null : "Bila extra bed dipakai salah satu dari {$h['diKasur']} tamu tadi, cukup pilih {$k}."],
-            $k > 0 => ['keterangan' => "{$k} orang di kamar ini belum termasuk sarapan.", 'catatan' => null],
-            $e > 0 => ['keterangan' => "{$e} orang di extra bed belum termasuk sarapan.", 'catatan' => null],
-            default => ['keterangan' => '', 'catatan' => null],
+            ! $h['tamu'] => ['keterangan' => "Paling banyak {$h['maks']} orang. Isi jumlah tamu kamar ini untuk hitungan yang tepat.", 'catatan' => $catatan, 'cukup' => null],
+            $h['maks'] > 0 => ['keterangan' => "{$h['maks']} orang di kamar ini belum termasuk sarapan.", 'catatan' => $catatan, 'cukup' => null],
+            default => ['keterangan' => '', 'catatan' => null, 'cukup' => $cukup],
         };
     }
 
-    /**
-     * Jumlah tamu yang dipakai bila staf tidak mengisi jumlah tamu (Reservasi Langsung, formulir instansi): kamar dianggap
-     * terisi penuh sesuai kapasitas kasurnya, jadi batas sarapan tambahan sama dengan pemesanan online untuk kamar penuh.
-     *
-     * @return array{0: int, 1: int} [dewasa, anak]
-     */
-    public static function tamuPenuh(RoomType $tipe, ?string $kasur): array
-    {
-        $k = $kasur ? $tipe->kapasitasKasur($kasur) : $tipe->kapasitasTerbesar();
+    /** Pemberitahuan saat extra bed membuat sarapan tambahan yang sudah dipilih dipotong. */
+    public const TEKS_SARAPAN_DILEPAS = 'Sarapan tambahan dilepas karena extra bed sudah termasuk sarapan 1 orang.';
 
-        return [$k['dewasa'], $k['anak']];
+    public const TEKS_SARAPAN_DIKURANGI = 'Sarapan tambahan dikurangi karena extra bed termasuk sarapan 1 orang.';
+
+    /**
+     * Petunjuk netral di atas Extra bed dan Sarapan tambahan untuk kamar yang ada tamunya belum termasuk sarapan:
+     * extra bed (termasuk sarapan 1 orang) atau sarapan tambahan, cukup salah satu. $h0 = hitungSarapan tanpa extra bed.
+     * Null bila jumlah tamu tidak diketahui, semua sudah termasuk sarapan, extra bed tidak ditawarkan, atau extra bed wajib.
+     */
+    public static function petunjukSarapan(array $h0, int $maksExtra, int $wajib = 0): ?string
+    {
+        if (! $h0['tamu'] || $h0['maks'] <= 0 || $maksExtra <= 0 || $wajib > 0 || $h0['wajib']) {
+            return null;
+        }
+        $awal = "{$h0['maks']} orang di kamar ini belum termasuk sarapan. ";
+
+        return $h0['maks'] <= $maksExtra
+            ? $awal.'Pilih salah satu: extra bed (sudah termasuk sarapan 1 orang) atau sarapan tambahan saja.'
+            // Lebih banyak dari extra bed yang boleh: extra bed menutup sebagian, sisanya sarapan tambahan
+            : $awal.'Setiap extra bed sudah termasuk sarapan 1 orang; sisanya bisa dengan sarapan tambahan.';
+    }
+
+    /**
+     * Keterangan singkat (satu baris) di bawah Sarapan tambahan pada formulir staf, dari hitungSarapan ($h) dan sarapan
+     * tambahan yang sedang dipilih: "Kurang 1 orang · atau pilih extra bed (termasuk sarapan)", "Paling banyak 1 orang ·
+     * isi jumlah tamu untuk hitungan tepat", atau "Sudah termasuk semua (2 kamar + 1 extra bed)".
+     * $maksExtra = extra bed yang bisa dipasang (0 bila tidak ditawarkan); $isiTamu = formulir punya isian jumlah tamu.
+     */
+    public static function keteranganSarapanStaf(array $h, int $sarapan, int $maksExtra, bool $isiTamu = true): string
+    {
+        $termasuk = ($h['termasuk'] - $h['extra']).' kamar'.($h['extra'] > 0 ? ' + '.$h['extra'].' extra bed' : '');
+        $kurang = max(0, $h['maks'] - max(0, $sarapan));
+
+        return match (true) {
+            $h['maks'] === 0 => "Sudah termasuk semua ({$termasuk})",
+            ! $h['tamu'] => "Paling banyak {$h['maks']} orang".($isiTamu ? ' · isi jumlah tamu untuk hitungan tepat' : ''),
+            $kurang > 0 => "Kurang {$kurang} orang".($h['extra'] < $maksExtra ? ' · atau pilih extra bed (termasuk sarapan)' : ''),
+            default => "Sudah termasuk semua ({$termasuk} + {$sarapan} tambahan)",
+        };
     }
 
     /** Sarapan tambahan paling banyak untuk satu kamar (hitungSarapan). */
@@ -260,6 +282,13 @@ class TambahanKamar
         return $o;
     }
 
+    /** Biaya Extra bed dan Sarapan tambahan satu baris kamar per malam (jumlah × harga tersimpan, sama dengan susunNota). */
+    public function biayaPerMalam(ReservationRoom $b): float
+    {
+        return (float) ServiceOrder::tambahanKamar()->with('items')->where('reservation_room_id', $b->id)->where('status', '!=', 'cancelled')->get()
+            ->sum(fn (ServiceOrder $o) => $o->items->sum(fn ($i) => (float) $i->quantity * (float) $i->unit_price));
+    }
+
     /** Pilihan tambahan satu baris kamar yang tersimpan sekarang. @return array{extra: int, sarapan: int} */
     public function pilihan(ReservationRoom $b): array
     {
@@ -300,7 +329,8 @@ class TambahanKamar
         foreach ($pesanan as $o) {
             $nota->items()->where('description', 'like', '%('.$o->order_code.')')->delete();
             $b = $o->reservationRoom;
-            if (! $b || $b->status === 'cancelled') {
+            // Baris yang dilepas (tamu rombongan tidak datang) tetap ditagih sampai tanggal keluarnya yang sudah dipotong
+            if (! $b || ($b->status === 'cancelled' && ! $b->dilepas())) {
                 $o->update(['status' => 'cancelled']);
 
                 continue;
@@ -356,6 +386,12 @@ class TambahanKamar
         return $o ? $o->items->map(fn ($i) => $i->service?->code === Service::SARAPAN_TAMBAHAN
             ? self::NAMA['sarapan'].' '.(int) $i->quantity.' orang'
             : self::NAMA['extra'].' × '.(int) $i->quantity)->values()->all() : [];
+    }
+
+    /** Jumlah orang yang mendapat sarapan di satu kamar: sarapan termasuk kasur kamar + 1 per extra bed + sarapan tambahan. */
+    public static function jumlahSarapan(RoomType $tipe, int $extra, int $sarapanTambahan, ?string $kasur = null): int
+    {
+        return $tipe->sarapan($kasur) + max(0, $extra) + max(0, $sarapanTambahan);
     }
 
     /** "Extra bed × 1 · Sarapan tambahan 2 orang", atau null bila tidak ada. */

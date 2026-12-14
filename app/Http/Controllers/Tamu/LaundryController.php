@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\ServiceOrder;
 use App\Services\Keuangan\NotaPdf;
 use App\Services\Keuangan\PembayaranMidtrans;
-use App\Support\PesananPerangkat;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -39,8 +38,6 @@ class LaundryController extends Controller
             $this->midtrans->sinkronkan($order);
         }
         $order = $order->fresh(['items.service', 'invoice.payments', 'customer', 'reservationRoom.room']);
-        // Tamu tanpa akun: masuk ke tab "Pesanan terakhir" di Cek Pesanan (lihat saja tanpa token)
-        PesananPerangkat::layanan($order, $hanyaLihat);
         $bayar = $order->payment_mode === 'pay_now' && $order->invoice && ! $order->sudahDibayar()
             && $order->status !== 'cancelled' && PembayaranMidtrans::siap() && $order->batasBayar()->isFuture();
 

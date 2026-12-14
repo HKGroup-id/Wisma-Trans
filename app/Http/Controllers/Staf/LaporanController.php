@@ -4,11 +4,13 @@ namespace App\Http\Controllers\Staf;
 
 use App\Http\Controllers\Controller;
 use App\Services\Laporan\Format;
+use App\Services\Laporan\GrafikPertumbuhan;
 use App\Services\Laporan\LaporanHunian;
 use App\Services\Laporan\LaporanOperasional;
 use App\Services\Laporan\LaporanPelanggan;
 use App\Services\Laporan\LaporanPendapatan;
 use App\Services\Laporan\Periode;
+use App\Services\Laporan\TujuanGrafik;
 use App\Support\BerkasCsv;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -44,6 +46,7 @@ class LaporanController extends Controller
         return $this->tampil($request, 'operasional', fn (Periode $p) => $laporan->dokumen($p));
     }
 
+    /** Grafik pertumbuhan per tab (pendapatan = Keuangan, operasional = Layanan); hanya di halaman web. */
     private function tampil(Request $request, string $jenis, callable $susun): View|Response|StreamedResponse
     {
         $p = Periode::dariRequest($request);
@@ -56,7 +59,8 @@ class LaporanController extends Controller
                 'Content-Type' => 'application/pdf',
                 'Content-Disposition' => 'inline; filename="'.$nama.'.pdf"',
             ]),
-            default => view('staf.laporan.halaman', ['d' => $d, 'p' => $p, 'jenis' => $jenis]),
+            default => view('staf.laporan.halaman', ['d' => TujuanGrafik::lengkapi($d), 'p' => $p, 'jenis' => $jenis,
+                'pertumbuhan' => TujuanGrafik::lengkapiPertumbuhan(app(GrafikPertumbuhan::class)->untuk($jenis, $p))]),
         };
     }
 
@@ -67,10 +71,10 @@ class LaporanController extends Controller
             $tulis([$d['judul']]);
             $tulis(['Periode', $p->label(), 'Pembanding', $p->sebelumnya()->label()]);
             $tulis([]);
-            $tulis(['Ringkasan', 'Nilai', 'Periode sebelumnya', 'Perubahan %']);
+            $tulis(['Ringkasan', 'Nilai', 'Periode sebelumnya', 'Perubahan %', 'Keterangan']);
             foreach ($d['ringkasan'] as $k) {
                 $u = Format::perubahan($k['nilai'], $k['sebelum']);
-                $tulis([$k['label'], Format::csv($k['nilai'], $k['format']), Format::csv($k['sebelum'], $k['format']), Format::csv($u['persen'], 'persen')]);
+                $tulis([$k['label'], Format::csv($k['nilai'], $k['format']), Format::csv($k['sebelum'], $k['format']), Format::csv($u['persen'], 'persen'), (string) ($k['ket'] ?? '')]);
             }
             foreach ($d['tabel'] as $t) {
                 $tulis([]);
@@ -78,6 +82,10 @@ class LaporanController extends Controller
                 $tulis(array_column($t['kolom'], 0));
                 foreach ([...$t['baris'], ...(isset($t['total']) ? [$t['total']] : [])] as $baris) {
                     $tulis(array_map(fn ($v, $i) => Format::csv($v, $t['kolom'][$i][1] ?? 'teks'), $baris, array_keys($baris)));
+                }
+                // Catatan khusus tabel (misalnya cara membaca rasio beban)
+                if (! empty($t['catatan'])) {
+                    $tulis([$t['catatan']]);
                 }
             }
         });

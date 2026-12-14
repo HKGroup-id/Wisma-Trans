@@ -5,7 +5,7 @@ namespace App\Support;
 use App\Models\Setting;
 
 /**
- * Alamat, telepon resepsionis, dan tautan peta wisma dari Pengaturan (database/sql/2026-11-01-kontak-wisma.sql),
+ * Alamat, telepon resepsionis, dan tautan peta wisma dari Pengaturan (database/sql/struktur-dan-data-tetap.sql),
  * dengan config/wisma.php sebagai bawaan bila barisnya belum ada. Tautan peta yang dikosongkan berarti tidak ada
  * tombol Petunjuk arah.
  */

@@ -22,7 +22,9 @@ use Livewire\WithPagination;
 
 /**
  * Pembayaran: daftar transaksi per tanggal dengan rekap kas (pengganti rekap Excel harian),
- * dan antrean "Perlu pengembalian dana" (refund pending) yang diselesaikan FO/F&B atau dihanguskan Manager.
+ * dan antrean "Pengembalian dana" (refund pending). Semua aksi pengembalian (catat transfer/tunai, kirim ulang
+ * refund Midtrans, dana tidak dikembalikan) hanya Manager (gate process-refund); FO melihat antreannya saja (view-refunds),
+ * F&B tidak melihat tab ini.
  */
 class Pembayaran extends Component
 {
@@ -56,7 +58,15 @@ class Pembayaran extends Component
     /** selesai | hangus */
     public string $aksi = '';
 
-    public string $metodeRefund = 'cash';
+    /** Kosong = wajib dipilih (misalnya masih menunggu rekening tamu); tidak otomatis Tunai. */
+    public string $metodeRefund = '';
+
+    /** Rekening tujuan diisi Manager bila tamu belum mengisinya (misalnya diberikan lewat telepon). */
+    public string $bank = '';
+
+    public string $nomorRekening = '';
+
+    public string $namaRekening = '';
 
     public string $catatan = '';
 
@@ -69,10 +79,22 @@ class Pembayaran extends Component
         if ($this->tanggal === '' || strtotime($this->tanggal) === false) {
             $this->tanggal = today()->toDateString();
         }
+        $this->tabSah();
+    }
+
+    /** Tab refund hanya untuk yang boleh melihat antrean (Manager, FO); selain itu kembali ke transaksi. */
+    private function tabSah(): void
+    {
+        if ($this->tab !== 'transaksi' && ($this->tab !== 'refund' || ! Gate::allows('view-refunds'))) {
+            $this->tab = 'transaksi';
+        }
     }
 
     public function updated(string $nama): void
     {
+        if ($nama === 'tab') {
+            $this->tabSah();
+        }
         if (in_array($nama, ['tanggal', 'metode', 'kanal', 'status', 'tujuan', 'tab'], true)) {
             $this->resetPage();
         }
@@ -80,26 +102,30 @@ class Pembayaran extends Component
 
     public function mulai(int $id, string $aksi): void
     {
-        Gate::authorize($aksi === 'hangus' ? 'approve-finance' : 'record-payment');
+        Gate::authorize('process-refund');
         $refund = $this->antrean()->findOrFail($id);
         $this->refundId = $refund->id;
         $this->aksi = $aksi === 'hangus' ? 'hangus' : 'selesai';
-        $this->reset('catatan');
-        // Tamu sudah mengisi rekening tujuan: bawaannya transfer bank
-        $this->metodeRefund = PengembalianDana::rekening($refund) ? 'bank_transfer' : 'cash';
+        $this->reset('catatan', 'bank', 'nomorRekening', 'namaRekening');
+        // Bawaan dari cara pengembalian: rekening terisi transfer bank, asal tunai tunai; selain itu wajib dipilih
+        $this->metodeRefund = match (PengembalianDana::cara($refund)['kode']) {
+            'transfer' => 'bank_transfer',
+            'tunai' => 'cash',
+            default => '',
+        };
         $this->tanggalTransfer = today()->toDateString();
         $this->resetValidation();
     }
 
     public function tutup(): void
     {
-        $this->reset('refundId', 'aksi', 'catatan');
+        $this->reset('refundId', 'aksi', 'catatan', 'bank', 'nomorRekening', 'namaRekening');
         $this->resetValidation();
     }
 
     public function selesaikan(PembayaranService $pembayaran): void
     {
-        Gate::authorize('record-payment');
+        Gate::authorize('process-refund');
         $this->validate([
             'metodeRefund' => ['required', Rule::in(array_keys(PembayaranService::METODE))],
             'tanggalTransfer' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
@@ -110,8 +136,17 @@ class Pembayaran extends Component
             'tanggalTransfer.date_format' => 'Tanggal tidak valid.',
             'tanggalTransfer.before_or_equal' => 'Tanggal transfer tidak boleh setelah hari ini.',
         ]);
+        $refund = $this->antrean()->findOrFail((int) $this->refundId);
+        // Transfer bank tanpa rekening dari tamu: Manager mengisinya, disimpan lewat simpanRekening sebelum diselesaikan
+        // (hanya pengembalian milik reservasi; formulir rekening tamu ada di halaman reservasinya)
+        if ($this->metodeRefund === 'bank_transfer' && self::perluIsiRekening($refund)) {
+            $this->nomorRekening = (string) preg_replace('/[\s.\-]/', '', $this->nomorRekening);
+            $this->validate(...PengembalianDana::aturanRekening('bank', 'nomorRekening', 'namaRekening'));
+            $reservasi = $refund->invoice->reservation;
+            $refund = app(PengembalianDana::class)->simpanRekening($reservasi, $this->bank, $this->nomorRekening, preg_replace('/\s+/', ' ', trim($this->namaRekening)));
+        }
         $bukti = trim($this->catatan);
-        $r = $pembayaran->selesaikanRefund($this->antrean()->findOrFail((int) $this->refundId), $this->metodeRefund, Auth::user(),
+        $r = $pembayaran->selesaikanRefund($refund, $this->metodeRefund, Auth::user(),
             $bukti !== '' ? 'Bukti transfer: '.$bukti : null, Carbon::parse($this->tanggalTransfer));
         $this->tutup();
         // Pengembalian uang muka reservasi: tamu diberi tahu lewat WhatsApp dan email
@@ -121,10 +156,18 @@ class Pembayaran extends Component
         $this->dispatch('toast', teks: FolioService::rp($r->amount).' sudah dikembalikan.');
     }
 
+    /** Transfer bank untuk refund reservasi yang rekening tujuannya belum diisi tamu: Manager mengisinya di formulir. */
+    public static function perluIsiRekening(Payment $refund): bool
+    {
+        $reservasi = $refund->invoice?->reservation;
+
+        return ! PengembalianDana::rekening($refund) && $reservasi && PengembalianDana::menungguRekening($reservasi)?->id === $refund->id;
+    }
+
     /** Refund otomatis Midtrans yang gagal: kirim ulang ke Midtrans. */
     public function cobaLagi(int $id, PengembalianDana $pengembalian): void
     {
-        Gate::authorize('record-payment');
+        Gate::authorize('process-refund');
         $r = $pengembalian->cobaLagi($this->antrean()->findOrFail($id), Auth::user());
         $this->tutup();
         $this->dispatch('toast', teks: FolioService::rp($r->amount).' dikembalikan lewat Midtrans.');
@@ -132,11 +175,11 @@ class Pembayaran extends Component
 
     public function hanguskan(PembayaranService $pembayaran): void
     {
-        Gate::authorize('approve-finance');
-        $this->validate(['catatan' => ['required', 'string', 'max:100']], ['catatan.required' => 'Isi alasan menghanguskan.']);
+        Gate::authorize('process-refund');
+        $this->validate(['catatan' => ['required', 'string', 'max:100']], ['catatan.required' => 'Isi alasan dana tidak dikembalikan.']);
         $pembayaran->hanguskanRefund($this->antrean()->findOrFail((int) $this->refundId), $this->catatan, Auth::user());
         $this->tutup();
-        $this->dispatch('toast', teks: 'Pengembalian dana dihanguskan.', peringatan: true);
+        $this->dispatch('toast', teks: 'Pengembalian dana ditandai: dana tidak dikembalikan.', peringatan: true);
     }
 
     /** Refund pending yang boleh dilihat, terlama di atas. */
@@ -172,15 +215,20 @@ class Pembayaran extends Component
             ->orderByDesc('id')
             ->paginate(30);
 
-        $antrean = $this->antrean()->with('invoice.customer')->orderBy('created_at')->orderBy('id')->get();
+        $lihatRefund = Gate::allows('view-refunds');
+        $antrean = $lihatRefund ? $this->antrean()->with('invoice.customer', 'invoice.reservation')->orderBy('created_at')->orderBy('id')->get() : collect();
+        // Pembayaran asal dimuat sekaligus (bukan per baris) untuk cara pengembalian dan metode asal
+        $asal = Payment::whereIn('payment_code', $antrean->map(fn ($p) => $p->kodeAsal())->filter()->unique()->values())->get()->keyBy('payment_code');
+        $cara = $antrean->mapWithKeys(fn ($p) => [$p->id => PengembalianDana::cara($p, $p->kodeAsal() ? $asal->get($p->kodeAsal()) : null)]);
 
         return view('livewire.staf.keuangan.pembayaran', [
             'transaksi' => $transaksi,
             'rekap' => RekapKas::untuk($tanggal, Auth::user()),
             'antrean' => $antrean,
+            'cara' => $cara,
             'dipilih' => $this->refundId ? $antrean->firstWhere('id', $this->refundId) : null,
-            'bolehCatat' => Gate::allows('record-payment'),
-            'bolehHangus' => Gate::allows('approve-finance'),
+            'lihatRefund' => $lihatRefund,
+            'bolehRefund' => Gate::allows('process-refund'),
             'metodeRefundPilihan' => PembayaranService::METODE,
             'kelompokMetode' => DetailBayar::KELOMPOK,
         ])->layout('components.layouts.staf', ['title' => 'Pembayaran']);

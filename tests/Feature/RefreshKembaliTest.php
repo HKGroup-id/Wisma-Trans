@@ -33,6 +33,7 @@ class RefreshKembaliTest extends TestCase
 
     private function pesan(): Reservation
     {
+        $this->pastikanTamuMasuk();
         Livewire::withQueryParams(self::CARI)->test(PesanKamar::class, ['kode' => 'dlx'])
             ->set('nama', 'Rizky Pratama')->set('hp', '081299110022')->set('metode', 'bca_va')->call('pesan')->assertHasNoErrors();
 
@@ -43,10 +44,12 @@ class RefreshKembaliTest extends TestCase
     {
         // Pengajuan instansi: POST lalu redirect; refresh mengirim ulang isian yang sama (termasuk token sekali pakai)
         preg_match('/name="_sekali" value="([^"]+)"/', $this->get(route('instansi'))->getContent(), $m);
-        $isi = ['_sekali' => $m[1], 'instansi' => 'PT PLN UP3 Palopo', 'name' => 'Fajar Nugroho', 'phone' => '081277001122',
+        $isi = ['_sekali' => $m[1], 'instansi' => 'PT PLN UP3 Palopo', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081277001122',
             'masuk' => '2026-10-20', 'keluar' => '2026-10-22', 'jumlah' => 1, 'peserta' => 2];
+        $this->masukSebagaiPic();
         $tujuan = $this->post(route('instansi.store'), $isi)->assertRedirect()->headers->get('Location');
         $this->get($tujuan)->assertOk();
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), $isi)->assertRedirect($tujuan);
         $this->assertSame(1, Reservation::count());
 
@@ -72,6 +75,7 @@ class RefreshKembaliTest extends TestCase
     {
         $r = $this->pesan();
 
+        $this->pastikanTamuMasuk();
         Livewire::withQueryParams(self::CARI)->test(PesanKamar::class, ['kode' => 'dlx'])
             ->assertSee('Reservasi '.$r->reservation_code.' sudah dibuat.')->assertSee('Lihat status pesanan')
             ->assertSeeHtml('href="'.e($r->urlStatus()).'"')->assertDontSee('data-tombol-bayar', false)
@@ -79,6 +83,7 @@ class RefreshKembaliTest extends TestCase
             ->call('pesanLagi')->assertDontSee('sudah dibuat.')->assertSee('data-tombol-bayar', false);
 
         // Pilihan lain (tanggal berbeda) tetap formulir biasa
+        $this->pastikanTamuMasuk();
         Livewire::withQueryParams(['masuk' => '2026-10-23'] + self::CARI)->test(PesanKamar::class, ['kode' => 'dlx'])->assertDontSee('sudah dibuat.');
     }
 

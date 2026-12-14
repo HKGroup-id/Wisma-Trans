@@ -20,9 +20,9 @@ use App\Support\KunciAksi;
 use App\Support\Nomor;
 use App\Support\Pelanggan;
 use App\Support\PersonName;
-use App\Support\PesananPerangkat;
 use App\Support\Phone;
 use App\Support\TokenSekali;
+use App\Support\WajibMasukBayar;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -96,12 +96,24 @@ class PesananMakananController extends Controller
         // Jangan percaya peramban: kamar harus milik reservasi di session atau akun ini, dan statusnya masih berhak
         $baris = $request->filled('reservation_room_id') ? $akses->baris($request->user(), (int) $request->input('reservation_room_id')) : null;
         if ($request->filled('reservation_room_id') && ! $baris) {
+            // Lewat token tetapi nomor WhatsApp pemesan belum dikonfirmasi
+            $sesi = $akses->reservasi();
+            $dipilih = $sesi?->rooms->firstWhere('id', (int) $request->input('reservation_room_id'));
+            if ($dipilih && AksesReservasi::barisBerlaku($sesi, $dipilih) && $akses->perluVerifikasiHp($sesi, $request->user())) {
+                return response()->json(['pesan' => AksesReservasi::PERLU_HP, 'errors' => ['hp' => [AksesReservasi::PERLU_HP]]], 422);
+            }
+
             return response()->json(['pesan' => AksesReservasi::TIDAK_BOLEH, 'errors' => ['kamar' => [AksesReservasi::TIDAK_BOLEH]]], 422);
         }
         // Sebelum check-in hanya pra-pesan (terjadwal)
         $praPesan = $baris && AksesReservasi::tahap($baris->reservation) === 'prapesan';
         $menginap = $request->filled('reservation_room_id');
         $tagihKamar = $menginap && $request->input('tagih', 'kamar') === 'kamar';
+        // Bayar sekarang (tamu luar, atau tamu menginap yang tidak menagihkan ke kamar): wajib masuk dengan akun tamu.
+        // Tagih ke kamar tetap tanpa akun.
+        if (! $tagihKamar && ($tolak = WajibMasukBayar::tolakJson($baris?->reservation->customer, route('menu', ['lanjut' => 1])))) {
+            return $tolak;
+        }
         if (! $tagihKamar && ! PembayaranMidtrans::siap()) {
             return response()->json(['pesan' => 'Pembayaran online belum tersedia. Silakan pesan langsung di restoran.'], 503);
         }
@@ -291,8 +303,6 @@ class PesananMakananController extends Controller
     {
         $this->midtrans->sinkronkan($order);
         $order = $order->fresh(['items.service', 'invoice.payments', 'customer', 'reservationRoom.room'])->batalkanBilaKedaluwarsa();
-        // Tamu tanpa akun: masuk ke tab "Pesanan terakhir" di Cek Pesanan (lihat saja tanpa token)
-        PesananPerangkat::layanan($order, $hanyaLihat);
 
         return view('tamu.pesanan-status', [
             'order' => $order,
@@ -306,6 +316,9 @@ class PesananMakananController extends Controller
     public function bayar(Request $request, string $kode): JsonResponse
     {
         $order = $this->pesananDariTautan($request, $kode, izinLihat: true);
+        if ($tolak = WajibMasukBayar::tolakJson($order->customer, $order->urlStatus())) {
+            return $tolak;
+        }
         $makanan = $order->jenisLayanan() !== 'laundry';
         $metode = $request->validate(['metode' => PembayaranMidtrans::aturan(true, $makanan ? PembayaranMidtrans::kecualiMakanan() : [])], [
             'metode.required' => 'Pilih metode pembayaran.',
@@ -325,6 +338,7 @@ class PesananMakananController extends Controller
             return response()->json(['pesan' => 'Waktu pembayaran sudah habis. Silakan pesan ulang dari halaman Resto.'], 409);
         }
 
+        WajibMasukBayar::catatPembayarTanpaAkun($order, $metode);
         try {
             return response()->json(['tagihan' => $this->midtrans->buatTagihan($order, $metode)]);
         } catch (Throwable $e) {

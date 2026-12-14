@@ -27,7 +27,7 @@
 
     <div class="font-display text-[11px] font-semibold uppercase tracking-[.22em] text-clay-600">Langkah 2 dari 3 · Data pemesan dan pembayaran</div>
     <h1 class="mb-0 mt-2 font-display text-[26px] font-extrabold uppercase leading-tight tracking-[.03em] sm:text-[32px]">Selesaikan pemesanan</h1>
-    <p class="mb-0 mt-1.5 text-sm text-ink-500">Konfirmasi dan tautan cek pesanan dikirim ke WhatsApp Anda. Tidak perlu membuat akun.</p>
+    <p class="mb-0 mt-1.5 text-sm text-ink-500">Konfirmasi dan tautan cek pesanan dikirim ke WhatsApp Anda.</p>
 
     @if ($galat)
         <div class="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[rgba(212,81,74,.35)] bg-[rgba(212,81,74,.06)] px-5 py-4" role="alert">
@@ -56,11 +56,14 @@
         {{-- Kartu terpisah: Data pemesan (dengan permintaan khusus), Tambahan per kamar, Metode pembayaran --}}
         <div class="relative flex min-w-0 flex-col gap-[18px]">
             <x-jebakan wire />
+            @if ($bukaMasuk)
+                {{-- Tamu belum masuk: jendela masuk dibuka sekali saat halaman dimuat. Bila ditutup, halaman tetap bisa dilihat;
+                     tombol Bayar uang muka membukanya lagi. setTimeout: menunggu jendela masuk di tata letak selesai disiapkan Alpine. --}}
+                <div wire:ignore x-data x-init="setTimeout(() => $dispatch('buka-akun', @js($bukaMasuk)), 0)" data-buka-masuk-otomatis></div>
+            @endif
             {{-- Data pemesan --}}
             <section class="wt-card rounded-xl p-5 sm:p-6" aria-labelledby="judul-pemesan">
                 <h2 id="judul-pemesan" class="m-0 font-display text-[13px] font-bold uppercase tracking-[.1em]">Data pemesan</h2>
-                {{-- Tanggal, tamu, dan kamar terpilih ada di alamat halaman, jadi tetap ada setelah masuk --}}
-                <x-tawaran-masuk class="mt-4" manfaat="data pemesan terisi otomatis dan reservasi tersimpan di Pesanan saya" />
                 <div class="mt-4 grid gap-4 sm:grid-cols-2">
                     @foreach ([
                         ['nama', 'Nama lengkap', 'text', 'name', 'Sesuai kartu identitas', 'sm:col-span-2'],
@@ -68,10 +71,10 @@
                         ['email', 'Email (opsional)', 'email', 'email', 'Untuk bukti pembayaran', ''],
                     ] as [$f, $label, $type, $auto, $ph, $kolom])
                         <label class="block {{ $kolom }}">
-                            <span class="wt-field-label mb-1.5 block">{{ $label }}</span>
+                            <span class="wt-field-label mb-1.5 block">{{ $label }}@if (in_array($f, ['nama', 'hp'], true)) <x-tanda-wajib />@endif</span>
                             {{-- Divalidasi ulang saat blur (PesanKamar::updated), jadi galatnya hilang begitu isian diperbaiki --}}
                             <input type="{{ $type }}" id="isian-{{ $f }}" wire:model.live.blur="{{ $f }}" autocomplete="{{ $auto }}" placeholder="{{ $ph }}"
-                                   class="wt-input h-11 text-[15px] {{ $kolomGalat($f) }}" {{ $ariaGalat($f, $f === 'email' ? 'bantuan-email' : null) }}>
+                                   class="wt-input h-11 text-[15px] {{ $kolomGalat($f) }}" @if (in_array($f, ['nama', 'hp'], true)) aria-required="true" @endif {{ $ariaGalat($f, $f === 'email' ? 'bantuan-email' : null) }}>
                             <x-galat-isian :nama="$f" />
                             @if ($f === 'email')<span id="bantuan-email" class="mt-1.5 block text-xs leading-snug text-ink-500" data-bantuan-email>Bukti pemesanan dan nota dikirim ke email ini.</span>@endif
                         </label>
@@ -100,7 +103,7 @@
                     <div class="mt-4 flex flex-col gap-3">
                         @foreach ($kamar as $k)
                             <x-tambahan-kamar :kunci="$k['no']" :judul="$k['tipe']->name.($k['kasur'] ? ' · '.Room::labelKasur($k['kasur']) : '')" :tipe="$k['tipe']" :pilih="$pilihanTambahan[$k['no']]"
-                                              :kasur="$k['kasur']" :wajib="$k['wajib']" :dewasa="$k['dewasa']" :anak="$k['anak']" :layanan="$layananTambahan" :subjudul="'Kamar '.$k['no'].' · '.PilihanKamar::teksTamu($k['dewasa'], $k['anak'])" wire:key="tambahan-{{ $k['no'] }}" />
+                                              :kasur="$k['kasur']" :wajib="$k['wajib']" :dewasa="$k['dewasa']" :anak="$k['anak']" :layanan="$layananTambahan" :dipotong="$sarapanDipotong[$k['no']] ?? false" :subjudul="'Kamar '.$k['no'].' · '.PilihanKamar::teksTamu($k['dewasa'], $k['anak'])" wire:key="tambahan-{{ $k['no'] }}" />
                         @endforeach
                     </div>
                 </section>
@@ -114,7 +117,7 @@
                 {{-- Accordion bersama (x-pilih-metode-bayar); isinya statis, jadi tidak ikut diperbarui Livewire --}}
                 <div wire:ignore class="mt-3">
                     <x-pilih-metode-bayar wire="metode" :awal="$metode" id="metode-uang-muka"
-                                          :catatan="$batasBayar ? ReservasiService::teksBatasBayar($batasBayar) : null" />
+                                          :catatan="$batasBayar ? ReservasiService::teksBatasBayar($batasBayar) : null" :catatan-midtrans="false" />
                 </div>
             </section>
         </div>
@@ -185,6 +188,7 @@
                     @endif
                     <p class="m-0 border-t border-cream-300 px-5 py-3 text-xs leading-relaxed text-ink-500" data-ketentuan-noshow>
                         Check-in mulai {{ \App\Services\Reservasi\ReservasiService::jamCheckIn() }}. Reservasi otomatis batal bila belum check-in sampai pukul {{ \App\Services\Reservasi\ReservasiService::jamCheckOut() }} sehari setelah tanggal kedatangan.
+                        <a href="{{ route('ketentuan') }}#perorangan" target="_blank" rel="noopener" class="font-semibold text-clay-600 hover:text-clay-500" data-tautan-ketentuan>Ketentuan reservasi</a>
                     </p>
                 </section>
 
@@ -225,14 +229,13 @@
                         </div>
                     @endif
                     {{-- Selalu dikirim (sama dengan bar bawah HP): server memeriksa semua isian termasuk metode, lalu gulir-ke-error.js menggulir ke galat pertama --}}
-                    <button type="submit" @disabled($galat) wire:loading.attr="disabled"
+                    {{-- Label sama untuk semua tamu. Belum masuk (tautan langsung, sesi habis): masukDulu menyimpan isian lalu membuka
+                         jendela masuk; reservasi tetap baru dibuat setelah masuk (WajibMasukBayar, diperiksa lagi di pesan()) --}}
+                    <button @auth type="submit" @else type="button" wire:click="masukDulu" @endauth @disabled($galat) wire:loading.attr="disabled"
                             class="mt-4 h-[52px] w-full rounded-lg border-0 bg-clay-500 px-3 font-display text-sm font-bold uppercase tracking-[.1em] text-cream-50 hover:bg-clay-600 disabled:cursor-not-allowed disabled:opacity-60 max-lg:hidden" data-tombol-bayar>
-                        <span wire:loading.remove wire:target="pesan">Bayar {{ $rp($uangMuka) }}</span>
-                        <span wire:loading wire:target="pesan">Membuat reservasi…</span>
+                        <span wire:loading.remove wire:target="pesan,masukDulu">Bayar uang muka</span>
+                        <span wire:loading wire:target="pesan,masukDulu">Memproses…</span>
                     </button>
-                    <p class="mb-0 mt-3 flex items-center justify-center gap-1.5 text-xs text-[rgba(242,235,220,.7)]">
-                        <x-tamu.ikon nama="gembok" ukuran="13" />Pembayaran diproses aman oleh Midtrans
-                    </p>
                 </section>
             </div>
 
@@ -277,10 +280,10 @@
                     <span class="block truncate font-display text-lg font-extrabold tabular-nums text-clay-600">{{ $rp($uangMuka) }}</span>
                 </button>
                 {{-- Selalu dikirim: server memeriksa semua isian (termasuk metode bayar), lalu gulir-ke-error.js menggulir ke galat pertama --}}
-                <button type="submit" x-data @disabled($galat) wire:loading.attr="disabled"
-                        class="h-12 flex-none rounded border-0 bg-clay-500 px-5 font-display text-[13px] font-bold uppercase tracking-[.08em] text-cream-50 hover:bg-clay-600 disabled:cursor-not-allowed disabled:opacity-60">
-                    <span wire:loading.remove wire:target="pesan" x-text="$wire.metode ? 'Bayar' : 'Pilih metode'">{{ $metode ? 'Bayar' : 'Pilih metode' }}</span>
-                    <span wire:loading wire:target="pesan">Memproses…</span>
+                <button @auth type="submit" @else type="button" wire:click="masukDulu" @endauth @disabled($galat) wire:loading.attr="disabled"
+                        class="h-12 flex-none rounded border-0 bg-clay-500 px-5 font-display text-[13px] font-bold uppercase tracking-[.08em] text-cream-50 hover:bg-clay-600 disabled:cursor-not-allowed disabled:opacity-60" data-tombol-bayar-hp>
+                    <span wire:loading.remove wire:target="pesan,masukDulu">Bayar uang muka</span>
+                    <span wire:loading wire:target="pesan,masukDulu">Memproses…</span>
                 </button>
             </div>
         </div>

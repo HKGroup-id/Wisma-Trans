@@ -53,6 +53,10 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('view-reservations', fn (User $user) => $user->hasRole('manager', 'front_office'));
         Gate::define('manage-reservations', fn (User $user) => $user->hasRole('front_office'));
         Gate::define('approve-reservations', fn (User $user) => $user->hasRole('manager'));
+        // Lepas kamar rombongan yang belum check-in (datang sebagian, ReservasiService::lepasKamar): FO dan Manager
+        Gate::define('release-room', fn (User $user) => $user->hasRole('front_office', 'manager'));
+        // Verifikasi instansi (telepon ke nomor kantor resmi) syarat skema kredit: hanya Manager
+        Gate::define('verify-institution', fn (User $user) => $user->hasRole('manager'));
 
         // Laundry dikerjakan Housekeeping dan diterima juga di resepsionis (FO); Manager melihat
         Gate::define('view-laundry', fn (User $user) => $user->hasRole('manager', 'housekeeping', 'front_office'));
@@ -61,22 +65,28 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('view-fnb', fn (User $user) => $user->hasRole('manager', 'fnb'));
         Gate::define('manage-fnb', fn (User $user) => $user->hasRole('fnb'));
         Gate::define('take-fnb-order', fn (User $user) => $user->hasRole('fnb', 'front_office'));
-        // Aula dicatat FO dan F&B; Manager menyetujui atau menolak
+        // Aula: semua keputusan (harga, setujui, tolak, batalkan, catat pengajuan, pemesanan langsung) hanya Manager.
+        // FO melihat dan mencatat pembayaran nota aula; F&B hanya melihat jadwal terkonfirmasi untuk persiapan konsumsi
         Gate::define('view-halls', fn (User $user) => $user->hasRole('manager', 'front_office', 'fnb'));
-        // F&B hanya melihat jadwal terkonfirmasi untuk persiapan konsumsi; staf FO + F&B tetap bisa mengelola
-        Gate::define('manage-halls', fn (User $user) => $user->hasRole('front_office'));
+        Gate::define('manage-halls', fn (User $user) => $user->hasRole('manager'));
         Gate::define('approve-halls', fn (User $user) => $user->hasRole('manager'));
+        // Pembayaran nota aula (tunai, QRIS, kartu lewat EDC) dicatat FO dan Manager
+        Gate::define('record-hall-payment', fn (User $user) => $user->hasRole('manager', 'front_office'));
 
         // Keuangan: Nota dan Pembayaran. F&B hanya melihat nota layanan makanan (Invoice::terlihatOleh);
-        // diskon, koreksi, pembatalan nota, dan menghanguskan refund hanya Manager
+        // diskon, koreksi, dan pembatalan nota hanya Manager
         Gate::define('view-finance', fn (User $user) => $user->hasRole('manager', 'front_office', 'fnb'));
         Gate::define('record-payment', fn (User $user) => $user->hasRole('front_office', 'fnb'));
         Gate::define('approve-finance', fn (User $user) => $user->hasRole('manager'));
+        // Pengembalian dana (catat transfer/tunai, kirim ulang refund Midtrans, dana tidak dikembalikan) hanya Manager;
+        // FO melihat antreannya saja (baca) untuk menjawab tamu, F&B tidak melihatnya
+        Gate::define('process-refund', fn (User $user) => $user->hasRole('manager'));
+        Gate::define('view-refunds', fn (User $user) => $user->hasRole('manager', 'front_office'));
         // Penagihan instansi: piutang, tagihan bulanan, dan pengingat hanya Manager
         Gate::define('manage-receivables', fn (User $user) => $user->hasRole('manager'));
         // Laporan Manager: pendapatan, hunian, pelanggan, operasional
         Gate::define('view-reports', fn (User $user) => $user->hasRole('manager'));
-        // CRM: Daftar Pelanggan dan ubah kontak (Manager, FO; total belanja hanya Manager); Instansi dan Riwayat Tamu hanya Manager
+        // CRM: Daftar Pelanggan dan ubah kontak (Manager, FO; total belanja hanya Manager); Instansi hanya Manager (kunjungan selesai di Laporan Pelanggan)
         Gate::define('view-customers', fn (User $user) => $user->hasRole('manager', 'front_office'));
         Gate::define('manage-institutions', fn (User $user) => $user->hasRole('manager'));
 

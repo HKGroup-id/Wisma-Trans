@@ -502,6 +502,8 @@ class DemoSeeder extends Seeder
         }
         $svc = app(ReservasiService::class);
         $s->r = $svc->buatLangsung($s->tamu, $masuk, $keluar, [$room->id], $this->u['fo']);
+        // Walk-in perorangan: biaya kamar lunas sebelum check-in
+        $svc->lunasiBiayaKamar($s->r->fresh(), 'cash', $this->u['fo']);
         $svc->checkIn($s->r->fresh(), [], true, $s->tamu->full_name, $this->u['fo']);
     }
 
@@ -558,6 +560,7 @@ class DemoSeeder extends Seeder
             $dipakai[] = $room->id;
         }
         $instansi = $r->instansi();
+        app(ReservasiService::class)->lunasiBiayaKamar($r, 'cash', $this->u['fo']);
         app(ReservasiService::class)->checkIn($r, $penempatan, ! $instansi, $instansi ? null : $r->customer->full_name, $this->u['fo'], $instansi ? $r->access_token : null);
     }
 

@@ -1,4 +1,4 @@
-@props(['tipe', 'tautan' => null, 'layarPenuh' => false, 'redup' => false, 'otomatis' => false, 'zoom' => false])
+@props(['tipe', 'tautan' => null, 'layarPenuh' => false, 'otomatis' => false, 'zoom' => false])
 {{-- Foto tipe kamar (atau aula: model dengan photoUrls() dan name) yang bisa digeser. Tanpa foto: panel pengganti bernama tipe.
      tautan: foto menjadi tautan (kartu daftar); layarPenuh: ketuk foto untuk galeri layar penuh (halaman detail).
      Panah berputar (foto terakhir -> pertama). otomatis: foto berganti sendiri tiap 5 detik tanpa henti; berhenti sementara saat
@@ -8,7 +8,7 @@
 @php
     $foto = $tipe->photoUrls();
     $n = count($foto);
-    $kelasFoto = Arr::toCssClasses(['h-full w-full object-cover', 'grayscale' => $redup,
+    $kelasFoto = Arr::toCssClasses(['h-full w-full object-cover',
         'motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-wt motion-safe:group-hover/kartu:scale-[1.04]' => $zoom]);
 @endphp
 <div x-data="{
@@ -34,10 +34,10 @@
                     </a>
                 @elseif ($layarPenuh)
                     <button type="button" @click="bukaLayar()" class="block h-full w-full flex-none snap-center border-0 bg-transparent p-0" aria-label="Lihat foto {{ $loop->iteration }} layar penuh">
-                        <img src="{{ $url }}" alt="Foto {{ $tipe->name }} {{ $loop->iteration }}" @unless ($loop->first) loading="lazy" @endunless @class(['h-full w-full object-cover', 'grayscale' => $redup])>
+                        <img src="{{ $url }}" alt="Foto {{ $tipe->name }} {{ $loop->iteration }}" @unless ($loop->first) loading="lazy" @endunless class="h-full w-full object-cover">
                     </button>
                 @else
-                    <img src="{{ $url }}" alt="Foto {{ $tipe->name }} {{ $loop->iteration }}" loading="lazy" @class(['h-full w-full flex-none snap-center object-cover', 'grayscale' => $redup])>
+                    <img src="{{ $url }}" alt="Foto {{ $tipe->name }} {{ $loop->iteration }}" loading="lazy" class="h-full w-full flex-none snap-center object-cover">
                 @endif
             @endforeach
         </div>
@@ -79,5 +79,4 @@
         </div>
         @if ($tautan)</a>@endif
     @endif
-    <div class="pointer-events-none absolute inset-2.5 border border-[rgba(255,253,246,.28)]" aria-hidden="true"></div>
 </div>

@@ -5,24 +5,31 @@
 @endphp
 
 <div class="mx-auto max-w-[640px]">
-    <div class="mb-4 rounded-md bg-cream-200 px-4 py-3 text-[14px] font-semibold">
-        {{ $selesai }} dari {{ $hariIni->count() }} kamar selesai · beban {{ $angka($beban) }} dari {{ $angka($batas) }}
+    <div class="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-md bg-cream-200 px-4 py-3 text-[14px] font-semibold">
+        <span>{{ $selesai }} dari {{ $hariIni->count() }} kamar selesai · beban {{ $angka($beban) }} dari {{ $angka($batas) }}</span>
+        <x-staf.pantau :jalan="$pantauJalan" class="ml-auto text-[12px] font-normal text-ink-500" />
     </div>
 
     @error('status')
         <p class="mb-4 rounded-md border border-[rgba(212,81,74,.3)] bg-[rgba(212,81,74,.06)] px-4 py-3 text-[13px] text-status-dirty" role="alert" data-error>{{ $message }}</p>
     @enderror
 
+    {{-- Urutan kerja (PembagianTugasService::urutkan): sedang dikerjakan, peringkat batch prioritas terbaru, tanpa peringkat, selesai --}}
+    @php $urutan = 0; @endphp
     @forelse ($tugas as $t)
         @php
             $room = $t->room;
             $ket = $keterangan[$room->id] ?? null;
             $beres = in_array($t->status, ['completed', 'verified'], true);
+            $urutan += $beres ? 0 : 1;
         @endphp
         <div wire:key="tugas-{{ $t->id }}" @class(['wt-card mb-3 p-4', 'opacity-60' => $beres, 'ring-2 ring-[#5B7FA6]' => $t->status === 'in_progress'])>
             {{-- HP: tombol status selebar kartu di bawah info kamar, mudah ditekan dengan satu tangan --}}
             <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
                 <div class="min-w-0 flex-1">
+                    @unless ($beres)
+                        <div class="mb-1 text-[11px] font-semibold uppercase tracking-[.08em] text-ink-500" data-urutan-tugas="{{ $urutan }}">Urutan {{ $urutan }}</div>
+                    @endunless
                     <div class="flex items-baseline gap-2">
                         <span class="font-display text-[34px] font-extrabold leading-none tabular-nums">{{ $room->room_number }}</span>
                         <span class="text-[13px] text-ink-500">{{ $room->roomType?->name }}</span>
@@ -30,7 +37,6 @@
                     <div class="mt-1.5 flex flex-wrap items-center gap-2 text-[12px]">
                         <span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full" style="background-color: {{ $room->status->color() }}"></span>{{ $room->status->label() }}</span>
                         <span class="text-ink-500">· {{ $angka($t->workload_point) }} poin</span>
-                        @if ($t->item)<span class="text-ink-500">· prioritas #{{ $t->item->priority_rank }}</span>@endif
                     </div>
                     @unless ($t->task_date->isToday())
                         <div class="mt-2 text-[13px] font-semibold text-status-dirty">Belum selesai sejak {{ $t->task_date->translatedFormat('j M') }}. Selesaikan dulu.</div>

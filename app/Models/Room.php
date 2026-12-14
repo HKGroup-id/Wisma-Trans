@@ -39,8 +39,9 @@ class Room extends Model
     ];
 
     /**
-     * Jumlah dewasa yang muat di tiap jenis kasur. Dipakai lewat RoomType::kapasitasKasur(), yang membatasinya dengan
-     * batas dewasa tipe kamar di RoomType::ATURAN_KAPASITAS (misalnya Twin Double di Deluxe tetap 2 dewasa).
+     * Dewasa maks di tiap jenis kasur. Dipakai lewat RoomType::kapasitasKasur(), yang membatasinya dengan batas dewasa tipe
+     * kamar di RoomType::ATURAN_KAPASITAS (misalnya Twin Double di Deluxe tetap 2 dewasa). Dewasa maks juga = sarapan termasuk
+     * kamar berkasur itu (RoomType::sarapan($kasur)).
      */
     public const BED_KAPASITAS = [
         'twin_single' => 2,
@@ -52,7 +53,18 @@ class Room extends Model
         'triple_single' => 3,
     ];
 
-    protected $fillable = ['room_number', 'room_type_id', 'floor', 'bed_type', 'is_active'];
+    /**
+     * Slot tambahan di atas dewasa maks per jenis kasur, hanya bahan hitung TOTAL orang (King Bed 1, Triple Single 0). Kasur
+     * yang tidak tercantum memakai batas anak tipe kamarnya (RoomType::ATURAN_KAPASITAS). RoomType::kapasitasKasur() menghitung
+     * total = dewasa maks + min(batas ini, batas anak tipe) dan anak maks = total - 1 (slot dewasa boleh diisi anak, minimal
+     * 1 dewasa per kamar). Contoh: Family King total 3, Triple Single total 3. Extra bed menambah 1 slot dewasa dan 1 total.
+     */
+    public const BED_ANAK = [
+        'king' => 1,
+        'triple_single' => 0,
+    ];
+
+    protected $fillable = ['room_number', 'room_type_id', 'floor', 'bed_type', 'area_m2', 'is_active'];
 
     protected function casts(): array
     {
@@ -60,6 +72,7 @@ class Room extends Model
             'status' => RoomStatus::class,
             'dirty_since' => 'datetime',
             'is_active' => 'boolean',
+            'area_m2' => 'decimal:1',
         ];
     }
 
@@ -126,6 +139,12 @@ class Room extends Model
     public function scopeActive(Builder $query): void
     {
         $query->where('is_active', true);
+    }
+
+    /** Luas dalam format Indonesia tanpa ",0": 18 → "18", 22.5 → "22,5". */
+    public static function formatLuas(float|string $m2): string
+    {
+        return rtrim(rtrim(number_format((float) $m2, 1, ',', '.'), '0'), ',');
     }
 
     public function bedTypeLabel(): string

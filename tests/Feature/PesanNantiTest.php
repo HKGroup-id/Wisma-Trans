@@ -61,6 +61,8 @@ class PesanNantiTest extends TestCase
 
     private function pesanLuar(?string $jadwal, string $penyajian = 'dine_in', string $hp = '081234567890')
     {
+        $this->pastikanTamuMasuk();
+
         return $this->postJson(route('resto.pesan'), [
             'items' => [['id' => $this->menu->id, 'qty' => 2]], 'name' => 'Dian Permata', 'phone' => $hp,
             'serving_type' => $penyajian, 'metode' => 'bca_va', 'jadwal' => $jadwal,
@@ -80,6 +82,11 @@ class PesanNantiTest extends TestCase
 
     private function praPesan(Reservation $r, string $jadwal, array $tambahan = [])
     {
+        // Pemegang token sudah mengonfirmasi nomor WhatsApp pemesan (diuji tersendiri di VerifikasiHpTest)
+        $this->konfirmasiHp($r);
+
+        $this->pastikanTamuMasuk();
+
         return $this->postJson(route('resto.pesan'), [
             'items' => [['id' => $this->menu->id, 'qty' => 1]], 'serving_type' => 'room_service', 'tagih' => 'kamar',
             'reservasi' => $r->reservation_code, 't' => $r->access_token, 'reservation_room_id' => $r->kamarBerlaku()->first()->id,

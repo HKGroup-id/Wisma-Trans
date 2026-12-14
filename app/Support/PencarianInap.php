@@ -15,7 +15,7 @@ final class PencarianInap
 
     public const MAKS_KAMAR = 10;
 
-    /** Batas wajar tamu per kamar; kapasitas sebenarnya mengikuti tipe kamar. */
+    /** Batas wajar tamu per kamar di susunan halaman pemesan (hasil pembagian otomatis); kapasitas sebenarnya mengikuti tipe kamar. */
     public const MAKS_TAMU = 10;
 
     /** Batas jumlah tamu satu pencarian di halaman kamar (dewasa dan anak dihitung); rombongan lebih besar lewat instansi. */
@@ -60,17 +60,26 @@ final class PencarianInap
 
     /**
      * Teks "2-0_3-1" menjadi daftar kamar. Isian yang rusak kembali ke susunan bawaan.
+     * $batas (panel pencarian /kamar dan detail kamar: RoomType::batasPencarian, 4 dewasa dan 2 anak per kamar) memangkas
+     * dewasa dan anak tiap kamar; tanpa $batas (halaman pemesan, pembagian otomatis bisa 2 dewasa + 4 anak di Twin Queen)
+     * hanya batas wajar MAKS_TAMU.
      *
+     * @param  array{dewasa: int, anak: int}|null  $batas
      * @return list<array{dewasa: int, anak: int}>
      */
-    public static function susunan(mixed $tamu): array
+    public static function susunan(mixed $tamu, ?array $batas = null): array
     {
         if (! is_string($tamu) || ! preg_match('/^\d{1,2}-\d{1,2}(_\d{1,2}-\d{1,2})*$/', $tamu)) {
             return self::BAWAAN;
         }
 
-        return collect(explode('_', $tamu))->take(self::MAKS_KAMAR)->map(function ($k) {
+        return collect(explode('_', $tamu))->take(self::MAKS_KAMAR)->map(function ($k) use ($batas) {
             [$d, $a] = array_map('intval', explode('-', $k));
+            if ($batas !== null) {
+                $d = max(1, min($batas['dewasa'], $d));
+
+                return ['dewasa' => $d, 'anak' => max(0, min($batas['anak'], $a))];
+            }
             $d = max(1, min(self::MAKS_TAMU, $d));
 
             return ['dewasa' => $d, 'anak' => max(0, min(self::MAKS_TAMU - $d, $a))];

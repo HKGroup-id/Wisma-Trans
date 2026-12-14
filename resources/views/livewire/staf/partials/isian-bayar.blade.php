@@ -22,7 +22,8 @@
     $dibayar ??= null;
     $nominal ??= true;
     $tanpaForm ??= false;
-    $urutan = array_values(array_intersect(['cash', 'bank_transfer', 'qris', 'debit_card', 'credit_card'], array_keys($metodeBoleh)));
+    // 'qris_meja' (BayarWalkIn): QRIS Midtrans di meja, tanpa isian; QR tampil setelah tombol ditekan
+    $urutan = array_values(array_intersect(['cash', 'bank_transfer', 'qris', 'qris_meja', 'debit_card', 'credit_card'], array_keys($metodeBoleh)));
     $kartu = in_array($metode, ['debit_card', 'credit_card'], true);
 @endphp
 <div class="flex flex-col gap-3" data-isian-bayar>
@@ -48,19 +49,19 @@
     @endif
         @if (! empty($pilihNota))
             {{-- Beberapa nota dibayar di meja (misalnya nota kamar dan nota layanan tamu_bayar) --}}
-            <x-staf.isian nama="notaBayar" label="Nota yang dibayar">
-                <select wire:model.live="notaBayar" class="wt-input" data-pilih-nota>
+            <x-staf.isian nama="notaBayar" label="Nota yang dibayar" wajib>
+                <select wire:model.live="notaBayar" aria-required="true" class="wt-input" data-pilih-nota>
                     @foreach ($pilihNota as $v => $l)<option value="{{ $v }}">{{ $l }}</option>@endforeach
                 </select>
             </x-staf.isian>
         @endif
 
         <fieldset class="m-0 min-w-0 border-0 p-0">
-            <legend class="wt-field-label mb-1.5 p-0">Metode</legend>
+            <legend class="wt-field-label mb-1.5 p-0">Metode <x-tanda-wajib /></legend>
             <div class="grid grid-cols-2 gap-1 rounded-lg border border-cream-300 bg-cream-100 p-1 min-[420px]:grid-cols-3" role="radiogroup" data-pil-metode>
                 @foreach ($urutan as $v)
                     <label class="min-w-0 cursor-pointer" wire:key="metode-{{ $v }}">
-                        <input type="radio" wire:model.live="metode" value="{{ $v }}" class="peer sr-only" data-metode="{{ $v }}">
+                        <input type="radio" wire:model.live="metode" value="{{ $v }}" aria-required="true" class="peer sr-only" data-metode="{{ $v }}">
                         <span class="flex h-9 items-center justify-center truncate rounded-md px-2 text-[13px] font-medium text-ink-900 hover:bg-white peer-checked:bg-brown-800 peer-checked:font-semibold peer-checked:text-cream-50 peer-focus-visible:ring-2 peer-focus-visible:ring-clay-500">{{ $metodeBoleh[$v] }}</span>
                     </label>
                 @endforeach
@@ -81,10 +82,10 @@
 
         @if ($metode === 'cash')
             <div class="grid gap-3 min-[420px]:grid-cols-2" data-isian-tunai>
-                <x-staf.isian nama="diterima" label="Uang diterima">
+                <x-staf.isian nama="diterima" label="Uang diterima" wajib>
                     <input type="text" wire:model="diterima" inputmode="numeric"
                            x-on:input="const a = $el.value.replace(/\D/g, ''); $el.value = a ? Number(a).toLocaleString('id-ID') : ''"
-                           @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('diterima')]) data-isian-diterima>
+                           aria-required="true" @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('diterima')]) data-isian-diterima>
                 </x-staf.isian>
                 <div class="min-w-0">
                     <span class="wt-field-label mb-1.5 block">Kembalian</span>
@@ -95,12 +96,12 @@
             </div>
         @elseif ($metode === 'bank_transfer')
             <div class="grid gap-3 min-[420px]:grid-cols-2" data-isian-transfer>
-                <x-staf.isian nama="bankPengirim" label="Bank pengirim">
-                    <input type="text" wire:model="bankPengirim" list="daftar-bank-pengirim" maxlength="40" autocomplete="off" @class(['wt-input', 'is-invalid' => $errors->has('bankPengirim')])>
+                <x-staf.isian nama="bankPengirim" label="Bank pengirim" wajib>
+                    <input type="text" wire:model="bankPengirim" list="daftar-bank-pengirim" maxlength="40" autocomplete="off" aria-required="true" @class(['wt-input', 'is-invalid' => $errors->has('bankPengirim')])>
                     <datalist id="daftar-bank-pengirim">@foreach (DetailBayar::bankPengirim() as $b)<option value="{{ $b }}"></option>@endforeach</datalist>
                 </x-staf.isian>
-                <x-staf.isian nama="namaPengirim" label="Nama pengirim">
-                    <input type="text" wire:model="namaPengirim" maxlength="80" autocomplete="off" @class(['wt-input', 'is-invalid' => $errors->has('namaPengirim')])>
+                <x-staf.isian nama="namaPengirim" label="Nama pengirim" wajib>
+                    <input type="text" wire:model="namaPengirim" maxlength="80" autocomplete="off" aria-required="true" @class(['wt-input', 'is-invalid' => $errors->has('namaPengirim')])>
                 </x-staf.isian>
                 <x-staf.isian nama="referensi" label="Nomor referensi (opsional)" class="min-[420px]:col-span-2">
                     <input type="text" wire:model="referensi" maxlength="40" autocomplete="off" @class(['wt-input', 'is-invalid' => $errors->has('referensi')])>
@@ -109,26 +110,28 @@
             @if ($rek = DetailBayar::rekeningTujuan())
                 <p class="m-0 text-[12px] text-ink-500">Rekening tujuan: <span class="font-semibold text-ink-900">{{ $rek }}</span></p>
             @endif
+        @elseif ($metode === 'qris_meja')
+            <p class="m-0 rounded-lg bg-cream-100 px-3 py-2 text-[12px] leading-relaxed text-ink-500" data-isian-qris-meja>QRIS Midtrans senilai {{ $rp($sisa) }} ditampilkan untuk dipindai tamu; status diperiksa otomatis.</p>
         @elseif ($metode === 'qris')
-            <x-staf.isian nama="referensi" label="Nomor referensi/RRN dari struk" data-isian-qris>
-                <input type="text" wire:model="referensi" maxlength="40" autocomplete="off" @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('referensi')])>
+            <x-staf.isian nama="referensi" label="Nomor referensi/RRN dari struk" wajib data-isian-qris>
+                <input type="text" wire:model="referensi" maxlength="40" autocomplete="off" aria-required="true" @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('referensi')])>
             </x-staf.isian>
         @elseif ($kartu)
             <div class="grid gap-3 min-[420px]:grid-cols-3" data-isian-kartu>
-                <x-staf.isian nama="mesinEdc" label="Mesin EDC">
-                    <select wire:model="mesinEdc" @class(['wt-input', 'is-invalid' => $errors->has('mesinEdc')])>
+                <x-staf.isian nama="mesinEdc" label="Mesin EDC" wajib>
+                    <select wire:model="mesinEdc" aria-required="true" @class(['wt-input', 'is-invalid' => $errors->has('mesinEdc')])>
                         <option value="">Pilih</option>
                         @foreach (DetailBayar::mesinEdc() as $b)<option value="{{ $b }}">{{ $b }}</option>@endforeach
                     </select>
                 </x-staf.isian>
-                <x-staf.isian nama="digitKartu" label="4 digit terakhir">
+                <x-staf.isian nama="digitKartu" label="4 digit terakhir" wajib>
                     {{-- Hanya 4 digit terakhir; nomor kartu lengkap, CVV, dan masa berlaku tidak diminta --}}
                     <input type="text" wire:model="digitKartu" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="1234"
-                           @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('digitKartu')]) data-isian-digit>
+                           aria-required="true" @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('digitKartu')]) data-isian-digit>
                 </x-staf.isian>
-                <x-staf.isian nama="approval" label="Nomor approval">
+                <x-staf.isian nama="approval" label="Nomor approval" wajib>
                     <input type="text" wire:model="approval" inputmode="numeric" maxlength="12" autocomplete="off"
-                           @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('approval')])>
+                           aria-required="true" @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('approval')])>
                 </x-staf.isian>
             </div>
         @endif

@@ -53,13 +53,14 @@ class KamarController extends MasterController
 
         return view('staf.admin.form.kamar', ['kamar' => null, 'tipe' => $tipe,
             // lantaiManual: setelah lantai diisi sendiri, lantai tidak lagi mengikuti nomor kamar
-            'isi' => ['room_number' => '', 'floor' => '', 'room_type_id' => (string) $tipe->first()?->id, 'bed_type' => 'double', 'lantaiManual' => false]]);
+            'isi' => ['room_number' => '', 'floor' => '', 'room_type_id' => (string) $tipe->first()?->id, 'bed_type' => 'double', 'area_m2' => '', 'lantaiManual' => false]]);
     }
 
     public function edit(Room $kamar): View
     {
         return view('staf.admin.form.kamar', ['kamar' => $kamar, 'tipe' => RoomType::orderBy('base_price')->get(),
-            'isi' => ['room_number' => $kamar->room_number, 'floor' => $kamar->floor, 'room_type_id' => (string) $kamar->room_type_id, 'bed_type' => $kamar->bed_type, 'lantaiManual' => true]]);
+            'isi' => ['room_number' => $kamar->room_number, 'floor' => $kamar->floor, 'room_type_id' => (string) $kamar->room_type_id, 'bed_type' => $kamar->bed_type,
+                'area_m2' => $kamar->area_m2 !== null ? str_replace('.', ',', Room::formatLuas($kamar->area_m2)) : '', 'lantaiManual' => true]]);
     }
 
     public function store(RoomRequest $request): JsonResponse|RedirectResponse

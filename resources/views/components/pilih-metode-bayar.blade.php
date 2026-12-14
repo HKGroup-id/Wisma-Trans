@@ -4,6 +4,7 @@
     'id' => 'metode-bayar',
     'catatan' => null,   // satu baris di bawah kotak, misalnya batas bayar uang muka
     'kecuali' => [],     // kode metode yang tidak ditawarkan, misalnya gerai ritel untuk pesanan makanan
+    'catatanMidtrans' => true, // baris "Pembayaran diproses aman oleh Midtrans."; dimatikan di halaman pesan kamar
 ])
 @php
     use App\Services\Keuangan\PembayaranMidtrans;
@@ -66,7 +67,7 @@
 
                 <div id="{{ $id }}-isi-{{ $k }}" role="region" aria-labelledby="{{ $id }}-kepala-{{ $k }}" x-show="terbuka === @js($k)" x-collapse.duration.150ms x-cloak>
                     <div class="px-4 pb-4 pt-0.5">
-                        <div role="radiogroup" aria-label="{{ $g['judul'] }}" @class(['grid gap-2.5', 'grid-cols-2' => $k === 'va', 'grid-cols-2 @min-[480px]:grid-cols-3' => $k !== 'va']) @keydown="panah($event)">
+                        <div role="radiogroup" aria-label="{{ $g['judul'] }}" aria-required="true" @class(['grid gap-2.5', 'grid-cols-2' => $k === 'va', 'grid-cols-2 @min-[480px]:grid-cols-3' => $k !== 'va']) @keydown="panah($event)">
                             @foreach ($g['metode'] as $i => $m)
                                 <div role="radio" data-metode="{{ $m['kunci'] }}" aria-checked="false" tabindex="-1"
                                      :aria-checked="(terpilih === @js($m['kunci'])).toString()" :tabindex="tabUbin(@js($k), @js($m['kunci']), @js($pertama))"
@@ -115,8 +116,10 @@
     @if ($catatan)
         <p class="mb-0 mt-3 text-xs leading-relaxed text-ink-500" data-batas-bayar>{{ $catatan }}</p>
     @endif
+    @if ($catatanMidtrans)
     <p @class(['mb-0 flex items-center gap-1.5 text-xs text-ink-500', 'mt-1.5' => $catatan, 'mt-3' => ! $catatan])>
         <svg class="flex-none text-status-available" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
         Pembayaran diproses aman oleh Midtrans.
     </p>
+    @endif
 </div>

@@ -182,7 +182,7 @@ class ReservasiTest extends TestCase
         // Lewat batas ubah tanggal (H-1 pukul jam check-in) tidak boleh oleh tamu
         Carbon::setTestNow('2026-10-14 14:01:00');
         $this->galat(fn () => $this->reservasi->ubahReservasi($r->fresh(), $this->tgl('2026-10-20'), $this->tgl('2026-10-22'), [], null),
-            'Batas ubah tanggal sudah lewat (Rabu, 14 Okt 2026 pukul 14.00 WITA). Hubungi resepsionis.');
+            'Batas ubah tanggal sudah lewat (Rabu, 14 Okt 2026 pukul 14.00 WITA).');
     }
 
     public function test_R07_tamu_tidak_datang_ditandai_no_show(): void
@@ -218,6 +218,7 @@ class ReservasiTest extends TestCase
 
         Carbon::setTestNow('2026-10-06 15:05:00');
         $this->galat(fn () => $this->reservasi->checkIn($r, [], true, '', $fo), 'Isi nama sesuai KTP yang ditahan.');
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         $this->reservasi->checkIn($r, [], true, 'Salim Agus Wijaya', $fo);
 
         $r->refresh();
@@ -245,13 +246,17 @@ class ReservasiTest extends TestCase
 
     public function test_R10_pengajuan_instansi_disetujui_dengan_kamar_dan_potongan_atau_ditolak(): void
     {
-        $dinkes = Institution::create(['code' => 'DINKES', 'name' => 'Dinas Kesehatan Luwu Timur', 'default_billing_scheme' => 'due_after_checkout', 'due_days' => 14]);
+        $dinkes = Institution::create(['code' => 'DINKES', 'name' => 'Dinas Kesehatan Luwu Timur', 'default_billing_scheme' => 'due_after_checkout', 'due_days' => 14, 'verified_at' => now()]);
+        $this->picOtomatisDikonfirmasi($dinkes);
         $rudi = Customer::create(['full_name' => 'Rudi Hartawan', 'phone' => '081355500004', 'institution_id' => $dinkes->id, 'is_active' => true]);
 
         $r = $this->reservasi->ajukanInstansi($rudi, null, $this->tgl('2026-10-22'), $this->tgl('2026-10-26'), 3, 'Monitoring puskesmas', null);
         $this->assertSame(['waiting_approval', $dinkes->id, 0], [$r->status, $r->institution_id, $r->rooms()->count()]);
         $this->assertSame(3, $r->request->room_count);
         $this->assertSame('Pengajuan: 3 kamar, 22–26 Okt 2026', $r->logs()->sole()->note);
+        // Skema kredit: instansi terverifikasi dan pengajuan bersurat
+        $this->lampirkanSurat($r);
+        $r->load('request');
 
         $this->reservasi->setujui($r, $dinkes, [
             ['room_id' => $this->kamar('111')->id, 'price' => 460000],
@@ -260,9 +265,11 @@ class ReservasiTest extends TestCase
         ], 'due_after_checkout', 'tamu_bayar', 'Kamar 113 potongan 20%, kamar 114 gratis', $this->akun('manager'));
 
         $r->refresh();
-        $this->assertSame(['confirmed', null, 'tamu_bayar'], [$r->status, $r->billing_scheme, $r->service_billing_scheme]);
+        // Disetujui: menunggu uang muka biaya 7 malam pertama setelah potongan; 4 malam = seluruh nota (skema kredit juga)
+        $this->assertSame(['pending_payment', null, 'tamu_bayar'], [$r->status, $r->billing_scheme, $r->service_billing_scheme]);
         $this->assertSame([1840000.0, 1472000.0, 0.0], $r->rooms->map->biaya()->all());
-        $this->assertNull($r->dp_amount_required);
+        $this->assertEquals(1840000.0 + 1472000.0, (float) $r->dp_amount_required);
+        $this->assertEquals(3312000.0, (float) $r->stayInvoice->total_amount);
 
         $r2 = $this->reservasi->ajukanInstansi($rudi, null, $this->tgl('2026-10-20'), $this->tgl('2026-10-22'), 12, 'Pelatihan kader posyandu', null);
         $this->reservasi->tolak($r2, 'Hanya tersisa 7 kamar pada tanggal itu', $this->akun('manager'));
@@ -275,6 +282,7 @@ class ReservasiTest extends TestCase
         $fo = $this->akun('fo');
         $r = $this->reservasi->buatLangsung($this->tamu(), $this->tgl('2026-10-06'), $this->tgl('2026-10-09'), [$this->kamar('209')->id], $fo);
         Carbon::setTestNow('2026-10-06 14:30:00');
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         $this->reservasi->checkIn($r, [], false, null, $fo);
         $baris = $r->rooms()->sole();
 

@@ -1,6 +1,6 @@
 /*
  * Denyut realtime panel staf (tanpa WebSocket). Aktif hanya bila <body data-denyut="url"> ada, yaitu di layout staf.
- * - Memanggil GET /staf/denyut tiap 5 detik selama tab terlihat dan online; berhenti saat tab disembunyikan atau offline,
+ * - Memanggil GET /staf/denyut tiap interval bersama (<body data-denyut-jeda>, config app.poll_interval, bawaan 10 detik) selama tab terlihat dan online; berhenti saat tab disembunyikan atau offline,
  *   langsung mengecek lagi saat tab terlihat atau kembali online. Sesi habis (bukan JSON) menghentikan denyut.
  * - Versi area berubah: Livewire.dispatch('data-berubah', { area }) dan event 'denyut:berubah' untuk halaman non-Livewire
  *   (bilah "Ada data baru · Muat ulang", data-denyut-bar). Selama isian sedang diketik, pengiriman ditunda sampai
@@ -11,7 +11,7 @@
  * - Suara singkat opsional, bisa dimatikan dari menu akun (localStorage wt-suara-notif).
  * - Elemen ber-wire:key yang baru muncul karena denyut diberi sorotan lembut 2 detik (.wt-baru).
  */
-const JEDA = 5000;
+const JEDA_BAWAAN = 10000;
 const KUNCI_DILIHAT = 'wt-denyut-dilihat';
 const KUNCI_SUARA = 'wt-suara-notif';
 
@@ -73,9 +73,17 @@ export function areaBerubah(lama, kini) {
     return Object.keys(kini || {}).filter((a) => lama && a in lama && lama[a] !== kini[a]);
 }
 
+/** Jeda denyut (ms) dari data-denyut-jeda; nilai tidak sah atau kurang dari 1 detik memakai bawaan 10 detik. */
+export function jedaDenyut(nilai) {
+    const n = Number(nilai);
+
+    return Number.isFinite(n) && n >= 1000 ? n : JEDA_BAWAAN;
+}
+
 export function pasangDenyut() {
     const url = document.body?.dataset.denyut;
     if (!url) return;
+    const JEDA = jedaDenyut(document.body.dataset.denyutJeda);
 
     let awal = {};
     try { awal = JSON.parse(document.getElementById('denyut-awal')?.textContent || '{}'); } catch { /* tanpa data awal */ }

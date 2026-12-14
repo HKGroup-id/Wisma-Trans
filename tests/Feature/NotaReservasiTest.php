@@ -70,11 +70,11 @@ class NotaReservasiTest extends TestCase
             && str_contains($req['message'], ', 6 Okt 10.05 WITA): -Rp460.000')
             && str_contains($req['message'], '*Sisa di resepsionis: Rp'.number_format($nota->sisa(), 0, ',', '.').'*')
             && str_contains($req['message'], "*UBAH ATAU BATAL*\nUbah tanggal atau batalkan gratis sampai Jumat, 9 Okt 2026 pukul 14.00 WITA (uang muka dikembalikan 100%).")
-            && str_contains($req['message'], "Kelola reservasi dan unduh nota:\n".$r->urlStatus()."\nNota tersedia di halaman Kelola reservasi dan terlampir di email.")
+            && str_contains($req['message'], "Kelola reservasi dan unduh nota:\n".$r->urlStatus()."\nBuka tautan ini untuk menampilkan QR reservasi Anda.\nNota tersedia di halaman Kelola reservasi dan terlampir di email.")
             && ! str_contains($req['message'], '(PDF)') && ! str_contains($req['message'], 'signature=')
             && ! preg_match($emoji, $req['message']));
 
-        Mail::assertSent(RingkasanReservasi::class, function (RingkasanReservasi $m) use ($r, $batas, $emoji) {
+        Mail::assertSent(RingkasanReservasi::class, function (RingkasanReservasi $m) use ($batas, $emoji) {
             $html = $m->render();
 
             return $m->hasTo('rizky@contoh.id')
@@ -124,7 +124,8 @@ class NotaReservasiTest extends TestCase
 
         Livewire::actingAs($this->akun('fo'))->test(Nota::class)->call('open', $nota->id)->call('kirimUlang')
             ->assertDispatched('toast', teks: 'Nota dikirim ke Rizky Pratama (WhatsApp dan email).');
-        Http::assertSent(fn (Request $q) => $q['target'] === '081299110022' && str_contains($q['message'], 'Halo Rizky, berikut nota INV/2026/10/0001 Wisma Trans senilai'));
+        Http::assertSent(fn (Request $q) => $q['target'] === '081299110022' && str_starts_with($q['message'], "*NOTA · INV/2026/10/0001*\nHalo Rizky, berikut nota Wisma Trans senilai")
+            && str_contains($q['message'], "Unduh nota:\n"));
         Notification::assertSentOnDemand(PesanReservasi::class, fn (PesanReservasi $n, $k, $tujuan) => $tujuan->routes['mail'] === 'rizky@contoh.id' && $n->cc === []);
         Notification::assertSentOnDemandTimes(PesanReservasi::class, 1);
     }
@@ -146,7 +147,7 @@ class NotaReservasiTest extends TestCase
         Notification::assertSentOnDemand(PesanReservasi::class, fn (PesanReservasi $n, $k, $tujuan) => $tujuan->routes['mail'] === 'kantor@vale.test'
             && $n->cc === ['siti@vale.test', 'rizky@contoh.id'] && $n->sapaan === 'Yth. PT Vale Indonesia Tbk,'
             && str_contains($n->baris[0], 'atas nama PT Vale Indonesia Tbk') && $n->toMail($tujuan)->cc === [['siti@vale.test', null], ['rizky@contoh.id', null]]);
-        Http::assertSent(fn (Request $q) => $q['target'] === '081377700001' && str_contains($q['message'], 'Halo Siti, berikut nota INV/2026/10/0001 Wisma Trans atas nama PT Vale Indonesia Tbk'));
+        Http::assertSent(fn (Request $q) => $q['target'] === '081377700001' && str_contains($q['message'], 'Halo Siti, berikut nota Wisma Trans atas nama PT Vale Indonesia Tbk'));
         Http::assertNotSent(fn (Request $q) => $q['target'] === '081299110022');
 
         // Klik ganda: nota yang sama tidak dikirim lagi dalam 10 detik

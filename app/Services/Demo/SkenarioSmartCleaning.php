@@ -165,7 +165,9 @@ class SkenarioSmartCleaning
             WaktuDemo::pada(Carbon::parse($kemarin->toDateString().' '.$jamMasuk), function () use ($fo, $kamar, $kemarin, $besok) {
                 foreach (['d', 'e'] as $k) {
                     $r = $this->reservasi->buatLangsung($this->pelanggan($k), $kemarin, $besok, [$kamar[$k]->id], $fo, self::CATATAN.': tamu menginap');
-                    $this->reservasi->checkIn($r, [], false, null, $fo);
+                    // Walk-in perorangan: biaya kamar lunas sebelum check-in
+                    $this->reservasi->lunasiBiayaKamar($r, 'cash', $fo);
+                    $this->reservasi->checkIn($r->fresh(), [], false, null, $fo);
                 }
             });
             // Kamar menjadi kotor pada waktunya masing-masing (dirty_since = waktu itu, sumber kriteria C3)

@@ -69,7 +69,7 @@
                     </button>
                     <div id="{{ $id }}-sarapan-{{ $i }}" x-show="info" x-cloak x-transition.opacity.duration.120ms role="note"
                          class="absolute right-0 top-full z-20 mt-1.5 w-[min(280px,100%)] rounded-md border border-cream-300 bg-cream-50 p-3 text-xs leading-relaxed text-ink-900 shadow-wt-lg" data-info-sarapan>
-                        Sarapan sudah termasuk untuk {{ $g['sarapanPerKamar'] }} orang per kamar. Tamu di extra bed tidak termasuk sarapan{{ $sarapanPilih ? '; sarapan tambahan dapat dipilih di atas.' : '.' }}
+                        Sarapan sudah termasuk {{ $g['sarapanPerKamar'] !== null ? 'untuk '.$g['sarapanPerKamar'].' orang per kamar' : 'sesuai jenis kasur tiap kamar' }}, ditambah 1 orang untuk setiap extra bed{{ $sarapanPilih ? '; sarapan tambahan dapat dipilih di atas.' : '.' }}
                     </div>
                 </li>
             </ul>

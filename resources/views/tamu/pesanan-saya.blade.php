@@ -19,7 +19,8 @@
      x-data="pesananSaya(@js(['data' => $data, 'hariIni' => today()->toDateString(), 'keadaan' => PesananAkun::KEADAAN, 'jenis' => PesananAkun::JENIS]))">
     {{-- Status yang diubah staf (disetujui, dimasak, diantar, check-in) tampil tanpa muat ulang manual --}}
     @isset($pantau)
-        <x-pantau-status :url="route('pesanan.versi-akun')" :data="$pantau" />
+        {{-- Diperbarui tiap interval bersama (10 detik) hanya selama ada pesanan aktif --}}
+        <x-pantau-status :url="route('pesanan.versi-akun')" :data="$pantau" :jeda="\App\Support\IntervalPantau::ms()" :aktif="$pantau['aktif']" />
     @endisset
 
     {{-- Kepala halaman --}}

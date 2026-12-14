@@ -8,6 +8,7 @@ use App\Models\Service;
 use App\Models\User;
 use App\Services\Keuangan\PembayaranMidtrans;
 use App\Services\Layanan\JadwalResto;
+use App\Services\Pelanggan\RekomendasiMenu;
 use App\Services\Reservasi\AksesReservasi;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,7 +21,7 @@ class RestoController extends Controller
     /** Judul bagian menu rekomendasi chef di halaman Resto (bukan menu_group). */
     public const REKOMENDASI = 'Rekomendasi Chef';
 
-    public function __invoke(Request $request, AksesReservasi $akses): Response
+    public function __invoke(Request $request, AksesReservasi $akses, RekomendasiMenu $rekomendasi): Response
     {
         // Urutan kelompok mengikuti urutan menu di basis data (sama dengan menu cetak)
         $menu = Service::menuKafe()->orderBy('id')->get();
@@ -55,6 +56,11 @@ class RestoController extends Controller
         // Tab "Tamu menginap" langsung aktif bila dibuka lewat tautan, sudah cocok di session, atau akun sedang menginap
         $jenisAwal = $aktifDibuka || $akses->reservasiSesi() && $reservasi->isNotEmpty() || $reservasi->contains('tahap', 'menginap') ? 'menginap' : 'luar';
         $reservasiAwal = $aktifDibuka ? $dibuka->reservation_code : ($reservasi->count() === 1 ? $reservasi->first()['kode'] : null);
+        // "Rekomendasi untuk Anda" hanya untuk tamu yang dikenali: akun yang masuk, atau reservasi aktif di session
+        // (kode booking/token + nomor WhatsApp pemesan sudah dikonfirmasi); tanpa riwayat pesanan daftarnya kosong
+        $sesi = $akses->reservasi();
+        $dikenali = $user?->customer
+            ?? ($sesi && $reservasi->contains('kode', $sesi->reservation_code) && ! $akses->perluVerifikasiHp($sesi, $user) ? $sesi->customer : null);
 
         return response()->view('tamu.resto', [
             'title' => 'Resto dan Kafe',
@@ -62,6 +68,7 @@ class RestoController extends Controller
             'grup' => collect($menu->contains->direkomendasikan() ? [self::REKOMENDASI => $menu->filter->direkomendasikan()->values()] : [])
                 ->union(Service::kelompokkan($menu)),
             'terlaris' => $menu->whereIn('id', $ids)->sortBy(fn (Service $s) => array_search($s->id, $ids))->values(),
+            'rekomendasi' => $dikenali ? $rekomendasi->untuk($dikenali) : collect(),
             // Hanya menu berharga tetap yang tidak sedang habis yang dapat dipesan online; menu sesuai ukuran dipesan di tempat
             'katalog' => $menu->whereNotNull('price')->reject(fn (Service $s) => $s->habis())->mapWithKeys(fn (Service $s) => [$s->id => ['nama' => $s->name, 'harga' => (int) $s->price]]),
             'pemesan' => $pemesan,
@@ -96,6 +103,22 @@ class RestoController extends Controller
         return response()->json(['reservasi' => self::daftar($akses, $request->user()), 'kode' => $r->reservation_code]);
     }
 
+    /** Konfirmasi nomor WhatsApp pemesan untuk reservasi dari token/tautan (AksesReservasi::verifikasiHp). */
+    public function verifikasiHp(Request $request, AksesReservasi $akses): JsonResponse
+    {
+        $r = $akses->reservasi();
+        if (! $r || $r->reservation_code !== AksesReservasi::teks($request->input('kode'))) {
+            return response()->json(['pesan' => AksesReservasi::TOKEN_SALAH], 422);
+        }
+        try {
+            $akses->verifikasiHp($r, AksesReservasi::teks($request->input('hp')), $request->user());
+        } catch (ValidationException $e) {
+            return response()->json(['pesan' => collect($e->errors())->flatten()->first()], $e->status === 429 ? 429 : 422);
+        }
+
+        return response()->json(['reservasi' => self::daftar($akses, $request->user()), 'kode' => $r->reservation_code]);
+    }
+
     /** "Ganti token": lupakan reservasi di session; reservasi milik akun yang masuk tetap tersedia. */
     public function lupakanToken(Request $request, AksesReservasi $akses): JsonResponse
     {
@@ -112,6 +135,9 @@ class RestoController extends Controller
             'jadwal' => JadwalResto::pilihan($r),
             // Dari token atau tautan di session (bukan hanya akun): tautan "Ganti token"
             'sesi' => $r->id === $akses->reservasiSesi(),
+            // Lewat token: nomor WhatsApp pemesan harus dikonfirmasi sekali (petunjuk tersamar)
+            'perluHp' => $akses->perluVerifikasiHp($r, $user),
+            'petunjukHp' => AksesReservasi::petunjukHp($r),
         ])->values();
     }
 }

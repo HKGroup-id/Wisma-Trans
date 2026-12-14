@@ -22,6 +22,7 @@
         <x-staf.pilih model="$wire.jenis" x-on:change="$wire.$commit()" label="Saring jenis" class="w-[190px]" :nilai="$jenis"
                       :pilihan="['' => 'Semua jenis', 'perorangan' => 'Online perorangan', 'langsung' => 'Datang langsung', 'instansi' => 'Instansi']" />
         <span class="whitespace-nowrap text-[13px] text-ink-500">{{ $daftar->total() }} reservasi</span>
+        <x-staf.pantau :jalan="$pantauJalan" class="whitespace-nowrap text-[12px] text-ink-500" />
         @if ($bolehKelola)
             <a href="{{ route('staf.reservasi-langsung') }}" class="ml-auto inline-flex h-10 items-center gap-2 whitespace-nowrap rounded bg-clay-500 px-4 font-display text-[13px] font-semibold text-cream-50 hover:bg-clay-600 hover:text-cream-50 hover:no-underline">
                 <x-staf.ikon nama="tambah" ukuran="16" />Reservasi langsung

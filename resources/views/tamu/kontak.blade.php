@@ -3,14 +3,33 @@
 
     $wa = fn (string $teks) => 'https://wa.me/'.($wisma['whatsapp'] ?? '').'?text='.rawurlencode($teks);
     $jam = fn (string $kunci, string $bawaan) => str_replace(':', '.', substr((string) Setting::get($kunci, $bawaan), 0, 5));
+    // [judul, pesan pembuka WhatsApp, ikon x-tamu.ikon]
     $topik = [
-        ['Reservasi kamar', 'Halo Wisma Trans, saya ingin bertanya tentang reservasi kamar.'],
-        ['Sewa aula', 'Halo Wisma Trans, saya ingin bertanya tentang sewa aula.'],
-        ['Restoran', 'Halo Wisma Trans, saya ingin bertanya tentang menu restoran.'],
-        ['Laundry', 'Halo Wisma Trans, saya ingin bertanya tentang layanan laundry.'],
-        ['Instansi / rombongan', 'Halo Wisma Trans, saya ingin bertanya tentang reservasi untuk instansi.'],
-        ['Lainnya', 'Halo Wisma Trans, saya ingin bertanya.'],
+        ['Reservasi kamar', 'Halo Wisma Trans, saya ingin bertanya tentang reservasi kamar.', 'kasur'],
+        ['Sewa aula', 'Halo Wisma Trans, saya ingin bertanya tentang sewa aula.', 'aula'],
+        ['Restoran', 'Halo Wisma Trans, saya ingin bertanya tentang menu restoran.', 'makanan'],
+        ['Laundry', 'Halo Wisma Trans, saya ingin bertanya tentang layanan laundry.', 'laundry'],
+        ['Instansi / rombongan', 'Halo Wisma Trans, saya ingin bertanya tentang reservasi untuk instansi.', 'gedung'],
+        ['Lainnya', 'Halo Wisma Trans, saya ingin bertanya.', 'tanya'],
     ];
+    $pesanUmum = 'Halo Wisma Trans, saya ingin bertanya.';
+    $alamatSatuBaris = implode(', ', $wisma['alamat'] ?? []);
+    $telepon = $wisma['telepon'] ?? '';
+    // Media sosial dari $wisma: hanya yang tautannya ada
+    $sosial = collect([['instagram', 'Instagram', '@'], ['facebook', 'Facebook', '']])
+        ->filter(fn ($p) => filled($wisma[$p[0]] ?? null))
+        ->map(fn ($p) => ['url' => $wisma[$p[0]], 'nama' => $p[1], 'ikon' => asset('ds/icons/'.$p[0].'.svg'),
+            'akun' => ($jalur = trim((string) parse_url($wisma[$p[0]], PHP_URL_PATH), '/')) !== '' ? $p[2].$jalur : null])
+        ->values();
+    // Pintasan: [label, keterangan, rute, ikon]
+    $pintasan = [
+        ['Pesan kamar', 'Cek kamar kosong, lalu pesan online', route('kamar'), 'kasur'],
+        ['Pengajuan instansi', 'Reservasi rombongan dari kantor', route('instansi'), 'gedung'],
+        ['Sewa aula', 'Tarif dan pengajuan jadwal', route('aula'), 'aula'],
+        auth()->check() ? ['Pesanan saya', 'Semua pesanan di akun Anda', route('pesanan'), 'tas'] : ['Cek pesanan', 'Pakai kode pesanan dan nomor WhatsApp', route('cek'), 'cari'],
+    ];
+    $fokus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clay-500';
+    $alis = 'wt-eyebrow flex items-center gap-3';
     $rp = fn ($n) => 'Rp'.number_format((float) $n, 0, ',', '.');
     $hargaLaundry = \App\Models\Service::where('category', 'laundry')->where('is_active', true)->value('price');
     // [kategori, pertanyaan, jawaban]; angka aturan dibaca dari pengaturan
@@ -19,156 +38,237 @@
         ['Pembayaran', 'Berapa uang muka reservasi online?', Setting::get('dp_min_percent', 50).'% dari total kamar, dibayar dalam '.Setting::get('dp_due_hours', 24).' jam setelah memesan. Sisanya dibayar di resepsionis saat check-out (tunai, transfer bank, QRIS, atau kartu debit/kredit).'],
         ['Pembayaran', 'Metode pembayaran apa saja yang bisa dipakai?', 'Pembayaran online lewat QRIS atau virtual account BCA, BNI, BRI, Mandiri, dan Permata. Di resepsionis, Anda juga bisa membayar tunai.'],
         ['Menginap', 'Bagaimana jika saya batal atau ingin mengubah tanggal?', \App\Services\Reservasi\ReservasiService::teksAturanUmum().' Batas lengkap dengan hari, tanggal, dan jam tertulis di halaman reservasi Anda.'],
-        ['Menginap', 'Apakah harus punya akun untuk memesan?', 'Tidak. Anda bisa memesan kamar, makanan, dan laundry tanpa akun. Kode pesanan dan tautan pantau dikirim ke WhatsApp. Dengan akun, semua pesanan tersimpan di Pesanan saya.'],
-        ['Layanan', 'Berapa tarif laundry?', ($hargaLaundry ? $rp($hargaLaundry).' per kg, ' : '').'minimal '.\App\Services\Layanan\LaundryService::MIN_KG.' kg per pesanan, selesai sekitar 1×24 jam. Tamu menginap cukup memesan dari kamar; cucian kami jemput.'],
+        ['Menginap', 'Apakah harus punya akun untuk memesan?', 'Ya, untuk memesan kamar secara online Anda perlu masuk atau daftar akun tamu. Melihat kamar dan harga tetap bisa tanpa akun. Semua pesanan tersimpan di Pesanan saya, dan konfirmasinya juga dikirim ke WhatsApp.'],
+        ['Layanan', 'Berapa tarif laundry?', ($hargaLaundry ? $rp($hargaLaundry).' per kg, ' : '').'minimal '.\App\Services\Layanan\LaundryService::MIN_KG.' kg per pesanan, selesai dalam 24 jam. Tamu menginap cukup memesan dari kamar; cucian kami ambil ke kamar.'],
         ['Layanan', 'Berapa harga sewa aula?', 'Harga sewa disesuaikan dengan tanggal, durasi, dan kebutuhan acara. Ajukan jadwal lewat halaman Sewa aula, lalu staf kami menghubungi Anda untuk membicarakannya.'],
         ['Instansi', 'Bisa memesan untuk kantor atau rombongan?', 'Bisa. Ajukan lewat halaman Pengajuan instansi. Tidak perlu uang muka online; tagihan dikirim ke instansi sesuai skema yang disepakati.'],
     ];
+    // Chip saringan dengan jumlah pertanyaan, dan nomor urut tiap pertanyaan di "Semua" dan di kategorinya (dari $tanya)
+    $jumlahKategori = ['Semua' => count($tanya)] + collect($tanya)->countBy(0)->all();
+    $urutKategori = [];
+    $nomorTanya = array_map(function ($t) use (&$urutKategori) {
+        $urutKategori[$t[0]] = ($urutKategori[$t[0]] ?? 0) + 1;
+
+        return $urutKategori[$t[0]];
+    }, $tanya);
+    // Bahan saringan Alpine: kategori dan teks cari (pertanyaan + jawaban, huruf kecil)
+    $bahanTanya = array_map(fn ($t) => [$t[0], mb_strtolower($t[1].' '.$t[2])], $tanya);
 @endphp
 
+{{-- Kontak (acuan tata letak docs/mockup/kontak-final.png): bagian atas dengan jendela chat topik WhatsApp, peta lebar dengan
+     kartu Datang langsung, Tanya jawab (saring kategori + cari), lalu pita Pintasan. Data dari $wisma dan pengaturan. --}}
 <x-layouts.guest title="Kontak">
 <div class="animate-wt-masuk">
-    <x-tamu.kepala-halaman judul="Kontak" teks="Resepsionis kami siap membantu 24 jam. Cara tercepat menghubungi kami adalah lewat WhatsApp.">
-        <a href="{{ $wa('Halo Wisma Trans, saya ingin bertanya.') }}" target="_blank" rel="noopener" class="inline-flex h-12 w-full max-w-[260px] items-center justify-center gap-2.5 rounded-sm bg-clay-500 px-7 font-display text-xs font-semibold uppercase tracking-[.16em] text-cream-50 hover:bg-clay-600 hover:text-cream-50 hover:no-underline sm:w-auto">
-            <img src="{{ asset('ds/icons/whatsapp.svg') }}" alt="" width="16" height="16" class="brightness-0 invert">Chat WhatsApp
-        </a>
-        <a href="tel:{{ preg_replace('/\D/', '', $wisma['telepon'] ?? '') }}" class="inline-flex h-12 w-full max-w-[260px] items-center justify-center rounded-sm border border-[rgba(242,235,220,.38)] px-7 font-display text-xs font-semibold uppercase tracking-[.16em] text-cream-50 hover:bg-[rgba(242,235,220,.10)] hover:text-cream-50 hover:no-underline sm:w-auto">Telepon {{ $wisma['telepon'] ?? '' }}</a>
-    </x-tamu.kepala-halaman>
+    <div class="wt-container flex max-w-[1180px] flex-col gap-14 pb-16 pt-10 sm:gap-20 sm:pb-20 sm:pt-14">
+        {{-- 1. Bagian atas: teks di kiri, jendela chat di kanan --}}
+        <section class="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-14" aria-labelledby="judul-kontak" data-atas-kontak>
+            <div class="min-w-0">
+                <div class="{{ $alis }}"><span class="h-px w-7 flex-none bg-clay-500" aria-hidden="true"></span>Kontak</div>
+                <h1 id="judul-kontak" class="mb-0 mt-4 font-display text-[36px] font-extrabold leading-[1.08] tracking-[-.01em] text-ink-900 sm:text-[48px] lg:text-[52px]">
+                    Butuh bantuan?<br><span class="text-clay-500">Chat saja kami.</span>
+                </h1>
+                <p class="mb-0 mt-5 max-w-[520px] text-[15px] leading-relaxed text-ink-500 sm:text-base">Pilih topik pertanyaan di <span class="hidden lg:inline">samping</span><span class="lg:hidden">bawah</span>, pesan pembukanya langsung terisi di WhatsApp. Resepsionis kami siap membalas 24 jam.</p>
 
-    <div class="wt-container max-w-[1120px] py-10 sm:py-14">
-        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div class="wt-card p-5">
-                <div class="wt-eyebrow">Telepon & WhatsApp</div>
-                <a href="{{ $wa('Halo Wisma Trans, saya ingin bertanya.') }}" target="_blank" rel="noopener" class="mt-2 block font-display text-xl font-extrabold tabular-nums text-ink-900 hover:text-clay-600 hover:no-underline">{{ $wisma['telepon'] ?? '' }}</a>
-                <p class="mb-0 mt-1 text-[13px] text-ink-500">Telepon atau chat, 24 jam</p>
-            </div>
-            <div class="wt-card p-5">
-                <div class="wt-eyebrow">Alamat</div>
-                <address class="mt-2 text-sm not-italic leading-relaxed">@foreach ($wisma['alamat'] ?? [] as $baris){{ $baris }}<br>@endforeach</address>
-                <a href="{{ $wisma['maps'] ?? '#' }}" target="_blank" rel="noopener" class="mt-1 inline-block text-[13px] font-semibold">Petunjuk arah</a>
-            </div>
-            <div class="wt-card p-5">
-                <div class="wt-eyebrow">Jam layanan</div>
-                <dl class="m-0 mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-                    <dt class="text-ink-500">Resepsionis</dt><dd class="m-0 font-semibold">24 jam</dd>
-                    <dt class="text-ink-500">Check-in</dt><dd class="m-0 font-semibold">mulai {{ $jam('check_in_time', '14:00') }}</dd>
-                    <dt class="text-ink-500">Check-out</dt><dd class="m-0 font-semibold">s.d. {{ $jam('check_out_time', '12:00') }}</dd>
+                <dl class="m-0 mt-7 inline-flex max-w-full divide-x divide-cream-300 overflow-hidden rounded-lg border border-cream-300 bg-cream-50" data-jam-kontak>
+                    @foreach ([['Resepsionis', '24 jam'], ['Check-in', $jam('check_in_time', '14:00')], ['Check-out', $jam('check_out_time', '12:00')]] as [$label, $nilai])
+                        <div class="flex min-w-0 flex-col px-3.5 py-3 sm:px-6">
+                            <dt class="font-display text-[9px] font-semibold uppercase tracking-[.18em] text-ink-500 sm:text-[10px]">{{ $label }}</dt>
+                            <dd class="m-0 mt-1 font-display text-[17px] font-extrabold tabular-nums text-ink-900 sm:text-[20px]" data-jam="{{ $label }}">{{ $nilai }}</dd>
+                        </div>
+                    @endforeach
                 </dl>
-            </div>
-            <div class="wt-card p-5">
-                <div class="wt-eyebrow">Media sosial</div>
-                <div class="mt-3 flex flex-col gap-2 text-sm">
-                    <a href="{{ $wisma['instagram'] ?? '#' }}" target="_blank" rel="noopener" class="inline-flex items-center gap-2.5 font-semibold text-ink-900 hover:text-clay-600 hover:no-underline"><img src="{{ asset('ds/icons/instagram.svg') }}" alt="" width="18" height="18" class="brightness-0 opacity-70">Instagram</a>
-                    <a href="{{ $wisma['facebook'] ?? '#' }}" target="_blank" rel="noopener" class="inline-flex items-center gap-2.5 font-semibold text-ink-900 hover:text-clay-600 hover:no-underline"><img src="{{ asset('ds/icons/facebook.svg') }}" alt="" width="18" height="18" class="brightness-0 opacity-70">Facebook</a>
+
+                <div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3">
+                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-500">
+                        <x-tamu.ikon nama="telepon" ukuran="16" class="text-clay-600" />
+                        <span>Lebih suka telepon?</span>
+                        <a href="tel:{{ preg_replace('/\D/', '', $telepon) }}" data-aksi-telepon data-nomor-telepon
+                           class="font-display font-extrabold tabular-nums text-ink-900 underline decoration-clay-500 decoration-2 underline-offset-4 hover:text-clay-600 {{ $fokus }}">{{ $telepon }}</a>
+                    </div>
+                    @if ($sosial->isNotEmpty())
+                        <span class="hidden h-6 w-px bg-cream-400 sm:block" aria-hidden="true"></span>
+                        <div class="flex items-center gap-2">
+                            @foreach ($sosial as $s)
+                                <a href="{{ $s['url'] }}" target="_blank" rel="noopener" data-sosial="{{ $s['nama'] }}" aria-label="{{ $s['nama'] }}{{ $s['akun'] ? ' '.$s['akun'] : '' }}" title="{{ $s['nama'] }}{{ $s['akun'] ? ' '.$s['akun'] : '' }}"
+                                   class="flex h-11 w-11 items-center justify-center rounded-full border border-cream-400 bg-cream-50 hover:border-clay-500 {{ $fokus }}">
+                                    <img src="{{ $s['ikon'] }}" alt="" width="17" height="17" class="brightness-0 opacity-70">
+                                </a>
+                            @endforeach
+                        </div>
+                    @endif
                 </div>
             </div>
-        </div>
 
-        <div class="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-            {{-- Peta --}}
-            <div class="wt-card overflow-hidden">
-                <iframe title="Lokasi Wisma Trans di peta" src="https://www.google.com/maps?q={{ rawurlencode('Wisma Trans, '.implode(', ', $wisma['alamat'] ?? [])) }}&output=embed"
-                        class="block h-[340px] w-full border-0 sm:h-[420px]" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
-            </div>
+            {{-- Jendela chat: klik topik hanya mengganti pilihan dan pratinjau. Tanpa JavaScript, tiap topik langsung membuka WhatsApp. --}}
+            <section class="min-w-0 overflow-hidden rounded-2xl border border-cream-300 bg-cream-50 shadow-wt-lg" aria-labelledby="judul-chat"
+                     x-data="{ pilih: 0, topik: @js(array_map(fn ($t) => [$t[1], $wa($t[1])], $topik)) }" data-chat-kontak>
+                <div class="flex items-center gap-3 bg-brown-900 px-5 py-4 text-cream-50 sm:px-6">
+                    <span class="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-clay-500 font-display text-sm font-extrabold" aria-hidden="true">WT</span>
+                    <div class="min-w-0">
+                        <h2 id="judul-chat" class="m-0 truncate text-[15px] font-semibold">Resepsionis {{ $wisma['nama'] ?? 'Wisma Trans' }}</h2>
+                        <p class="m-0 mt-0.5 flex items-center gap-1.5 text-xs text-sand-300"><span class="h-2 w-2 rounded-full bg-[#25A244]" aria-hidden="true"></span>Online 24 jam</p>
+                    </div>
+                </div>
 
-            <div class="flex flex-col gap-6">
-                {{-- Pesan WhatsApp siap kirim per topik --}}
-                <section class="wt-card p-5 sm:p-6" aria-labelledby="judul-topik">
-                    <h2 id="judul-topik" class="m-0 font-display text-[15px] font-extrabold uppercase tracking-[.06em]">Tanya lewat WhatsApp</h2>
-                    <p class="mb-0 mt-1 text-[13px] text-ink-500">Pilih topik; pesan pembuka sudah kami siapkan.</p>
-                    <div class="mt-4 grid grid-cols-2 gap-2">
-                        @foreach ($topik as [$judul, $teks])
-                            <a href="{{ $wa($teks) }}" target="_blank" rel="noopener"
-                               class="flex items-center justify-between gap-2 rounded-md border border-cream-300 bg-cream-50 px-3.5 py-3 text-[13px] font-semibold text-ink-900 hover:border-clay-500 hover:text-clay-600 hover:no-underline">
-                                {{ $judul }}
-                                <svg class="flex-none" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+                <div class="px-4 pb-5 pt-5 sm:px-6" style="background-image: repeating-linear-gradient(135deg, rgba(62,42,28,.035) 0 1px, transparent 1px 14px)">
+                    <div class="max-w-[85%] rounded-xl rounded-tl-sm bg-white px-4 pb-2 pt-3 text-sm leading-relaxed text-ink-900 shadow-wt-sm">
+                        Halo, selamat datang di Wisma Trans! Ada yang bisa kami bantu? Silakan pilih topiknya.
+                        <span class="mt-1 block text-right text-[10px] text-ink-500">Sekarang</span>
+                    </div>
+                    <div class="mt-4 grid grid-cols-1 gap-2 min-[400px]:grid-cols-2" role="group" aria-label="Topik pertanyaan">
+                        @foreach ($topik as $i => [$judul, $teks, $ikon])
+                            <a href="{{ $wa($teks) }}" target="_blank" rel="noopener" data-topik-wa="{{ $judul }}"
+                               @click.prevent="pilih = {{ $i }}" :aria-current="pilih === {{ $i }} ? 'true' : null" :data-aktif="pilih === {{ $i }}" @if ($i === 0) data-aktif @endif
+                               class="flex min-h-11 items-center gap-2.5 rounded-full border border-cream-300 bg-white px-4 py-2 text-[13px] font-semibold text-clay-600 transition-colors hover:border-clay-500 hover:no-underline data-[aktif]:border-clay-500 data-[aktif]:bg-clay-500 data-[aktif]:text-white {{ $fokus }}">
+                                <x-tamu.ikon :nama="$ikon" ukuran="16" />
+                                <span class="min-w-0 flex-1 truncate">{{ $judul }}</span>
                             </a>
                         @endforeach
                     </div>
-                </section>
-
-                {{-- Pintasan --}}
-                <section class="grid grid-cols-2 gap-2 text-[13px]" aria-label="Pintasan">
-                    @foreach ([auth()->check() ? ['Pesanan saya', route('pesanan')] : ['Cek pesanan', route('cek')], ['Pesan kamar', route('kamar')], ['Sewa aula', route('aula')], ['Pengajuan instansi', route('instansi')]] as [$l, $u])
-                        <a href="{{ $u }}" class="rounded-md bg-cream-200 px-3.5 py-3 font-semibold text-brown-800 hover:bg-cream-300 hover:no-underline">{{ $l }}</a>
-                    @endforeach
-                </section>
-            </div>
-        </div>
-
-    </div>
-
-    {{-- Pertanyaan umum, angkanya dari pengaturan sistem --}}
-    <section class="relative isolate overflow-hidden border-t border-cream-300 bg-cream-150 py-14 sm:py-20" aria-labelledby="judul-tanya"
-             x-data="{ buka: 0, kategori: 'Semua' }">
-        <div class="pointer-events-none absolute -left-24 -top-24 -z-10 h-72 w-72 rounded-full bg-[radial-gradient(circle,rgba(181,113,74,.16),transparent_70%)]" aria-hidden="true"></div>
-        <div class="pointer-events-none absolute -bottom-32 -right-20 -z-10 h-96 w-96 rounded-full bg-[radial-gradient(circle,rgba(228,185,143,.30),transparent_70%)]" aria-hidden="true"></div>
-
-        <div class="wt-container grid max-w-[1120px] items-start gap-10 lg:grid-cols-[minmax(0,.85fr)_minmax(0,1.4fr)] lg:gap-16">
-            {{-- Pengantar --}}
-            <div class="lg:sticky lg:top-28">
-                <div class="flex items-center gap-3 font-display text-[11px] font-semibold uppercase tracking-[.3em] text-clay-500">
-                    <span class="h-px w-8 bg-clay-500/60"></span>Pertanyaan umum
                 </div>
-                <h2 id="judul-tanya" class="mb-0 mt-4 font-display text-[30px] font-extrabold uppercase leading-[1.1] tracking-[.03em] text-ink-900 sm:text-[38px]">
-                    Ada yang ingin<br class="hidden sm:block"> <span class="text-clay-500">ditanyakan?</span>
-                </h2>
-                <p class="mb-0 mt-4 max-w-[400px] text-[15px] leading-relaxed text-ink-500">Jawaban singkat untuk hal yang paling sering ditanyakan tamu. Angka dan aturannya selalu mengikuti ketentuan terbaru Wisma Trans.</p>
 
-                <div class="mt-7 flex items-center gap-4 rounded-xl bg-brown-900 p-5 text-cream-50 shadow-wt-lg">
-                    <span class="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-[rgba(242,235,220,.1)] ring-1 ring-[rgba(228,185,143,.35)]">
-                        <img src="{{ asset('ds/icons/whatsapp.svg') }}" alt="" width="22" height="22">
-                    </span>
-                    <div class="min-w-0 flex-1">
-                        <div class="font-display text-[13px] font-bold uppercase tracking-[.08em]">Belum terjawab?</div>
-                        <div class="mt-0.5 text-[13px] text-[rgba(242,235,220,.75)]">Resepsionis siap membantu 24 jam.</div>
+                <div class="flex flex-col gap-3 border-t border-cream-300 px-4 py-4 sm:flex-row sm:items-center sm:px-6">
+                    <div class="min-w-0 flex-1 rounded-lg border border-dashed border-cream-400 px-3.5 py-2.5" data-pratinjau-pesan>
+                        <div class="font-display text-[9px] font-semibold uppercase tracking-[.18em] text-ink-500">Pesan yang akan terkirim</div>
+                        <p class="m-0 mt-1 text-[13px] italic leading-snug text-ink-900" x-text="'“' + topik[pilih][0] + '”'">“{{ $topik[0][1] }}”</p>
                     </div>
-                    <a href="{{ $wa('Halo Wisma Trans, saya ingin bertanya.') }}" target="_blank" rel="noopener"
-                       class="flex-none rounded-full bg-clay-500 px-4 py-2.5 font-display text-[11px] font-semibold uppercase tracking-[.12em] text-cream-50 hover:bg-clay-600 hover:text-cream-50 hover:no-underline">Chat</a>
+                    <a href="{{ $wa($topik[0][1]) }}" :href="topik[pilih][1]" target="_blank" rel="noopener" data-aksi-whatsapp
+                       class="inline-flex min-h-12 flex-none items-center justify-center gap-2 rounded-full bg-[#25A244] px-5 text-sm font-bold text-white hover:bg-[#1f8c3a] hover:text-white hover:no-underline {{ $fokus }}">
+                        <img src="{{ asset('ds/icons/whatsapp.svg') }}" alt="" width="18" height="18" class="brightness-0 invert">Buka WhatsApp
+                    </a>
+                </div>
+            </section>
+        </section>
+
+        {{-- 2. Peta lebar. iframe lebih besar dari bingkai dan digeser sama besar ke setiap sisi, jadi pin tetap di tengah
+             sementara kartu bawaan Google berada di luar bingkai. Desktop: kartu di kanan peta; HP: kartu di bawah peta. --}}
+        <section class="relative overflow-hidden rounded-2xl border border-cream-300" aria-label="Lokasi" data-lokasi-kontak>
+            <div class="relative h-[320px] overflow-hidden bg-cream-200 lg:h-[420px]" data-bingkai-peta>
+                <iframe title="Lokasi Wisma Trans di peta" src="https://www.google.com/maps?q={{ rawurlencode('Wisma Trans, '.$alamatSatuBaris) }}&output=embed"
+                        class="absolute left-[-300px] top-[-120px] block h-[calc(100%+240px)] w-[calc(100%+600px)] border-0" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+            </div>
+            <div class="bg-brown-900 p-6 text-cream-50 sm:p-7 lg:absolute lg:right-6 lg:top-1/2 lg:w-[340px] lg:-translate-y-1/2 lg:rounded-2xl lg:bg-brown-900/95 lg:shadow-wt-lg" data-kartu-peta
+                 x-data="{ disalin: false, salin() { navigator.clipboard?.writeText(@js($alamatSatuBaris)).then(() => { this.disalin = true; setTimeout(() => this.disalin = false, 2000); }); } }">
+                <div class="font-display text-[11px] font-semibold uppercase tracking-[.2em] text-sand-300">Datang langsung</div>
+                <h2 class="m-0 mt-2 font-display text-[22px] font-extrabold">{{ $wisma['nama'] ?? 'Wisma Trans' }} Malili</h2>
+                <address class="mt-2 text-sm not-italic leading-relaxed text-[rgba(242,235,220,.82)]">{{ $alamatSatuBaris }}</address>
+                <div class="mt-5 flex flex-col gap-2.5">
+                    @if (filled($wisma['maps'] ?? null))
+                        <a href="{{ $wisma['maps'] }}" target="_blank" rel="noopener" data-petunjuk-arah
+                           class="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-clay-500 px-5 text-sm font-semibold text-cream-50 hover:bg-clay-600 hover:text-cream-50 hover:no-underline {{ $fokus }}">
+                            <x-tamu.ikon nama="navigasi" ukuran="16" />Petunjuk arah
+                        </a>
+                    @endif
+                    <button type="button" @click="salin()" data-salin-alamat
+                            class="inline-flex min-h-12 items-center justify-center rounded-lg border border-[rgba(242,235,220,.35)] bg-transparent px-5 text-sm font-semibold text-cream-50 hover:bg-[rgba(242,235,220,.08)] {{ $fokus }}">
+                        <span x-text="disalin ? 'Alamat disalin' : 'Salin alamat'" aria-live="polite">Salin alamat</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        {{-- 3. Tanya jawab: chip kategori + cari, kartu 2 kolom. Angka dari pengaturan sistem. --}}
+        <section aria-labelledby="judul-tanya" x-data="saringTanya(@js($bahanTanya))" data-tanya-kontak>
+            <div class="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+                <div>
+                    <div class="{{ $alis }}"><span class="h-px w-7 flex-none bg-clay-500" aria-hidden="true"></span>Tanya jawab</div>
+                    <h2 id="judul-tanya" class="mb-0 mt-2 font-display text-[26px] font-extrabold leading-tight text-ink-900 sm:text-[32px]">Pertanyaan yang sering ditanyakan</h2>
+                </div>
+                <div class="relative w-full lg:w-[380px]">
+                    <label for="cari-tanya" class="sr-only">Cari pertanyaan</label>
+                    <x-tamu.ikon nama="cari" ukuran="17" class="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-ink-500" />
+                    <input id="cari-tanya" type="search" x-model="cari" placeholder="Cari pertanyaan…" autocomplete="off" data-cari-tanya
+                           class="h-12 w-full rounded-lg border border-cream-300 bg-cream-50 pl-11 pr-4 text-base text-ink-900 placeholder:text-ink-500 focus:border-clay-500 focus:outline-none sm:text-sm">
                 </div>
             </div>
 
-            {{-- Daftar pertanyaan --}}
-            <div>
-                <div class="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [&::-webkit-scrollbar]:hidden" role="group" aria-label="Saring pertanyaan">
-                    @foreach (['Semua', ...collect($tanya)->pluck(0)->unique()->values()->all()] as $k)
-                        <button type="button" @click="kategori = @js($k); buka = null" :aria-pressed="kategori === @js($k)"
-                                :class="kategori === @js($k) ? 'border-brown-900 bg-brown-900 text-cream-50' : 'border-cream-400 bg-cream-50 text-brown-800 hover:border-clay-500 hover:text-clay-600'"
-                                class="flex-none rounded-full border px-4 py-2 text-[13px] font-semibold transition">{{ $k }}</button>
-                    @endforeach
-                </div>
-
-                <ul class="m-0 mt-5 flex list-none flex-col gap-3 p-0">
-                    @foreach ($tanya as $i => [$kat, $q, $a])
-                        <li x-show="kategori === 'Semua' || kategori === @js($kat)" x-transition.opacity.duration.200ms
-                            :class="buka === {{ $i }} ? 'border-clay-500/50 bg-cream-50 shadow-wt-md' : 'border-cream-300 bg-[rgba(255,253,246,.65)] hover:border-cream-400 hover:bg-cream-50'"
-                            class="group relative overflow-hidden rounded-xl border transition-[background-color,border-color,box-shadow] duration-300">
-                            <span class="absolute inset-y-0 left-0 w-[3px] origin-top bg-clay-500 transition-transform duration-300" :class="buka === {{ $i }} ? 'scale-y-100' : 'scale-y-0'" aria-hidden="true"></span>
-                            <h3 class="m-0">
-                                <button type="button" @click="buka = buka === {{ $i }} ? null : {{ $i }}" :aria-expanded="buka === {{ $i }}" aria-controls="jawab-{{ $i }}"
-                                        class="flex w-full items-center gap-4 border-0 bg-transparent px-5 py-4 text-left sm:px-6 sm:py-5">
-                                    <span class="flex-none font-display text-xs font-bold tabular-nums tracking-[.1em] transition-colors" :class="buka === {{ $i }} ? 'text-clay-500' : 'text-ink-500/70'">{{ str_pad($i + 1, 2, '0', STR_PAD_LEFT) }}</span>
-                                    <span class="min-w-0 flex-1 text-[15px] font-semibold leading-snug text-ink-900">{{ $q }}</span>
-                                    <span class="relative flex h-8 w-8 flex-none items-center justify-center rounded-full border transition-all duration-300"
-                                          :class="buka === {{ $i }} ? 'rotate-45 border-clay-500 bg-clay-500 text-cream-50' : 'border-cream-400 text-brown-800 group-hover:border-clay-500 group-hover:text-clay-600'" aria-hidden="true">
-                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-                                    </span>
-                                </button>
-                            </h3>
-                            <div id="jawab-{{ $i }}" x-show="buka === {{ $i }}" x-collapse.duration.300ms @if ($i !== 0) x-cloak @endif>
-                                <div class="flex gap-4 px-5 pb-5 sm:px-6">
-                                    <span class="w-[1.15rem] flex-none" aria-hidden="true"></span>
-                                    <div class="min-w-0 border-t border-cream-300 pt-4">
-                                        <p class="m-0 text-sm leading-relaxed text-ink-500">{{ $a }}</p>
-                                        <span class="mt-3 inline-flex rounded-full bg-cream-200 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[.1em] text-brown-800">{{ $kat }}</span>
-                                    </div>
-                                </div>
-                            </div>
-                        </li>
-                    @endforeach
-                </ul>
+            <div class="-mx-4 mt-6 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [&::-webkit-scrollbar]:hidden" role="group" aria-label="Saring pertanyaan" data-chip-tanya>
+                @foreach ($jumlahKategori as $k => $n)
+                    <button type="button" @click="kategori = @js($k)" :aria-pressed="(kategori === @js($k)).toString()" aria-pressed="{{ $loop->first ? 'true' : 'false' }}"
+                            :data-aktif="kategori === @js($k)" @if ($loop->first) data-aktif @endif
+                            data-kategori-chip="{{ $k }}" data-jumlah="{{ $n }}"
+                            class="flex-none rounded-full border border-cream-400 bg-cream-50 px-4 py-2 text-[13px] font-semibold text-brown-800 transition-colors hover:border-clay-500 data-[aktif]:border-brown-900 data-[aktif]:bg-brown-900 data-[aktif]:text-cream-50 {{ $fokus }}">
+                        {{ $k }}<span class="ml-1.5 text-[11px] tabular-nums opacity-60">{{ $n }}</span>
+                    </button>
+                @endforeach
             </div>
-        </div>
-    </section>
+
+            <ul class="m-0 mt-5 grid list-none items-start gap-3 p-0 lg:grid-cols-2" data-daftar-tanya>
+                @foreach ($tanya as $i => [$kat, $q, $a])
+                    <li x-show="cocok({{ $i }})" data-kategori="{{ $kat }}" data-nomor-semua="{{ $i + 1 }}" data-nomor-kategori="{{ $nomorTanya[$i] }}"
+                        :data-buka="buka === {{ $i }}" @if ($i === 0) data-buka @endif
+                        class="group rounded-xl border border-cream-300 bg-cream-50 transition-colors data-[buka]:border-sand-300 data-[buka]:bg-white">
+                        <h3 class="m-0">
+                            <button type="button" id="tanya-{{ $i }}" @click="buka = buka === {{ $i }} ? null : {{ $i }}" :aria-expanded="(buka === {{ $i }}).toString()" aria-expanded="{{ $i === 0 ? 'true' : 'false' }}" aria-controls="jawab-{{ $i }}"
+                                    class="flex w-full items-start gap-3.5 rounded-xl border-0 bg-transparent px-5 py-4 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-clay-500 sm:px-6 sm:py-5">
+                                <span class="flex-none pt-0.5 font-display text-[13px] font-extrabold tabular-nums text-sand-300" x-text="nomor({{ $i + 1 }}, {{ $nomorTanya[$i] }})" data-nomor-tanya>{{ str_pad($i + 1, 2, '0', STR_PAD_LEFT) }}</span>
+                                <span class="min-w-0 flex-1">
+                                    <span class="block text-[15px] font-semibold leading-snug text-ink-900">{{ $q }}</span>
+                                    <span class="mt-2 block font-display text-[10px] font-semibold uppercase tracking-[.18em] text-clay-600" data-label-kategori>{{ $kat }}</span>
+                                </span>
+                                <span class="flex h-8 w-8 flex-none items-center justify-center rounded-full border border-cream-400 text-brown-800 transition-colors group-data-[buka]:border-clay-500 group-data-[buka]:bg-clay-500 group-data-[buka]:text-cream-50" aria-hidden="true">
+                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/><path d="M12 5v14" x-show="buka !== {{ $i }}" @if ($i === 0) style="display: none" @endif/></svg>
+                                </span>
+                            </button>
+                        </h3>
+                        <div id="jawab-{{ $i }}" role="region" aria-labelledby="tanya-{{ $i }}" x-show="buka === {{ $i }}" @if ($i !== 0) x-cloak inert @endif :inert="buka !== {{ $i }}">
+                            <p class="m-0 px-5 pb-5 pl-[3.35rem] text-sm leading-relaxed text-ink-500 sm:px-6 sm:pb-6 sm:pl-[3.6rem]">{{ $a }}</p>
+                        </div>
+                    </li>
+                @endforeach
+            </ul>
+
+            <div x-show="kosong" x-cloak class="mt-3 rounded-xl border border-dashed border-cream-400 px-6 py-8 text-center" data-tanya-kosong>
+                <p class="m-0 text-[15px] font-semibold text-ink-900">Belum ada jawaban untuk itu.</p>
+                <a href="{{ $wa($pesanUmum) }}" target="_blank" rel="noopener" class="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-clay-600 hover:text-clay-500 {{ $fokus }}">
+                    <x-tamu.ikon nama="whatsapp" ukuran="18" />Tanya resepsionis di WhatsApp
+                </a>
+            </div>
+        </section>
+
+        {{-- 4. Pintasan: pita cokelat gelap --}}
+        <section class="grid overflow-hidden rounded-3xl bg-brown-900 text-cream-50 lg:grid-cols-[1.15fr_repeat(4,minmax(0,1fr))]" aria-labelledby="judul-pintasan" data-pintasan-kontak>
+            <div class="px-6 pb-2 pt-7 sm:px-8 lg:py-8">
+                <h2 id="judul-pintasan" class="m-0 font-display text-[22px] font-extrabold leading-tight">Mau langsung urus sendiri?</h2>
+                <p class="m-0 mt-1.5 text-[13px] text-[rgba(242,235,220,.7)]">Pintasan ke halaman lain</p>
+            </div>
+            <ul class="m-0 grid list-none grid-cols-2 p-0 lg:col-span-4 lg:grid-cols-4">
+                @foreach ($pintasan as [$label, $ket, $url, $ikon])
+                    <li class="border-[rgba(242,235,220,.14)] max-lg:border-t max-lg:odd:border-r lg:border-l">
+                        <a href="{{ $url }}" data-pintasan="{{ $label }}"{!! $url === route('instansi') ? \App\Support\MasukInstansi::klik() : '' !!}
+                           class="group flex h-full flex-col px-6 py-6 text-cream-50 hover:bg-[rgba(242,235,220,.05)] hover:text-cream-50 hover:no-underline sm:px-7 lg:py-8 {{ $fokus }}">
+                            <x-tamu.ikon :nama="$ikon" ukuran="18" class="text-sand-300" />
+                            <span class="mt-4 flex items-center justify-between gap-2 text-[15px] font-semibold">{{ $label }}<x-tamu.ikon nama="kanan" ukuran="15" class="text-[rgba(242,235,220,.7)] transition-transform group-hover:translate-x-0.5" /></span>
+                            <span class="mt-1 text-xs leading-snug text-[rgba(242,235,220,.65)]">{{ $ket }}</span>
+                        </a>
+                    </li>
+                @endforeach
+            </ul>
+        </section>
+    </div>
 </div>
+
+@push('scripts')
+<script>
+    document.addEventListener('alpine:init', () => {
+        /*
+         * Saringan Tanya jawab. butir = [kategori, teks pertanyaan + jawaban huruf kecil] per pertanyaan.
+         * Tampil bila cocok dengan chip aktif DAN memuat kata yang dicari (tanpa membedakan huruf besar/kecil).
+         */
+        Alpine.data('saringTanya', (butir) => ({
+            butir,
+            buka: 0,
+            kategori: 'Semua',
+            cari: '',
+            cocok(i) {
+                const [kat, teks] = this.butir[i];
+                const kata = this.cari.trim().toLowerCase();
+                return (this.kategori === 'Semua' || this.kategori === kat) && (kata === '' || teks.includes(kata));
+            },
+            get kosong() { return !this.butir.some((_, i) => this.cocok(i)); },
+            nomor(semua, perKategori) { return String(this.kategori === 'Semua' ? semua : perKategori).padStart(2, '0'); },
+        }));
+    });
+</script>
+@endpush
 </x-layouts.guest>

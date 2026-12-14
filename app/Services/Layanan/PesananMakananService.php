@@ -125,7 +125,7 @@ class PesananMakananService
      *   belum dibayar                  "Diproses setelah pembayaran berhasil"
      *   pesan nanti                    "Disiapkan pukul 08.00 WITA" (hari lain: "Disiapkan Sab, 14 Nov pukul 08.00 WITA")
      *   pesan sekarang di dapur        "Perkiraan siap sekitar 12.40 WITA"
-     *   lewat perkiraan, belum siap    "Sedang disiapkan, mohon tunggu sebentar"
+     *   lewat perkiraan, diproses dapur "Sedang disiapkan, mohon tunggu sebentar" (masih antre: "Menunggu dapur mulai menyiapkan")
      * Null untuk pesanan yang sudah siap, diserahkan, atau dibatalkan.
      */
     public static function teksWaktuTamu(ServiceOrder $o, ?CarbonInterface $kini = null): ?string
@@ -139,7 +139,8 @@ class PesananMakananService
         }
         $kini = Carbon::instance($kini ?? now());
         if ($kini->gt($siap)) {
-            return 'Sedang disiapkan, mohon tunggu sebentar';
+            // "Sedang disiapkan" hanya bila dapur memang memproses; yang masih antre menunggu dapur memulai
+            return $o->status === 'in_progress' ? 'Sedang disiapkan, mohon tunggu sebentar' : 'Menunggu dapur mulai menyiapkan';
         }
         $hari = $siap->isSameDay($kini) ? '' : $siap->translatedFormat('D, j M').' ';
 

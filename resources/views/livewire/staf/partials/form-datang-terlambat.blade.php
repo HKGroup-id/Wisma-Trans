@@ -16,7 +16,7 @@
         <input type="text" wire:model="catatanTerlambat" maxlength="150" placeholder="Contoh: Pesawat ditunda, tiba besok pagi" @class(['wt-input', 'is-invalid' => $errors->has('catatanTerlambat')])>
     </x-staf.isian>
     <p class="m-0 text-xs text-ink-500">
-        Paling lambat {{ $keluarTgl?->copy()->subDay()->translatedFormat('j F Y') }}, minimal 1 malam tersisa. Tamu ditunggu sampai pukul {{ \App\Services\Reservasi\ReservasiService::jamCheckOut() }} WITA
-        sehari setelah perkiraan tiba. Tanggal menginap tidak berubah; malam yang terlewat tetap ditagihkan karena kamar ditahan.
+        Paling lambat {{ $keluarTgl?->copy()->subDay()->translatedFormat('j F Y') }}, minimal 1 malam tersisa. {{ \App\Services\Reservasi\ReservasiService::teksTahanSetelahKabar($r) }}
+        Tanggal menginap tidak berubah; malam yang terlewat tetap ditagihkan karena kamar ditahan.
     </p>
 </div>

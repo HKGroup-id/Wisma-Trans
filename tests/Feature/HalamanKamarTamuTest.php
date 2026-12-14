@@ -92,7 +92,7 @@ class HalamanKamarTamuTest extends TestCase
             ->assertViewHas('tipe', fn ($t) => $t->pluck('code')->all() === ['STD', 'DLX', 'FAM', 'VIP'])
             ->assertSee('Pilih tanggal dulu')
             ->assertSee('Rp360.000')
-            ->assertSee('Maks. 4 dewasa + 2 anak')->assertSee('Maks. 2 dewasa + 1 anak')->assertSee('Mulai dari')
+            ->assertSee('Maks. 6 orang (dewasa maks. 4)')->assertSee('Maks. 3 orang (dewasa maks. 2)')->assertSee('Mulai dari')
             ->assertDontSee('Sisa ')->assertDontSee('data-isi-otomatis', false);
     }
 
@@ -105,10 +105,12 @@ class HalamanKamarTamuTest extends TestCase
         $lw = Livewire::test(DaftarKamar::class)
             ->call('cek', '2026-10-06', '2026-10-09', '2-0_2-0')
             ->assertSet('masuk', '2026-10-06')->assertSet('tamu', '2-0_2-0')
-            ->assertViewHas('tipe', fn ($t) => $t->pluck('code')->all() === ['STD', 'DLX', 'FAM', 'VIP'] && $t->last()->habis)
+            // 4 dewasa muat 1 kamar hanya di Family (masih 1): penanda Cocok, kartunya naik ke atas; yang lain tetap urutannya
+            ->assertViewHas('tipe', fn ($t) => $t->pluck('code')->all() === ['FAM', 'STD', 'DLX', 'VIP'] && $t->last()->habis)
             // Sisa per jenis kasur di kolom kanan kartu: FAM tinggal 1 (ditonjolkan), VIP habis dan tombolnya Penuh
             ->assertSee('Tinggal 1 kamar!')->assertSee('data-sisa-kasur="0"', false)->assertSee('data-tipe-penuh', false)
-            ->assertSee('Paling hemat')->assertSee('Terbaik kami')
+            // Badge tipe lama sudah dihapus
+            ->assertDontSee('Paling hemat')->assertDontSee('Terbaik kami')->assertDontSee('data-badge-tipe', false)
             ->assertDontSee('Semua kamar penuh');
         // Sisa tipe dibagi bersama antar jenis kasurnya: FAM tinggal 1 kamar untuk ketiga kasur
         $fam = collect($lw->viewData('tipe'))->firstWhere('code', 'FAM')->barisKasur;
@@ -139,11 +141,11 @@ class HalamanKamarTamuTest extends TestCase
         Livewire::test(DaftarKamar::class)->assertSee('Uang muka 30% secara online')->assertSee('Check-in 13.00 · Check-out 11.00')
             ->assertSee('Batal gratis sampai H-1 pukul 13.00')->assertDontSee('Uang muka 50%');
 
-        // Halaman detail: ringkasan di bawah judul (data tipe + keunggulan yang belum tersebut), deskripsi di Tentang kamar
+        // Halaman detail: deskripsi satu paragraf tampil di bawah judul, lalu kotak info (kapasitas, pilihan kasur, sarapan); deretan keunggulan lama dihapus
         Livewire::test(DetailKamar::class, ['kode' => 'fam'])
-            ->assertSeeInOrder(['Family Room', 'Hingga 4 dewasa + 2 anak', '3 pilihan kasur', 'Sarapan untuk 4 orang', 'Kulkas mini', 'Tentang kamar',
-                'Kamar luas untuk keluarga atau rombongan kecil, dengan pilihan kasur yang fleksibel. Semua bisa beristirahat dengan nyaman di satu kamar.'])
-            ->assertSee('data-keunggulan', false)->assertDontSee('Sarapan hingga 4 orang');
+            ->assertSeeInOrder(['Family Room', 'Kamar luas untuk keluarga atau rombongan kecil, dengan pilihan kasur yang fleksibel. Semua bisa beristirahat dengan nyaman di satu kamar.',
+                'Kapasitas', '6 orang', 'Pilihan kasur', '3 jenis', 'Sarapan', '4 orang', 'Pilih jenis kasur', 'Fasilitas kamar'])
+            ->assertDontSee('data-keunggulan', false)->assertDontSee('Sarapan untuk');
     }
 
     public function test_DK06b_kartu_sebelum_memesan_dan_ajakan_instansi(): void
@@ -228,6 +230,17 @@ class HalamanKamarTamuTest extends TestCase
             ->assertSeeHtml(e(route('kamar.tipe', ['kode' => 'dlx', 'masuk' => '2026-10-06', 'keluar' => '2026-10-09', 'tamu' => '2-0_1-1_2-0', 'pilih' => 'STD.double:1'])));
     }
 
+    public function test_DK07_seluruh_kartu_tipe_menuju_halaman_detail(): void
+    {
+        // Klik di mana saja pada kartu (selain tautan/tombol di dalamnya) membuka detail dengan tanggal yang sama
+        $url = route('kamar.tipe', ['kode' => 'dlx', 'masuk' => '2026-10-06', 'keluar' => '2026-10-09']);
+        $html = Livewire::test(DaftarKamar::class, ['masuk' => '2026-10-06', 'keluar' => '2026-10-09'])->html();
+        $this->assertMatchesRegularExpression('/<article[^>]*data-tipe-kamar="DLX"[^>]*data-kartu-tautan="'.preg_quote(e($url), '/').'"/', $html);
+        $this->assertSame(4, substr_count($html, 'data-kartu-tautan='));
+        $this->assertStringContainsString("closest('a, button, input, select, textarea, label')", $html);
+        $this->assertMatchesRegularExpression('/<article[^>]*data-tipe-kamar="STD"[^>]*class="[^"]*cursor-pointer/', $html);
+    }
+
     public function test_DT01_detail_pilih_kasur_mengisi_bar_ringkasan(): void
     {
         $d = Livewire::test(DetailKamar::class, ['kode' => 'dlx', 'masuk' => '2026-10-06', 'keluar' => '2026-10-09', 'tamu' => '2-0_2-0'])
@@ -235,7 +248,7 @@ class HalamanKamarTamuTest extends TestCase
             ->call('pilihKasur', 'DLX', 'twin_double')->call('pilihKasur', 'DLX', 'king')
             ->assertSee('Deluxe · Twin Double × 1')->assertSee('Deluxe · King Bed × 1')
             ->assertSee('Rp2.760.000')->assertSee('Lihat kamar lain')
-            ->assertSee('Check-in mulai 14.00 WITA');
+            ->assertSee('Check-in 14.00 · Check-out 12.00');
         $this->assertStringContainsString('kasur=twin_double%2Cking', $d->viewData('ringkasan')['urlLanjut']);
     }
 
@@ -288,7 +301,7 @@ class HalamanKamarTamuTest extends TestCase
         // 2 kamar × 2 dewasa: satu Standard belum cukup
         $d = Livewire::test(DetailKamar::class, ['kode' => 'std', 'masuk' => '2026-10-06', 'keluar' => '2026-10-09', 'tamu' => '2-0_2-0'])
             ->call('pilihKasur', 'STD', 'double')
-            ->assertSee('Masih ada 2 dewasa tanpa kamar. Silakan tambah kamar.');
+            ->assertSeeHtml('Masih ada <strong class="font-bold">2 dewasa</strong> tanpa kamar.');
         $this->assertNull($d->viewData('ringkasan')['urlLanjut']);
         $d->call('pilihKasur', 'STD', 'twin_single');
         $this->assertNotNull($d->viewData('ringkasan')['urlLanjut']);

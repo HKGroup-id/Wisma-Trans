@@ -5,17 +5,20 @@
     $menginap = $jenis === 'menginap';
     // Laundry hanya untuk reservasi yang sedang menginap; terkonfirmasi (pra-pesan) diterima tetapi belum bisa memesan
     $bisaKirim = ! $menginap || ($res && $res['tahap'] === 'menginap');
+    // Nomor kamar terpilih untuk kotak di luar jam ("Kamar 205 · Deluxe" menjadi "205")
+    $kamarDipilih = $res ? collect($res['kamar'])->firstWhere('id', (int) $kamar) : null;
+    $nomorKamar = $kamarDipilih && preg_match('/^Kamar (\S+)/u', $kamarDipilih['label'], $m) ? $m[1] : null;
 @endphp
 
 {{-- Halaman formulir pemesanan laundry; harga dan alur ada di halaman /laundry (tamu.laundry) --}}
 <div class="animate-wt-masuk">
     <x-tamu.kepala-halaman judul="Pesan Laundry" gambar="ds/img/laundry.jpg"
-                           teks="Tamu menginap memilih kamar dan cucian kami jemput; tamu luar mengisi nama dan WhatsApp lalu mengantar cucian ke resepsionis.">
+                           teks="Tamu menginap cukup memilih kamar, lalu petugas kami mengambil cucian. Tamu dari luar mengisi nama dan nomor WhatsApp, lalu mengantar cucian ke resepsionis.">
         <a href="{{ route('laundry') }}" class="inline-flex h-11 items-center justify-center gap-2 rounded-sm border border-[rgba(242,235,220,.38)] px-6 font-display text-xs font-semibold uppercase tracking-[.16em] text-cream-50 hover:bg-[rgba(242,235,220,.10)] hover:text-cream-50 hover:no-underline">
             <x-tamu.ikon nama="kiri" ukuran="16" />Info laundry
         </a>
         <a href="{{ $tanyaWa }}" target="_blank" rel="noopener" class="inline-flex h-11 items-center justify-center gap-2.5 rounded-sm border border-[rgba(242,235,220,.38)] px-6 font-display text-xs font-semibold uppercase tracking-[.16em] text-cream-50 hover:bg-[rgba(242,235,220,.10)] hover:text-cream-50 hover:no-underline">
-            <img src="{{ asset('ds/icons/whatsapp.svg') }}" alt="" width="16" height="16" class="brightness-0 invert">Tanya dulu
+            <img src="{{ asset('ds/icons/whatsapp.svg') }}" alt="" width="16" height="16" class="brightness-0 invert">Tanya lewat WhatsApp
         </a>
     </x-tamu.kepala-halaman>
 
@@ -23,8 +26,8 @@
         {{-- Ringkasan tarif --}}
         <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-lg border border-cream-300 bg-cream-50 px-5 py-3.5 text-sm" data-ringkasan-laundry>
             <span><strong class="font-semibold">{{ $layanan?->name ?? 'Laundry kiloan' }}</strong>
-                <span class="text-ink-500">· {{ $rp($layanan?->price) }}/kg · minimal {{ $minKg }} kg · selesai 1×24 jam sejak ditimbang</span></span>
-            <a href="{{ route('laundry') }}" class="text-[13px] font-semibold text-olive-600">Lihat alur layanan</a>
+                <span class="text-ink-500">· {{ $rp($layanan?->price) }}/kg · minimal {{ $minKg }} kg · selesai dalam 24 jam</span></span>
+            <a href="{{ route('laundry') }}" class="text-[13px] font-semibold text-olive-600">Lihat cara pesan</a>
         </div>
 
         {{-- Formulir --}}
@@ -34,13 +37,13 @@
             <div class="border-b border-cream-300 bg-cream-100 px-5 py-4 sm:px-6">
                 <h2 class="m-0 font-display text-[15px] font-extrabold uppercase tracking-[.06em]">Pesan laundry</h2>
                 <div class="mt-3 wt-geser inline-flex max-w-full rounded-lg border border-cream-300 bg-cream-50 p-0.5" role="tablist" aria-label="Jenis tamu">
-                    @foreach (['menginap' => 'Tamu menginap', 'luar' => 'Tidak menginap'] as $v => $l)
+                    @foreach (['menginap' => 'Tamu menginap', 'luar' => 'Tamu dari luar'] as $v => $l)
                         <button type="button" wire:click="$set('jenis', '{{ $v }}')" role="tab" aria-selected="{{ $jenis === $v ? 'true' : 'false' }}"
                                 @class(['h-9 rounded-md border-0 px-4 text-[13px] font-semibold transition-colors',
                                     'bg-brown-800 text-cream-50' => $jenis === $v, 'bg-transparent text-ink-500 hover:text-ink-900' => $jenis !== $v])>{{ $l }}</button>
                     @endforeach
                 </div>
-                <p class="mb-0 mt-2 text-xs leading-relaxed text-ink-500" data-keterangan-jenis>{{ $jenis === 'menginap' ? 'Cucian dijemput ke kamar, tagihan bisa masuk ke nota kamar Anda.' : 'Antar cucian ke resepsionis, bayar setelah ditimbang.' }}</p>
+                <p class="mb-0 mt-2 text-xs leading-relaxed text-ink-500" data-keterangan-jenis>{{ $jenis === 'menginap' ? 'Petugas kami mengambil cucian ke kamar Anda. Tagihannya bisa digabung ke tagihan kamar.' : 'Antar cucian ke resepsionis. Anda membayar setelah cucian ditimbang.' }}</p>
             </div>
 
             <div class="grid gap-6 p-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
@@ -54,10 +57,10 @@
                         @if (! $daftar)
                             {{-- Belum ada reservasi aktif di session atau akun: isian token reservasi --}}
                             <div data-isian-token>
-                                <label class="wt-field-label mb-1.5 block" for="token-laundry">Token reservasi</label>
+                                <label class="wt-field-label mb-1.5 block" for="token-laundry">Token reservasi <x-tanda-wajib /></label>
                                 <div class="flex gap-2">
                                     <input id="token-laundry" type="text" wire:model="token" wire:keydown.enter.prevent="cekToken" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false"
-                                           placeholder="Misalnya H3ET-867W" class="wt-input h-11 min-w-0 flex-1 uppercase tracking-[.08em] placeholder:normal-case placeholder:tracking-normal {{ $galat('token') }}">
+                                           placeholder="Misalnya H3ET-867W" aria-required="true" class="wt-input h-11 min-w-0 flex-1 uppercase tracking-[.08em] placeholder:normal-case placeholder:tracking-normal {{ $galat('token') }}">
                                     <button type="button" wire:click="cekToken" wire:loading.attr="disabled" wire:target="cekToken" class="h-11 flex-none rounded border-0 bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900 disabled:opacity-70">Cek</button>
                                 </div>
                                 @error('token')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</span>@enderror
@@ -95,17 +98,29 @@
                                     </div>
                                 </div>
                             @endif
-                            @if ($res && $res['tahap'] !== 'menginap')
+                            @if ($res && $res['perluHp'] && $res['tahap'] === 'menginap')
+                                {{-- Lewat token: konfirmasi nomor WhatsApp pemesan sekali (AksesReservasi::verifikasiHp) --}}
+                                <div class="flex flex-col gap-1.5" data-verifikasi-hp>
+                                    <label class="wt-field-label block" for="hp-pemesan">{{ \App\Services\Reservasi\AksesReservasi::MINTA_HP }} <x-tanda-wajib /></label>
+                                        <div class="flex gap-2">
+                                            <input id="hp-pemesan" type="tel" inputmode="tel" wire:model="hpPemesan" wire:keydown.enter.prevent="verifikasiHp" maxlength="20" autocomplete="tel" placeholder="08xxxxxxxxxx"
+                                                   aria-required="true" @class(['wt-input min-w-0 flex-1', 'is-invalid' => $errors->has('hpPemesan')])>
+                                            <button type="button" wire:click="verifikasiHp" wire:loading.attr="disabled" wire:target="verifikasiHp" class="h-10 flex-none rounded-lg border-0 bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900 disabled:opacity-60">Konfirmasi</button>
+                                        </div>
+                                    @error('hpPemesan')<span class="flex text-xs font-medium text-status-dirty" role="alert" data-error data-galat-hp>{{ $message }}</span>@enderror
+                                    @if ($res['petunjukHp'])<p class="m-0 text-xs text-ink-500">Nomor pemesan: <span class="tabular-nums">{{ $res['petunjukHp'] }}</span></p>@endif
+                                </div>
+                            @elseif ($res && $res['tahap'] !== 'menginap')
                                 <p class="m-0 rounded-md bg-cream-200 px-3.5 py-2.5 text-[13px] text-ink-900" data-laundry-nanti>{{ \App\Services\Reservasi\AksesReservasi::LAUNDRY_NANTI }}</p>
                             @elseif ($res)
                             <fieldset class="m-0 min-w-0 border-0 p-0" data-pilih-kamar>
                                 <legend class="mb-2 flex w-full items-baseline justify-between gap-3 p-0">
-                                    <span class="wt-field-label">Kamar</span>
+                                    <span class="wt-field-label">Kamar <x-tanda-wajib /></span>
                                 </legend>
                                 <div class="flex flex-col gap-1.5">
                                     @foreach ($res['kamar'] as $k)
                                         <label wire:key="km-{{ $k['id'] }}" class="flex cursor-pointer items-center gap-2.5 rounded-lg border border-cream-300 bg-cream-50 px-3.5 py-2.5 text-[13px] hover:border-brown-800 has-[:checked]:border-brown-800 has-[:checked]:bg-cream-200">
-                                            <input type="radio" wire:model="kamar" value="{{ $k['id'] }}" class="accent-brown-800">
+                                            <input type="radio" wire:model="kamar" value="{{ $k['id'] }}" aria-required="true" class="accent-brown-800">
                                             <span class="font-semibold">{{ $k['label'] }}</span>
                                         </label>
                                     @endforeach
@@ -113,17 +128,20 @@
                                 @error('kamar')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</span>@enderror
                             </fieldset>
                             <fieldset class="m-0 min-w-0 border-0 p-0">
-                                <legend class="wt-field-label mb-2 p-0">Pembayaran</legend>
+                                <legend class="wt-field-label mb-2 p-0">Pembayaran <x-tanda-wajib /></legend>
                                 <div class="grid gap-2 sm:grid-cols-2">
-                                    @foreach (['kamar' => ['Tagihkan ke kamar', 'Dibayar saat check-out'], 'sekarang' => ['Bayar setelah ditimbang', 'QRIS, virtual account, atau tunai']] as $v => [$l, $k])
+                                    @foreach (['kamar' => ['Gabung ke tagihan kamar', 'Dibayar saat check-out'], 'sekarang' => ['Bayar setelah ditimbang', 'QRIS, virtual account, atau tunai']] as $v => [$l, $k])
                                         <label class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-cream-300 bg-cream-50 px-3.5 py-3 hover:border-brown-800 has-[:checked]:border-brown-800 has-[:checked]:bg-cream-200">
-                                            <input type="radio" wire:model="tagih" value="{{ $v }}" class="mt-1 accent-brown-800">
+                                            <input type="radio" wire:model="tagih" value="{{ $v }}" aria-required="true" class="mt-1 accent-brown-800">
                                             <span><span class="block text-sm font-semibold">{{ $l }}</span><span class="block text-xs text-ink-500">{{ $k }}</span></span>
                                         </label>
                                     @endforeach
                                 </div>
                             </fieldset>
-                            <p class="m-0 rounded-md bg-cream-200 px-3.5 py-2.5 text-[13px]">Petugas kami menjemput cucian ke kamar setelah pesanan masuk.</p>
+                            <p class="m-0 rounded-md bg-cream-200 px-3.5 py-2.5 text-[13px]">Petugas kami mengambil cucian ke kamar Anda setelah pesanan diterima.</p>
+                            @if ($luarJam)
+                                <p class="m-0 rounded-md border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-3.5 py-2.5 text-[13px] text-[#7A520C]" data-info-luar-jam>{{ \App\Support\InfoLaundry::teksLuarJam(true, $nomorKamar) }}</p>
+                            @endif
                             @endif
                             @if (! $res)
                                 @error('kamar')<span class="flex text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</span>@enderror
@@ -136,13 +154,16 @@
                             ['email', 'Email (opsional)', 'email', 'email', 'Untuk bukti pembayaran'],
                         ] as [$f, $label, $type, $auto, $ph])
                             <label class="block">
-                                <span class="wt-field-label mb-1.5 block">{{ $label }}</span>
-                                <input type="{{ $type }}" wire:model="{{ $f }}" autocomplete="{{ $auto }}" placeholder="{{ $ph }}" class="wt-input h-11 {{ $galat($f) }}">
+                                <span class="wt-field-label mb-1.5 block">{{ $label }}@if ($f !== 'email') <x-tanda-wajib />@endif</span>
+                                <input type="{{ $type }}" wire:model="{{ $f }}" autocomplete="{{ $auto }}" placeholder="{{ $ph }}" @if ($f !== 'email') aria-required="true" @endif class="wt-input h-11 {{ $galat($f) }}">
                                 @error($f)<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</span>@enderror
-                                @if ($f === 'email')<span class="mt-1.5 block text-xs leading-snug text-ink-500" data-bantuan-email>Bukti pemesanan dan nota dikirim ke email ini.</span>@endif
+                                @if ($f === 'email')<span class="mt-1.5 block text-xs leading-snug text-ink-500" data-bantuan-email>Bukti pemesanan dan tagihan kami kirim ke email ini.</span>@endif
                             </label>
                         @endforeach
-                        <p class="m-0 rounded-md bg-cream-200 px-3.5 py-2.5 text-[13px]">Antar cucian ke resepsionis Wisma Trans. Kami menimbangnya, lalu tagihan dan tautan bayar dikirim ke WhatsApp Anda.</p>
+                        <p class="m-0 rounded-md bg-cream-200 px-3.5 py-2.5 text-[13px]">Antar cucian ke resepsionis Wisma Trans. Kami menimbang cucian Anda, lalu mengirim tagihan dan tautan pembayaran ke WhatsApp Anda. Cucian kami kerjakan setelah tagihan dibayar.</p>
+                        @if ($luarJam)
+                                <p class="m-0 rounded-md border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-3.5 py-2.5 text-[13px] text-[#7A520C]" data-info-luar-jam>{{ \App\Support\InfoLaundry::teksLuarJam(false) }}</p>
+                        @endif
                     @endif
                 </div>
 
@@ -200,11 +221,11 @@
                                 </div>
                                 <span class="group relative flex-none">
                                     <button type="button" class="flex h-6 w-6 items-center justify-center rounded-full border-0 bg-transparent p-0 text-ink-500 hover:text-clay-600 focus-visible:ring-2 focus-visible:ring-clay-500"
-                                            aria-label="Hanya perkiraan; tagihan mengikuti hasil timbang." data-info-perkiraan>
+                                            aria-label="Ini hanya perkiraan. Tagihan akhir mengikuti hasil timbang." data-info-perkiraan>
                                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
                                     </button>
                                     {{-- hidden group-hover:block: tooltip tersembunyi tidak ikut melebarkan halaman; tampil saat disentuh/fokus di ponsel --}}
-                                    <span role="tooltip" class="absolute bottom-full right-0 z-10 mb-1.5 hidden w-[210px] rounded-md bg-brown-900 px-3 py-2 text-[11px] leading-snug text-cream-50 shadow-wt-xs group-hover:block group-focus-within:block">Hanya perkiraan; tagihan mengikuti hasil timbang.</span>
+                                    <span role="tooltip" class="absolute bottom-full right-0 z-10 mb-1.5 hidden w-[210px] rounded-md bg-brown-900 px-3 py-2 text-[11px] leading-snug text-cream-50 shadow-wt-xs group-hover:block group-focus-within:block">Ini hanya perkiraan. Tagihan akhir mengikuti hasil timbang.</span>
                                 </span>
                             </div>
                         </div>
@@ -221,11 +242,18 @@
                     <x-jebakan wire />
                     <x-galat-isian nama="aksi" class="!mt-0" />
                     @error('layanan')<p class="m-0 text-sm font-medium text-status-dirty" role="alert" data-error>{{ $message }}</p>@enderror
-                    <button type="submit" wire:loading.attr="disabled" @disabled(! $bisaKirim) data-kirim-laundry
-                            class="mt-auto h-12 rounded border-0 bg-clay-500 font-display text-[13px] font-bold uppercase tracking-[.08em] text-cream-50 hover:bg-clay-600 disabled:cursor-not-allowed disabled:opacity-60">
-                        <span wire:loading.remove wire:target="kirim">{{ $menginap ? 'Minta jemput cucian' : 'Kirim pesanan' }}</span>
-                        <span wire:loading wire:target="kirim">Mengirim…</span>
-                    </button>
+                    {{-- Laundry yang dibayar online setelah ditimbang wajib masuk saat dipesan (WajibMasukBayar), supaya pesanan
+                         terhubung ke akun; tagihkan ke kamar tetap tanpa akun --}}
+                    <div class="mt-auto flex flex-col" x-data="{ get wajibMasuk() { return @js(auth()->guest()) && (@js(! $menginap) || $wire.tagih === 'sekarang'); } }">
+                        @guest
+                            <x-masuk-bayar x-show="wajibMasuk" @class(['hidden' => $menginap && $tagih !== 'sekarang']) :kembali="route('laundry.pesan', ['jenis' => $jenis])" />
+                        @endguest
+                        <button type="submit" x-show="!wajibMasuk" wire:loading.attr="disabled" @disabled(! $bisaKirim) data-kirim-laundry
+                                @class(['h-12 rounded border-0 bg-clay-500 font-display text-[13px] font-bold uppercase tracking-[.08em] text-cream-50 hover:bg-clay-600 disabled:cursor-not-allowed disabled:opacity-60', 'hidden' => auth()->guest() && (! $menginap || $tagih === 'sekarang')])>
+                            <span wire:loading.remove wire:target="kirim">Pesan sekarang</span>
+                            <span wire:loading wire:target="kirim">Mengirim…</span>
+                        </button>
+                    </div>
                 </div>
             </div>
         </form>
@@ -233,7 +261,7 @@
     <x-tawaran-akun kunci="wt.laundry.tanpa-akun" :varian="[
         'menginap' => ['manfaat' => [
                 ['Kamar langsung dikenali', 'Kamar Anda tampil otomatis, tanpa perlu membuka tautan reservasi.'],
-                ['Status laundry terpantau', 'Penjemputan, penimbangan, hingga selesai tampil di menu Pesanan saya.'],
+                ['Status laundry terpantau', 'Pengambilan, penimbangan, sampai selesai tampil di menu Pesanan saya.'],
             ], 'lanjut' => 'Lanjutkan sebagai tamu', 'ingat' => true, 'catatan' => 'Sebaiknya masuk sebelum mengisi formulir agar isian tidak perlu diulang.'],
         'luar' => ['manfaat' => [
                 ['Data pemesan terisi otomatis', 'Nama, nomor WhatsApp, dan email tidak perlu diketik ulang.'],

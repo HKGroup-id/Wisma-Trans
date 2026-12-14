@@ -49,9 +49,12 @@ class TawaranMasukTest extends TestCase
 
     public function test_tamu_ditawari_masuk_di_setiap_formulir_pemesanan(): void
     {
-        foreach ($this->halaman() as $nama => $url) {
+        foreach (array_diff_key($this->halaman(), ['kamar' => 1]) as $nama => $url) {
             $this->get($url)->assertOk()->assertSee('Sudah punya akun?', false)->assertSee("buka-akun', { mode: 'masuk'", false);
         }
+        // Pesan kamar: tanpa kotak "Sudah punya akun?"; jendela masuk dibuka otomatis (wajib masuk sebelum memesan)
+        $this->get($this->urlKamar)->assertOk()->assertDontSee('<span class="font-semibold text-ink-900">Sudah punya akun?</span>', false)
+            ->assertSee('data-buka-masuk-otomatis', false);
         // Resto: setelah masuk, panel pesanan dibuka lagi
         $this->get(route('menu'))->assertSee('kembali: '.Js::from(route('menu', ['lanjut' => 1]))->toHtml(), false);
     }

@@ -82,8 +82,10 @@ class HalamanErrorTest extends TestCase
     {
         // Pesan makanan (fetch dari Resto): batas 10 per menit
         for ($i = 0; $i < 10; $i++) {
+            $this->pastikanTamuMasuk();
             $this->postJson(route('resto.pesan'), [])->assertStatus(422);
         }
+        $this->pastikanTamuMasuk();
         $this->postJson(route('resto.pesan'), [])->assertStatus(429)->assertHeader('Content-Type', 'application/json')
             ->assertJson(['pesan' => 'Terlalu banyak percobaan. Tunggu sebentar, lalu coba lagi.'])->assertHeader('Retry-After');
 

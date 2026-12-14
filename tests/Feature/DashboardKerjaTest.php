@@ -71,8 +71,9 @@ class DashboardKerjaTest extends TestCase
     {
         $this->siapkanKriteriaAhp();
         $harap = [
-            'fo' => ['kedatangan', 'datang-terlambat', 'keberangkatan', 'lewat-check-out', 'uang-muka', 'aula-harga', 'refund', 'laundry-baru'],
-            'manager' => ['refund', 'pengajuan-instansi', 'pengajuan-aula', 'pengingat', 'piutang-lewat', 'piutang-segera', 'kerusakan',
+            // Pengembalian dana diproses Manager saja: butir refund tidak untuk FO
+            'fo' => ['kedatangan', 'datang-terlambat', 'belum-check-in', 'keberangkatan', 'lewat-check-out', 'uang-muka', 'laundry-baru'],
+            'manager' => ['refund', 'pengajuan-instansi', 'pengajuan-lewat', 'belum-check-in', 'instansi-uang-muka', 'kamar-pengganti', 'pengajuan-aula', 'pengingat', 'piutang-lewat', 'piutang-segera', 'kerusakan',
                 'jalur-cepat', 'perawatan-lewat', 'perawatan', 'prioritas', 'ketersediaan', 'pembagian'],
             'hk' => ['tugas-saya', 'laundry-proses'],
             'fnb' => ['antrean', 'terjadwal', 'menu-habis', 'acara-aula'],
@@ -120,11 +121,11 @@ class DashboardKerjaTest extends TestCase
         $html = Livewire::actingAs($this->akun('fo'))->test(KerjaHariIni::class)->html();
         $fo = $this->butir('fo');
         $beres = $fo->where('beres', true)->count();
-        $this->assertSame(7, $beres);
-        $this->assertStringContainsString("{$beres} dari 8 beres", $html);
+        $this->assertSame(6, $beres);
+        $this->assertStringContainsString("{$beres} dari 7 beres", $html);
         // Butir yang belum beres di atas, yang beres pudar dengan teks Beres di bawah
         $this->assertSame('kedatangan', $fo->keys()->first());
-        $this->assertMatchesRegularExpression('/data-butir="kedatangan" data-tingkat="kuning".*data-butir="refund" data-tingkat="beres"/s', $html);
+        $this->assertMatchesRegularExpression('/data-butir="kedatangan" data-tingkat="kuning".*data-butir="laundry-baru" data-tingkat="beres"/s', $html);
         $this->assertStringContainsString('Beres', $html);
         $this->assertStringNotContainsString('Semua pekerjaan hari ini beres.', $html);
 

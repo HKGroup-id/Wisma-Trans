@@ -14,6 +14,9 @@
     $lihatBatal ??= false;
     // Kartu Kelola reservasi: hanya selama masih bisa diubah atau dibatalkan (bukan check-in, selesai, batal, tidak datang)
     $kelolaTampil = ! $dibagikan && (($bolehUbah ?? false) || ($bolehBatal ?? false) || $lihatUbah || $lihatBatal);
+    // Lewat token: batal, ubah tanggal, dan rekening menunggu konfirmasi nomor WhatsApp pemesan (formulir di kartu Kelola,
+    // atau di kartu pengembalian dana bila kartu Kelola tidak tampil)
+    $perluHp ??= false;
     $urlBagikan ??= null;
     $pesanBagikan ??= null;
     // Dibatalkan, ditolak, atau tamu tidak datang (App\Services\Reservasi\RincianPembatalan)
@@ -33,7 +36,12 @@
     $telepon = $wisma['telepon'] ?? config('wisma.telepon');
     $instansi = $r->request !== null;
     $dpDibayar = $r->dpDibayar();
-    $siapBayar = ! $dibagikan && $r->status === 'pending_payment' && PembayaranMidtrans::siap();
+    // Instansi kredit: sisa setelah uang muka ditagihkan ke instansi, bukan dilunasi saat check-out
+    $kreditInstansi = $instansi && \App\Services\Reservasi\FolioService::terminMenginap($r) === 'credit';
+    // Instansi aturan baru yang pesanannya diubah pengelola: kekurangan uang muka (dibayar sebelum check-in) atau saldo ditahan
+    $kurangDp = ReservasiService::kekuranganUangMuka($r);
+    $saldoDp = ReservasiService::saldoDitahan($r);
+    $siapBayar = ! $dibagikan && ($r->status === 'pending_payment' || $kurangDp > 0) && PembayaranMidtrans::siap();
     $hp = $r->customer?->phone;
     $hpSamar = $hp ? substr($hp, 0, 4).str_repeat('•', max(0, strlen($hp) - 7)).substr($hp, -3) : '—';
     // Catatan tanpa status (misalnya tautan kelola dikirim ulang) bukan alasan perubahan status
@@ -64,11 +72,13 @@
     $terkonfirmasi = ! $instansi && in_array($r->status, ['confirmed', 'checked_in'], true) && $dpDibayar > 0;
 
     [$judul, $pesan, $warna] = match ($r->status) {
-        'pending_payment' => ['Menunggu uang muka', 'Bayar uang muka sebelum '.$r->dp_due_at->translatedFormat('j F Y, H.i').' WITA. Lewat dari itu reservasi dibatalkan otomatis.', 'maintenance'],
+        'pending_payment' => ['Menunggu uang muka', ($instansi ? 'Pengajuan disetujui. ' : '').'Bayar uang muka sebelum '.$r->dp_due_at->translatedFormat('j F Y, H.i').' WITA. Lewat dari itu reservasi dibatalkan otomatis'.($instansi ? ' dan kamar dilepas.' : '.'), 'maintenance'],
         'waiting_approval' => ['Pengajuan sedang diperiksa', 'Manager kami memeriksa ketersediaan kamar dan menghubungi narahubung lewat WhatsApp atau email.', 'maintenance'],
-        'confirmed' => ['Reservasi terkonfirmasi', $instansi
-            ? 'Kamar sudah ditetapkan. Tagihan dikirim ke instansi sesuai kesepakatan.'
-            : 'Uang muka sudah kami terima. Sisa pembayaran dilunasi di resepsionis.', 'available'],
+        'confirmed' => ['Reservasi terkonfirmasi', match (true) {
+            $instansi && $dpDibayar > 0 => 'Uang muka sudah kami terima dan kamar sudah ditetapkan. '.($kreditInstansi ? 'Sisa tagihan dikirim ke instansi sesuai kesepakatan.' : 'Sisa pembayaran dilunasi saat check-out.'),
+            $instansi => 'Kamar sudah ditetapkan. Tagihan dikirim ke instansi sesuai kesepakatan.',
+            default => 'Uang muka sudah kami terima. Sisa pembayaran dilunasi di resepsionis.',
+        }, 'available'],
         'checked_in' => ['Sedang menginap', 'Selamat beristirahat. Check-out paling lambat pukul '.$jamKeluar.' WITA.', 'available'],
         'checked_out' => ['Selesai', 'Terima kasih sudah menginap di Wisma Trans.', 'available'],
         'rejected' => ['Pengajuan belum dapat diterima', $catatanTerakhir ?: 'Hubungi kami untuk mengajukan ulang.', 'dirty'],
@@ -90,7 +100,7 @@
 <div @class(['wt-container animate-wt-masuk py-10 sm:py-14', 'max-w-[980px]' => $siapBayar, 'max-w-[820px]' => ! $siapBayar])
      x-data>
     {{-- Perubahan oleh staf (disetujui, check-in, refund) tampil tanpa muat ulang manual; pembayaran memakai x-bayar-online --}}
-    @if (! $dibagikan && $r->status !== 'pending_payment')
+    @if (! $dibagikan && $r->status !== 'pending_payment' && ! $siapBayar)
         <x-pantau-status :url="route('reservasi.versi', array_filter(['kode' => $r->reservation_code, 't' => $token ?? null]))" :data="\App\Services\Realtime\StatusTamu::reservasi($r)" />
     @endif
 
@@ -199,9 +209,9 @@
                         <form @submit.prevent="kirimEmail()" novalidate role="dialog" aria-modal="true" aria-labelledby="judul-email"
                               class="relative w-[400px] max-w-full rounded-lg border border-cream-300 bg-cream-50 p-5 shadow-wt-lg">
                             <h2 id="judul-email" class="m-0 font-display text-[15px] font-extrabold uppercase tracking-[.06em]">Kirim lewat email</h2>
-                            <label class="mt-4 block"><span class="wt-field-label mb-1.5 block">Email penerima</span>
+                            <label class="mt-4 block"><span class="wt-field-label mb-1.5 block">Email penerima <x-tanda-wajib /></span>
                                 <input type="email" x-ref="emailPenerima" x-model="surel.alamat" maxlength="150" autocomplete="email" placeholder="nama@contoh.com"
-                                       class="wt-input h-11" :class="surel.galat && 'is-invalid'"></label>
+                                       aria-required="true" class="wt-input h-11" :class="surel.galat && 'is-invalid'"></label>
                             <p x-show="surel.galat" x-cloak x-text="surel.galat" class="m-0 mt-1.5 text-xs font-medium text-status-dirty" role="alert"></p>
                             <p class="m-0 mt-2 text-xs leading-relaxed text-ink-500">Email berisi ringkasan reservasi dan tautan detail.</p>
                             <div class="mt-4 flex gap-2">
@@ -214,6 +224,62 @@
             </div>
         @endif
     </div>
+    {{-- Pengajuan instansi: kode untuk memantau (kode reservasi, dipakai di Cek Pesanan bersama nomor WhatsApp penanggung jawab) --}}
+    @if ($instansi && $r->status === 'waiting_approval')
+        <div class="wt-card mb-5 p-5" data-kode-pengajuan>
+            <x-kode-salin :kode="$r->reservation_code" label="Kode pengajuan" besar
+                          catatan="Simpan kode ini. Cek status kapan saja di menu Cek Pesanan dengan kode ini dan nomor WhatsApp penanggung jawab." />
+        </div>
+    @endif
+
+    {{-- Tahapan reservasi instansi. Data array: tahap baru cukup ditambah satu baris. Setelah disetujui, PIC membayar uang muka;
+         terkonfirmasi (uang muka diterima) berarti tinggal check-in. --}}
+    @if ($instansi && $r->status !== 'cancelled')
+        @php
+            $tahapan = [
+                'diajukan' => 'Diajukan',
+                'diperiksa' => 'Diperiksa Manager',
+                'disetujui' => 'Disetujui',
+                'uang_muka' => 'Uang muka',
+                'checkin' => 'Check-in',
+            ];
+            $tahapAktif = match ($r->status) {
+                'waiting_approval', 'rejected' => 'diperiksa',
+                'pending_payment' => 'uang_muka',
+                'confirmed', 'no_show', 'checked_in', 'checked_out' => 'checkin',
+                default => 'diajukan',
+            };
+            $urutAktif = array_search($tahapAktif, array_keys($tahapan), true);
+            $ditolak = $r->status === 'rejected';
+        @endphp
+        <ol class="m-0 mb-6 flex list-none flex-col gap-2.5 p-0 sm:flex-row sm:items-center sm:gap-0" aria-label="Tahapan pengajuan" data-tahap-pengajuan>
+            @foreach (array_keys($tahapan) as $i => $kunci)
+                @php
+                    $ini = $i === $urutAktif;
+                    $lewat = $i < $urutAktif || ($ini && in_array($r->status, ['checked_in', 'checked_out'], true));
+                    $merah = $ini && $ditolak;
+                    $label = $merah ? 'Ditolak' : $tahapan[$kunci];
+                @endphp
+                <li class="flex min-w-0 items-center gap-2 sm:flex-1" data-tahap="{{ $kunci }}" @if ($ini) aria-current="step" data-tahap-aktif="{{ $label }}" @endif>
+                    <span @class([
+                        'flex h-7 w-7 flex-none items-center justify-center rounded-full text-[12px] font-bold',
+                        'bg-status-dirty text-cream-50' => $merah,
+                        'bg-status-available text-cream-50' => $lewat && ! $merah,
+                        'bg-brown-800 text-cream-50' => $ini && ! $lewat && ! $merah,
+                        'border border-cream-300 bg-cream-50 text-ink-500' => ! $ini && ! $lewat,
+                    ]) aria-hidden="true">{{ $merah ? '×' : ($lewat ? '✓' : $i + 1) }}</span>
+                    <span @class(['text-[13px]', 'font-semibold text-status-dirty' => $merah, 'font-semibold text-ink-900' => ($ini || $lewat) && ! $merah, 'text-ink-500' => ! $ini && ! $lewat])>{{ $label }}</span>
+                    @unless ($loop->last)
+                        <span class="mx-3 hidden h-px min-w-4 flex-1 bg-cream-300 sm:block" aria-hidden="true"></span>
+                    @endunless
+                </li>
+            @endforeach
+        </ol>
+        {{-- Menunggu persetujuan: kamar belum ditahan, batas proses ReservasiService::JAM_PROSES_PENGAJUAN sejak dikirim --}}
+        @if ($r->status === 'waiting_approval')
+            <p class="-mt-3 mb-6 rounded-md border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-3 py-2 text-[13px] leading-snug text-[#7A520C]" role="note" data-kamar-belum-ditahan>{{ ReservasiService::teksKamarBelumDitahan($r) }}</p>
+        @endif
+    @endif
 
     @if ($dibagikan)
         <div class="mb-6 flex items-start gap-3 rounded-lg border border-[rgba(108,149,196,.35)] bg-[rgba(108,149,196,.08)] px-5 py-4" role="note" data-mode-bagikan>
@@ -234,9 +300,15 @@
         {{-- Lihat saja: tanpa token, endpoint bayar dan cek memeriksa izin di session --}}
         <x-bayar-online :url-bayar="route('reservasi.bayar', array_filter(['kode' => $r->reservation_code, 't' => $token]))"
                         :url-cek="route('reservasi.cek', array_filter(['kode' => $r->reservation_code, 't' => $token]))"
-                        :jumlah="$r->jumlahBayar()" :batas="$r->dp_due_at" :tagihan="$tagihan"
-                        judul="Bayar uang muka" teks-lunas="Reservasi terkonfirmasi." label-jumlah="Uang muka {{ ReservasiService::persenUangMuka() }}%"
-                        keterangan="Kamar terkonfirmasi setelah uang muka diterima. Sisanya dibayar saat check-out.">
+                        :jumlah="$r->jumlahBayar()" :batas="$r->batasBayar()" :tagihan="$tagihan"
+                        :judul="$kurangDp > 0 ? 'Bayar tambahan uang muka' : 'Bayar uang muka'" :teks-lunas="$kurangDp > 0 ? 'Tambahan uang muka lunas.' : 'Reservasi terkonfirmasi.'"
+                        :label-jumlah="$kurangDp > 0 ? 'Tambahan uang muka' : ReservasiService::labelUangMuka($r)"
+                        :keterangan="match (true) {
+                            $kurangDp > 0 => \App\Support\KetentuanReservasi::kekuranganPic($kurangDp),
+                            $instansi => (($ketDp = ReservasiService::keteranganUangMukaInstansi($r)) ? $ketDp.'. ' : '').'Kode bukti check-in dikirim setelah uang muka diterima.'
+                                .(ReservasiService::lunasDiMukaInstansi($r) ? '' : ' '.($kreditInstansi ? 'Sisanya ditagihkan ke instansi sesuai kesepakatan.' : 'Sisanya dibayar saat check-out.')),
+                            default => 'Kamar terkonfirmasi setelah uang muka diterima. Sisanya dibayar saat check-out.',
+                        }">
             <dl class="m-0 mt-5 flex flex-col gap-1.5 border-t border-cream-300 pt-4 text-xs">
                 <div class="flex justify-between gap-3"><dt class="text-ink-500">Menginap</dt><dd class="m-0 text-right font-semibold">{{ ReservasiService::rentang($masuk, $keluar) }}</dd></div>
                 <div class="flex justify-between gap-3"><dt class="text-ink-500">Kamar</dt><dd class="m-0 text-right font-semibold">{{ $kamar->countBy(fn ($k) => $k->roomType->name)->map(fn ($n, $t) => "{$n} {$t}")->join(', ') }}</dd></div>
@@ -244,8 +316,15 @@
                     <div class="flex justify-between gap-3" data-tambahan-reservasi><dt class="text-ink-500">Tambahan</dt><dd class="m-0 text-right font-semibold">{{ $tambahanKamar->join('; ') }}</dd></div>
                 @endif
                 <div class="flex justify-between gap-3"><dt class="text-ink-500">{{ $tambahanKamar->isNotEmpty() ? 'Total' : 'Total kamar' }}</dt><dd class="m-0 font-semibold tabular-nums">{{ $rp($nota?->total_amount) }}</dd></div>
-                <div class="flex justify-between gap-3"><dt class="text-ink-500">Sisa saat check-out</dt><dd class="m-0 font-semibold tabular-nums">{{ $rp((float) $nota?->total_amount - $r->jumlahBayar()) }}</dd></div>
+                <div class="flex justify-between gap-3"><dt class="text-ink-500">{{ $kreditInstansi ? 'Sisa ditagihkan ke instansi' : 'Sisa saat check-out' }}</dt><dd class="m-0 font-semibold tabular-nums">{{ $rp((float) $nota?->total_amount - (float) $r->dp_amount_required) }}</dd></div>
             </dl>
+            {{-- Instansi aturan baru: batal gratis sampai N × 24 jam sebelum jam check-in, atau tidak ada masa batal gratis --}}
+            @if ($instansi && ReservasiService::aturanInstansiBaru($r))
+                <div class="mt-4 border-t border-cream-300 pt-4 text-xs" data-batal-instansi>
+                    <div class="text-ink-500">Pembatalan</div>
+                    <p class="mb-0 mt-0.5 font-semibold leading-relaxed">{{ ReservasiService::teksBatalInstansi($r) }}</p>
+                </div>
+            @endif
             @if ($r->menampilkanBatasNoShow())
                 <div class="mt-4 border-t border-cream-300 pt-4 text-xs" data-batas-noshow>
                     <div class="text-ink-500">Batas kedatangan</div>
@@ -324,7 +403,7 @@
                 </dl>
                 <div class="mt-4 border-t border-cream-300 pt-3.5 text-[13px] leading-relaxed" data-status-pengembalian>
                     @if ($dp['kembali'] > 0 && $kembaliDana)
-                        @include('tamu.partials.status-pengembalian', ['kembali' => $kembaliDana, 'bolehIsi' => ! $hanyaLihat && ! $dibagikan && $token])
+                        @include('tamu.partials.status-pengembalian', ['kembali' => $kembaliDana, 'bolehIsi' => ! $hanyaLihat && ! $dibagikan && $token, 'formHp' => ! $kelolaTampil])
                     @else
                         <p class="m-0 text-ink-900">{{ $dp['batas'] }}</p>
                     @endif
@@ -347,7 +426,7 @@
             @endif
             @if (in_array($r->status, ['cancelled', 'no_show', 'rejected'], true))
                 <div class="mt-4">
-                    <a href="{{ $instansi ? route('instansi') : route('kamar') }}" class="inline-flex h-10 items-center rounded bg-clay-500 px-5 font-display text-xs font-bold uppercase tracking-[.08em] text-cream-50 hover:bg-clay-600 hover:text-cream-50 hover:no-underline">{{ $instansi ? 'Ajukan ulang' : 'Pesan lagi' }}</a>
+                    <a href="{{ $instansi ? route('instansi') : route('kamar') }}"{!! $instansi ? \App\Support\MasukInstansi::klik() : '' !!} class="inline-flex h-10 items-center rounded bg-clay-500 px-5 font-display text-xs font-bold uppercase tracking-[.08em] text-cream-50 hover:bg-clay-600 hover:text-cream-50 hover:no-underline">{{ $instansi ? 'Ajukan ulang' : 'Pesan lagi' }}</a>
                 </div>
             @endif
         </div>
@@ -358,7 +437,7 @@
             <h2 id="judul-pengembalian-selisih" class="m-0 font-display text-[13px] font-bold uppercase tracking-[.08em]">Pengembalian dana</h2>
             <p class="mb-0 mt-1.5 text-sm text-ink-900">Kelebihan pembayaran {{ $rp($kembaliDana['jumlah']) }} dikembalikan kepada Anda.</p>
             <div class="mt-3 text-[13px] leading-relaxed">
-                @include('tamu.partials.status-pengembalian', ['kembali' => $kembaliDana, 'bolehIsi' => ! $hanyaLihat && ! $dibagikan && $token])
+                @include('tamu.partials.status-pengembalian', ['kembali' => $kembaliDana, 'bolehIsi' => ! $hanyaLihat && ! $dibagikan && $token, 'formHp' => ! $kelolaTampil])
             </div>
         </section>
     @endif
@@ -399,8 +478,12 @@
                 </div>
             </div>
             @if ($tokenTampil)
-                <x-kode-salin :kode="$r->token()" label="Token" class="mt-4 border-t border-cream-300 pt-4" data-token-layanan
-                              catatan="Gunakan token ini untuk memesan di halaman Resto atau Laundry." />
+                {{-- Token dan QR reservasi berdampingan (QR hanya setelah terkonfirmasi, Reservation::tokenBolehTampil) --}}
+                <div class="mt-4 grid gap-4 border-t border-cream-300 pt-4 md:grid-cols-2 md:items-center">
+                    <x-kode-salin :kode="$r->token()" label="Token" data-token-layanan
+                                  catatan="Gunakan token ini untuk memesan di halaman Resto atau Laundry. Bisa juga menggunakan QR untuk memesan Resto dan Laundry." />
+                    <x-qr-reservasi :r="$r" :unduh="route('reservasi.kartu-qr', ['kode' => $r->reservation_code, 't' => $r->access_token])" />
+                </div>
             @endif
         </section>
     @endif
@@ -511,7 +594,8 @@
                     <div class="flex justify-between"><dt class="text-ink-500">Sudah dibayar</dt>
                         <dd class="m-0 tabular-nums">{{ $rp($nota->paid_amount) }}@if ($r->dp_amount_required && $dpDibayar <= 0) · <span class="font-semibold text-[#8A5E10]">uang muka {{ $rp($r->dp_amount_required) }} belum dibayar</span>@endif</dd></div>
                     @if (in_array($r->status, ['pending_payment', 'confirmed', 'checked_in'], true))
-                        <div class="flex justify-between"><dt class="text-ink-500">Sisa saat check-out</dt><dd class="m-0 font-semibold tabular-nums">{{ $rp(max(0, (float) $nota->total_amount - (float) $nota->paid_amount)) }}</dd></div>
+                        {{-- Reservasi Langsung (walk-in perorangan): biaya kamar dilunasi saat check-in --}}
+                        <div class="flex justify-between"><dt class="text-ink-500">{{ $r->wajibLunasSebelumCheckIn() && $r->status === 'confirmed' ? 'Sisa saat check-in' : 'Sisa saat check-out' }}</dt><dd class="m-0 font-semibold tabular-nums">{{ $rp(max(0, (float) $nota->total_amount - (float) $nota->paid_amount)) }}</dd></div>
                     @endif
                 </dl>
             @endif
@@ -615,7 +699,29 @@
         @endif
     </dl>
 
-    {{-- Kelola reservasi: satu kartu, baris ditumpuk (Ubah tanggal, Batalkan, Ganti tipe kamar atau jumlah tamu). Hanya selama
+    {{-- Reservasi instansi terkonfirmasi (belum check-in): ringkasan aturan dari KetentuanReservasi, kekurangan atau saldo
+         ditahan setelah perubahan oleh pengelola, dan tautan ketentuan lengkap --}}
+    @if ($instansi && ! $dibagikan && $r->status === 'confirmed' && ReservasiService::aturanInstansiBaru($r))
+        @php $batalGratisPic = \App\Support\KetentuanReservasi::batalGratisPic($r); @endphp
+        <section class="mt-8 rounded-xl border border-cream-300 bg-cream-50 p-6 text-sm leading-relaxed" aria-labelledby="judul-aturan-instansi" data-aturan-instansi>
+            <h2 id="judul-aturan-instansi" class="m-0 font-display text-[13px] font-bold uppercase tracking-[.08em]">Aturan reservasi instansi</h2>
+            <ul class="m-0 mt-3 flex list-disc flex-col gap-1.5 pl-5 marker:text-cream-500">
+                @if ($kurangDp > 0)
+                    <li class="font-semibold text-status-dirty" data-kekurangan-pic>{{ \App\Support\KetentuanReservasi::kekuranganPic($kurangDp) }}</li>
+                @endif
+                @if ($saldoDp > 0)
+                    <li class="font-semibold text-status-available" data-saldo-pic>{{ \App\Support\KetentuanReservasi::saldoPic($saldoDp) }}</li>
+                @endif
+                @if ($batalGratisPic)
+                    <li data-batal-gratis-pic>{{ $batalGratisPic }}</li>
+                @endif
+                <li data-perubahan-pengelola>{{ \App\Support\KetentuanReservasi::perubahanOlehPengelola() }}</li>
+            </ul>
+            <a href="{{ route('ketentuan') }}#instansi" class="mt-3 inline-block text-[13px] font-semibold text-clay-600 hover:text-clay-500" data-tautan-ketentuan>Baca ketentuan lengkap</a>
+        </section>
+    @endif
+
+    {{-- Kelola reservasi: satu kartu, baris ditumpuk (Ubah tanggal, Batalkan). Hanya selama
          reservasi masih bisa dikelola (menunggu pembayaran/persetujuan atau terkonfirmasi, belum check-in). Mode lihat saja:
          aksi diganti petunjuk tautan kelola. --}}
     @if ($kelolaTampil)
@@ -623,12 +729,12 @@
             $layanan = app(ReservasiService::class);
             $alasanUbah = $bolehUbah || $lihatUbah ? $layanan->alasanTidakBisaUbah($r) : null;
             $jenisPesanan = $instansi ? 'pengajuan' : 'reservasi';
-            $waUbah = \App\Support\KontakWisma::urlWhatsApp("Halo Wisma Trans, saya ingin mengubah tanggal reservasi {$r->reservation_code}.");
-            $waTipe = \App\Support\KontakWisma::urlWhatsApp("Halo Wisma Trans, saya ingin mengganti tipe kamar atau jumlah tamu untuk reservasi {$r->reservation_code}.");
             $batasBatal = ReservasiService::batasPembatalan($r);
-            $persenKembali = ReservasiService::persenPengembalian();
+            $persenKembali = ReservasiService::persenPengembalianUntuk($r);
             // Teks pengembalian uang muka bila dibatalkan sekarang (sama di baris dan di modal pembatalan)
             [$teksBatal, $warnaBatal] = match (true) {
+                // Instansi aturan baru: "Batal gratis sampai Sel, 13 Des 2026 14.00 WITA. ..." atau uang muka hangus
+                $dpDibayar > 0 && ReservasiService::aturanInstansiBaru($r) => [ReservasiService::teksBatalInstansi($r), $pengembalian > 0 ? 'text-status-available' : 'text-status-dirty'],
                 $r->status === 'confirmed' && $dpDibayar > 0 && $pengembalian > 0 => [
                     ($persenKembali >= 100 ? 'Gratis sampai ' : 'Batal sampai ').ReservasiService::teksWaktu($batasBatal).'. Uang muka '.$rp($dpDibayar).' dikembalikan '.$persenKembali.'%.',
                     'text-status-available'],
@@ -651,6 +757,11 @@
         @endif
         <section id="kelola-reservasi" class="mt-8 scroll-mt-24 rounded-xl border border-cream-300 bg-cream-50 p-6" aria-labelledby="judul-kelola" data-kelola-reservasi>
             <h2 id="judul-kelola" class="m-0 font-display text-[13px] font-bold uppercase tracking-[.08em]">Kelola {{ $jenisPesanan }}</h2>
+            @if ($perluHp && ! $lihatUbah && ! $lihatBatal)
+                <div class="mt-4">
+                    @include('tamu.partials.konfirmasi-hp', ['untuk' => 'mengubah atau membatalkan '.$jenisPesanan])
+                </div>
+            @endif
             <ul class="m-0 mt-4 list-none p-0">
                 @if ($bolehUbah || $lihatUbah)
                     <li id="ubah-tanggal" class="{{ $baris }}" data-baris-kelola="ubah">
@@ -683,15 +794,17 @@
                                 @endif
                             </div>
                         </div>
-                        <div class="flex-none">
-                            @if ($alasanUbah)
-                                <a href="{{ $waUbah }}" target="_blank" rel="noopener" class="{{ $tombolBiasa }}" data-hubungi-resepsionis>Hubungi resepsionis</a>
-                            @elseif ($lihatUbah)
-                                {!! $perluTautan !!}
-                            @else
-                                <livewire:tamu.ubah-reservasi :reservasi="$r" />
-                            @endif
-                        </div>
+                        @unless ($alasanUbah)
+                            <div class="flex-none">
+                                @if ($lihatUbah)
+                                    {!! $perluTautan !!}
+                                @elseif ($perluHp)
+                                    <a href="#konfirmasi-hp" class="{{ $tombolBiasa }}" data-perlu-hp="ubah">Ubah tanggal</a>
+                                @else
+                                    <livewire:tamu.ubah-reservasi :reservasi="$r" />
+                                @endif
+                            </div>
+                        @endunless
                     </li>
                 @endif
                 @if ($bolehBatal || $lihatBatal)
@@ -706,6 +819,8 @@
                         <div class="flex-none">
                             @if ($lihatBatal)
                                 {!! $perluTautan !!}
+                            @elseif ($perluHp)
+                                <a href="#konfirmasi-hp" class="{{ $tombol }} border-[rgba(212,81,74,.55)] text-status-dirty hover:bg-[rgba(212,81,74,.06)] hover:text-status-dirty" data-perlu-hp="batal">Batalkan</a>
                             @else
                                 <button type="button" @click="$dispatch('buka-modal', { id: 'batal-modal', asal: $el })" aria-haspopup="dialog"
                                         class="{{ $tombol }} border-[rgba(212,81,74,.55)] text-status-dirty hover:bg-[rgba(212,81,74,.06)]" data-tombol-batal>Batalkan</button>
@@ -713,24 +828,11 @@
                         </div>
                     </li>
                 @endif
-                <li class="{{ $baris }}" data-baris-kelola="tipe">
-                    <div class="flex min-w-0 flex-1 items-start gap-3.5">
-                        <span class="{{ $lingkaran }} bg-cream-200 text-clay-600" aria-hidden="true"><x-tamu.ikon nama="kasur" ukuran="18" /></span>
-                        <div class="min-w-0 pt-0.5">
-                            <h3 class="m-0 text-[15px] font-bold text-ink-900">Ganti tipe kamar atau jumlah tamu</h3>
-                            {{-- BPMN 4.2.2: tipe kamar dan jumlah tamu hanya diubah Front Office --}}
-                            <p class="mb-0 mt-0.5 text-sm leading-relaxed text-ink-500">Dilakukan oleh resepsionis sesuai ketersediaan kamar.</p>
-                        </div>
-                    </div>
-                    <div class="flex-none">
-                        <a href="{{ $waTipe }}" target="_blank" rel="noopener" class="{{ $tombolBiasa }}" data-hubungi-tipe>Hubungi resepsionis</a>
-                    </div>
-                </li>
             </ul>
         </section>
 
         {{-- Modal pembatalan: ringkasan pengembalian uang muka dan alasan (wajib). Terbuka lagi bila alasan ditolak server. --}}
-        @if ($bolehBatal)
+        @if ($bolehBatal && ! $perluHp)
             <x-modal-tamu id="batal-modal" :judul="'Batalkan '.$jenisPesanan" :terbuka="$errors->has('alasan')" data-modal-batal>
                 <p class="m-0 rounded-lg bg-cream-100 px-4 py-3 text-sm leading-relaxed {{ $warnaBatal }}" data-ringkasan-batal>
                     {{ $teksBatal }}
@@ -741,8 +843,8 @@
                 <form id="form-batal" method="POST" action="{{ route('reservasi.batal', ['kode' => $r->reservation_code]) }}" class="mt-4">
                     @csrf
                     <input type="hidden" name="t" value="{{ $token }}">
-                    <label class="block"><span class="wt-field-label mb-1.5 block">Alasan pembatalan</span>
-                        <input type="text" name="alasan" required maxlength="200" value="{{ old('alasan') }}" class="wt-input h-11" placeholder="Tuliskan alasan pembatalan secara singkat"
+                    <label class="block"><span class="wt-field-label mb-1.5 block">Alasan pembatalan <x-tanda-wajib /></span>
+                        <input type="text" name="alasan" aria-required="true" maxlength="200" value="{{ old('alasan') }}" class="wt-input h-11" placeholder="Tuliskan alasan pembatalan secara singkat"
                                @error('alasan') aria-invalid="true" aria-describedby="galat-alasan" @enderror></label>
                     @error('alasan')<p id="galat-alasan" class="mb-0 mt-1.5 text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</p>@enderror
                     <p class="mb-0 mt-1.5 text-xs text-ink-500">Alasan pembatalan wajib diisi.</p>
@@ -758,7 +860,7 @@
     @elseif ($r->status === 'confirmed' && $masuk)
         {{-- Cek pesanan (lihat saja): batasnya tetap ditulis lengkap; mengubah atau membatalkan lewat tautan dari WhatsApp/email --}}
         <p class="mt-8 text-sm text-ink-500" data-teks-batas>
-            {{ $instansi ? '' : ReservasiService::teksBatas($masuk) }}
+            {{ $instansi ? (ReservasiService::aturanInstansiBaru($r) ? ReservasiService::teksBatalInstansi($r) : '') : ReservasiService::teksBatas($masuk) }}
             Untuk mengubah atau membatalkan, buka tautan dari WhatsApp/email atau hubungi resepsionis {{ $wisma['telepon'] ?? config('wisma.telepon') }}.
         </p>
     @endif
@@ -776,6 +878,7 @@
             {{-- Reservasi sudah berakhir: token tidak disebut lagi --}}
             Simpan tautan halaman ini sebagai catatan {{ $r->status === 'rejected' ? 'pengajuan' : 'pembatalan' }} {{ $r->reservation_code }}.
         @else
+            <a href="{{ route('ketentuan') }}" class="font-semibold text-clay-600 hover:text-clay-500" data-tautan-ketentuan-kaki>Ketentuan reservasi</a> ·
             Simpan tautan halaman ini{{ $bukti ? '. Kode bukti hanya dipakai di resepsionis saat check-in' : ($tokenTampil ? ', atau buka Cek pesanan dengan kode '.$r->reservation_code.' dan token '.$r->token() : '') }}. Ada kendala? Hubungi {{ $wisma['telepon'] ?? 'resepsionis' }}.
         @endif
     </p>

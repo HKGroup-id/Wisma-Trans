@@ -86,7 +86,7 @@ class LencanaSisaKamarTest extends TestCase
         $this->pakai(['109']);
         $detail = $this->detail();
         $this->assertSame('Penuh', $this->lencanaKasur($detail)[$queen]);
-        $detail->assertSeeHtml('disabled class="wt-btn-outline h-10 cursor-not-allowed px-4 text-xs tracking-[.06em] opacity-60">Habis</button>');
+        $detail->assertSeeHtml('disabled class="wt-btn-outline h-10 cursor-not-allowed px-4 text-xs tracking-[.06em] opacity-60" data-sisa-kasur>Penuh</button>');
     }
 
     public function test_LS02_stepper_mencapai_sisa_menampilkan_maksimal(): void
@@ -116,15 +116,17 @@ class LencanaSisaKamarTest extends TestCase
         $this->assertSame(9, $n);
         $this->assertStringNotContainsString('data-lencana-sisa', $html);
 
-        // Tinggal 2 dan 1 kamar Standard untuk tanggal itu
+        // Tinggal 2 dan 1 kamar Standard: peringatan hanya di baris jenis kasur, tanpa lencana tipe merah di bawah harga
         $this->pakai(['101', '104', '107', '110', '102', '105', '108']);
         [$n, $html] = $kartuStd($daftar());
         $this->assertSame(2, $n);
-        $this->assertStringContainsString('data-lencana-sisa="2">Tinggal 2 kamar!', $html);
+        $this->assertStringNotContainsString('data-lencana-sisa', $html);
+        $this->assertMatchesRegularExpression('/data-sisa-kasur="[12]">Tinggal [12] kamar!/', $html);
         $this->pakai(['106']);
         [$n, $html] = $kartuStd($daftar());
         $this->assertSame(1, $n);
-        $this->assertStringContainsString('data-lencana-sisa="1">Tinggal 1 kamar!', $html);
+        $this->assertStringNotContainsString('data-lencana-sisa', $html);
+        $this->assertStringContainsString('data-sisa-kasur="1">Tinggal 1 kamar!', $html);
         // Habis: tampilan Penuh yang sudah ada, tanpa lencana tipe
         $this->pakai(['109']);
         [$n, $html] = $kartuStd($daftar());

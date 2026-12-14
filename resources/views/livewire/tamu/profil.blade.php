@@ -91,18 +91,18 @@
                 </div>
                 <form wire:submit="simpanData" class="grid gap-4 p-5 sm:grid-cols-2 sm:p-6" novalidate>
                     <label class="block sm:col-span-2">
-                        <span class="wt-field-label">Nama lengkap</span>
-                        <input type="text" wire:model="name" class="wt-input {{ $galat('name') }}" autocomplete="name" maxlength="100">
+                        <span class="wt-field-label">Nama lengkap <x-tanda-wajib /></span>
+                        <input type="text" wire:model="name" aria-required="true" class="wt-input {{ $galat('name') }}" autocomplete="name" maxlength="100">
                         @error('name')<span class="mt-1 block text-xs text-status-dirty" data-error>{{ $message }}</span>@enderror
                     </label>
                     <label class="block">
-                        <span class="wt-field-label">Nomor WhatsApp</span>
-                        <input type="tel" wire:model="phone" class="wt-input {{ $galat('phone') }}" autocomplete="tel" inputmode="tel" placeholder="08xxxxxxxxxx">
+                        <span class="wt-field-label">Nomor WhatsApp @if (! $user->customer)<span class="font-normal normal-case tracking-normal text-ink-500">(opsional)</span>@else<x-tanda-wajib />@endif</span>
+                        <input type="tel" wire:model="phone" @if ($user->customer) aria-required="true" @endif class="wt-input {{ $galat('phone') }}" autocomplete="tel" inputmode="tel" placeholder="08xxxxxxxxxx">
                         @error('phone')<span class="mt-1 block text-xs text-status-dirty" data-error>{{ $message }}</span>@enderror
                     </label>
                     <label class="block">
-                        <span class="wt-field-label">Email</span>
-                        <input type="email" wire:model="email" class="wt-input {{ $galat('email') }}" autocomplete="email">
+                        <span class="wt-field-label">Email <x-tanda-wajib /></span>
+                        <input type="email" wire:model="email" aria-required="true" class="wt-input {{ $galat('email') }}" autocomplete="email">
                         @error('email')<span class="mt-1 block text-xs text-status-dirty" data-error>{{ $message }}</span>@enderror
                     </label>
 
@@ -242,9 +242,9 @@
                     @endphp
                     @if ($adaSandi)
                         <label class="block" x-data="{ lihat: false }">
-                            <span class="wt-field-label">Kata sandi saat ini</span>
+                            <span class="wt-field-label">Kata sandi saat ini <x-tanda-wajib /></span>
                             <span class="relative block">
-                                <input :type="lihat ? 'text' : 'password'" type="password" id="sandi-lama" wire:model="sandiLama" x-model="lama" autocomplete="current-password"
+                                <input :type="lihat ? 'text' : 'password'" type="password" id="sandi-lama" wire:model="sandiLama" x-model="lama" autocomplete="current-password" aria-required="true"
                                        class="wt-input pr-11 {{ $galat('sandiLama') }}" @error('sandiLama') aria-invalid="true" aria-describedby="galat-sandiLama" @enderror>
                                 <button type="button" @click="lihat = ! lihat" :aria-label="lihat ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'" aria-label="Tampilkan kata sandi" :aria-pressed="lihat.toString()" class="{{ $mata }}">
                                     <x-tamu.ikon nama="mata" ukuran="18" x-show="! lihat" /><x-tamu.ikon nama="mata-tutup" ukuran="18" x-show="lihat" x-cloak />
@@ -255,9 +255,9 @@
                     @endif
 
                     <label class="block" x-data="{ lihat: false }">
-                        <span class="wt-field-label">Kata sandi baru</span>
+                        <span class="wt-field-label">Kata sandi baru <x-tanda-wajib /></span>
                         <span class="relative block">
-                            <input :type="lihat ? 'text' : 'password'" type="password" id="sandi-baru" wire:model="sandiBaru" x-model="baru" autocomplete="new-password" maxlength="72"
+                            <input :type="lihat ? 'text' : 'password'" type="password" id="sandi-baru" wire:model="sandiBaru" x-model="baru" autocomplete="new-password" maxlength="72" aria-required="true"
                                    class="wt-input pr-11 {{ $galat('sandiBaru') }}" aria-describedby="syarat-sandi" @error('sandiBaru') aria-invalid="true" @enderror>
                             <button type="button" @click="lihat = ! lihat" :aria-label="lihat ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'" aria-label="Tampilkan kata sandi" :aria-pressed="lihat.toString()" class="{{ $mata }}">
                                 <x-tamu.ikon nama="mata" ukuran="18" x-show="! lihat" /><x-tamu.ikon nama="mata-tutup" ukuran="18" x-show="lihat" x-cloak />
@@ -290,9 +290,9 @@
                     </div>
 
                     <label class="block" x-data="{ lihat: false }">
-                        <span class="wt-field-label">Ulangi kata sandi baru</span>
+                        <span class="wt-field-label">Ulangi kata sandi baru <x-tanda-wajib /></span>
                         <span class="relative block">
-                            <input :type="lihat ? 'text' : 'password'" type="password" id="sandi-ulang" wire:model="sandiBaru_confirmation" x-model="ulang" autocomplete="new-password" maxlength="72" class="wt-input pr-11">
+                            <input :type="lihat ? 'text' : 'password'" type="password" id="sandi-ulang" wire:model="sandiBaru_confirmation" x-model="ulang" autocomplete="new-password" maxlength="72" aria-required="true" class="wt-input pr-11">
                             <button type="button" @click="lihat = ! lihat" :aria-label="lihat ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'" aria-label="Tampilkan kata sandi" :aria-pressed="lihat.toString()" class="{{ $mata }}">
                                 <x-tamu.ikon nama="mata" ukuran="18" x-show="! lihat" /><x-tamu.ikon nama="mata-tutup" ukuran="18" x-show="lihat" x-cloak />
                             </button>

@@ -3,6 +3,29 @@
 
     $rp = fn ($n) => 'Rp'.number_format((float) $n, 0, ',', '.');
     $adaSaringan = collect($saring)->filter(fn ($v) => $v !== '')->isNotEmpty();
+    // Alamat halaman ini dengan saringan sekarang, sebagian diganti (halaman kembali ke 1)
+    $dengan = fn (array $ganti) => route('staf.maintenance.riwayat', array_filter(array_merge($saring, $ganti), fn ($v) => $v !== '' && $v !== null));
+    $tombolJenis = ['' => 'Semua'] + MaintenanceRequest::JENIS;
+    $labelKode = fn ($r) => match (true) {
+        $r->isJalurCepat() => ['Jalur cepat', 'bg-[rgba(232,172,69,.18)] text-[#7A520C]'],
+        $r->maintenance_type === 'preventive' => [MaintenanceRequest::JENIS['preventive'], 'bg-[rgba(108,149,196,.16)] text-[#3F6D9E]'],
+        default => [MaintenanceRequest::JENIS['corrective'], 'bg-[rgba(181,113,74,.14)] text-clay-600'],
+    };
+    // Lokasi: [kamar (tebal) atau null, keterangan]. Kamar dari laporan atau dari unitnya; selain kamar: nama area.
+    $lokasi = function ($r) {
+        $kamar = $r->room ?? $r->unit?->room;
+        if ($kamar) {
+            return ['Kamar '.$kamar->room_number, $r->unit?->unit_label];
+        }
+        if ($r->maintenance_type === 'preventive' && $r->schedule) {
+            return [null, $r->schedule->area_label];
+        }
+        if ($r->unit) {
+            return [null, $r->unit->area_label];
+        }
+
+        return [null, preg_match('/^Area (.+?): /u', (string) $r->damage_description, $m) ? $m[1] : 'Area umum'];
+    };
 @endphp
 
 <x-layouts.staf title="Riwayat Perawatan">
@@ -11,91 +34,129 @@
         <h2 class="mb-3 mt-0 font-display text-[15px] font-extrabold uppercase tracking-[.06em]">{{ $judul }}</h2>
     @endif
 
-    {{-- Saringan lewat query string; total biaya mengikuti saringan --}}
-    <form method="GET" class="wt-card mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto_auto] lg:items-end">
-        <label class="block"><span class="wt-field-label mb-1.5 block">Kamar</span>
-            <x-staf.pilih name="kamar" label="Kamar" :nilai="$saring['kamar']" :pilihan="['' => 'Semua kamar'] + $daftarKamar->mapWithKeys(fn ($n, $id) => [$id => 'Kamar '.$n])->all()" />
+    {{-- Saringan lewat query string; kartu ringkasan mengikuti saringan --}}
+    <form method="GET" class="mb-2 flex flex-wrap items-center gap-3" data-saringan-riwayat>
+        <input type="hidden" name="jenis" value="{{ $saring['jenis'] }}">
+        @if ($saring['lengkapi'])<input type="hidden" name="lengkapi" value="1">@endif
+        <label class="relative block min-w-0 flex-[1_1_240px] sm:max-w-[300px]">
+            <span class="sr-only">Cari kode, kamar, atau pekerjaan</span>
+            <x-staf.ikon nama="cari" ukuran="16" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" />
+            <input type="search" name="cari" value="{{ $saring['cari'] }}" maxlength="100" placeholder="Cari kode, kamar, atau pekerjaan" class="wt-input pl-9">
         </label>
-        <label class="block"><span class="wt-field-label mb-1.5 block">Unit fasilitas</span>
-            <x-staf.pilih name="unit" label="Unit fasilitas" :nilai="$saring['unit']" :pilihan="['' => 'Semua unit'] + $daftarUnit->all()" />
-        </label>
-        <label class="block"><span class="wt-field-label mb-1.5 block">Area</span>
-            <x-staf.pilih name="area" label="Area" :nilai="$saring['area']" :pilihan="['' => 'Semua area'] + $daftarArea->mapWithKeys(fn ($a) => [$a => $a])->all()" />
-        </label>
-        <label class="block"><span class="wt-field-label mb-1.5 block">Jenis</span>
-            <x-staf.pilih name="jenis" label="Jenis" :nilai="$saring['jenis']" :pilihan="['' => 'Semua jenis'] + MaintenanceRequest::JENIS" />
-        </label>
-        <label class="block"><span class="wt-field-label mb-1.5 block">Cara selesai</span>
-            <x-staf.pilih name="jalur" label="Cara selesai" :nilai="$saring['jalur']" :pilihan="['' => 'Semua', 'ya' => 'Jalur cepat']" />
-        </label>
-        <div class="grid grid-cols-2 gap-2 sm:col-span-2 lg:col-span-1">
-            <label class="block"><span class="wt-field-label mb-1.5 block">Dari</span><x-input-tanggal name="dari" :value="$saring['dari']" kosong label="Dari" /></label>
-            <label class="block"><span class="wt-field-label mb-1.5 block">Sampai</span><x-input-tanggal name="sampai" :value="$saring['sampai']" kosong label="Sampai" /></label>
+        <nav class="inline-flex rounded-lg border border-cream-300 bg-cream-50 p-0.5" aria-label="Jenis perawatan" data-saring-jenis>
+            @foreach ($tombolJenis as $v => $l)
+                <a href="{{ $dengan(['jenis' => $v]) }}" @if ($saring['jenis'] === $v) aria-current="page" @endif
+                   @class(['inline-flex h-8 items-center rounded-md px-3.5 text-[13px] font-semibold hover:no-underline',
+                       'bg-brown-800 text-cream-50 hover:text-cream-50' => $saring['jenis'] === $v, 'text-ink-500 hover:text-ink-900' => $saring['jenis'] !== $v])>{{ $l }}</a>
+            @endforeach
+        </nav>
+        <x-staf.pilih name="kamar" kirim label="Saring kamar" class="w-[160px]" :nilai="$saring['kamar']"
+                      :pilihan="['' => 'Semua kamar'] + $daftarKamar->mapWithKeys(fn ($n, $id) => [$id => 'Kamar '.$n])->all()" />
+        <div x-data="rentangTanggal({ kirim: true })" class="relative w-[230px]" data-rentang-tanggal>
+            <input type="hidden" name="dari" x-ref="dari" value="{{ $saring['dari'] }}">
+            <input type="hidden" name="sampai" x-ref="sampai" value="{{ $saring['sampai'] }}">
+            <svg class="pointer-events-none absolute left-3 top-1/2 z-[1] -translate-y-1/2 text-clay-600" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>
+            <input type="text" x-ref="tampil" placeholder="Semua tanggal selesai" aria-label="Rentang tanggal selesai" autocomplete="off" class="wt-input pl-9 pr-8 tabular-nums">
+            @if ($saring['dari'] !== '' || $saring['sampai'] !== '')
+                <button type="button" @click="kosongkan()" class="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded border-0 bg-transparent text-ink-500 hover:text-ink-900" aria-label="Kosongkan rentang tanggal">
+                    <x-staf.ikon nama="tutup" ukuran="14" />
+                </button>
+            @endif
         </div>
-        <div class="flex items-center gap-2">
-            <button type="submit" class="h-10 rounded border-0 bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900">Terapkan</button>
-            @if ($adaSaringan)<a href="{{ route('staf.maintenance.riwayat') }}" class="whitespace-nowrap text-[13px] font-semibold">Hapus</a>@endif
-        </div>
+        @if ($adaSaringan)
+            <a href="{{ route('staf.maintenance.riwayat') }}" class="whitespace-nowrap text-[13px] font-semibold" data-reset-saringan>Reset</a>
+        @endif
     </form>
+    @if ($saring['lengkapi'])
+        <div class="mb-2">
+            <a href="{{ $dengan(['lengkapi' => '']) }}" class="wt-lencana bg-[rgba(232,172,69,.18)] text-[#7A520C] hover:no-underline" data-chip-lengkapi aria-label="Hapus saringan perlu dilengkapi">Perlu dilengkapi ✕</a>
+        </div>
+    @endif
 
-    <div class="mb-4 grid grid-cols-1 gap-3 min-[400px]:grid-cols-2 sm:max-w-[460px]">
-        <div class="wt-card min-w-0 px-4 py-3"><div class="break-words font-display text-2xl font-extrabold tabular-nums">{{ $jumlah }}</div><div class="text-[12px] text-ink-500">Perawatan selesai</div></div>
-        <div class="wt-card min-w-0 px-4 py-3"><div class="break-words font-display text-2xl font-extrabold tabular-nums">{{ $rp($totalBiaya) }}</div><div class="text-[12px] text-ink-500">Total biaya{{ $adaSaringan ? ' sesuai saringan' : '' }}</div></div>
+    {{-- Kartu ringkasan: label kecil kapital → angka → keterangan --}}
+    <div class="mb-4 mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3 lg:max-w-[900px]">
+        <div class="wt-card min-w-0 px-4 py-3" data-kartu="selesai">
+            <div class="text-[11px] font-semibold uppercase tracking-[.06em] text-ink-500">Perawatan selesai</div>
+            <div class="mt-1 break-words font-display text-2xl font-extrabold tabular-nums">{{ $jumlah }}</div>
+            <div class="text-[12px] text-ink-500">{{ $jumlahPerbaikan }} perbaikan · {{ $jumlahRutin }} perawatan rutin</div>
+        </div>
+        <div class="wt-card min-w-0 px-4 py-3" data-kartu="biaya">
+            <div class="text-[11px] font-semibold uppercase tracking-[.06em] text-ink-500">Total biaya</div>
+            <div class="mt-1 break-words font-display text-2xl font-extrabold tabular-nums">{{ $rp($totalBiaya) }}</div>
+            <div class="text-[12px] text-ink-500">Vendor {{ $rp($biayaVendor) }} · Staf {{ $rp($biayaStaf) }}</div>
+        </div>
+        <div @class(['wt-card min-w-0 px-4 py-3', '!border-[rgba(232,172,69,.55)] !bg-[rgba(232,172,69,.12)]' => $perluLengkapi > 0]) data-kartu="lengkapi">
+            <div @class(['text-[11px] font-semibold uppercase tracking-[.06em]', 'text-[#7A520C]' => $perluLengkapi > 0, 'text-ink-500' => $perluLengkapi === 0])>Perlu dilengkapi</div>
+            <div @class(['mt-1 break-words font-display text-2xl font-extrabold tabular-nums', 'text-[#7A520C]' => $perluLengkapi > 0])>{{ $perluLengkapi }}</div>
+            <div class="text-[12px] text-ink-500">Jalur cepat, biaya belum diisi · <a href="{{ $dengan(['lengkapi' => '1']) }}" class="font-semibold">Lihat</a></div>
+        </div>
     </div>
 
     <div class="wt-card overflow-x-auto">
-        <table class="w-full min-w-[960px] border-collapse">
+        <table class="w-full min-w-[860px] border-collapse">
             <thead>
                 <tr>
                     <th class="wt-th">Kode</th>
                     <th class="wt-th">Selesai</th>
-                    <th class="wt-th">Jenis</th>
-                    <th class="wt-th">Lokasi</th>
-                    <th class="wt-th">Pekerjaan</th>
+                    <th class="wt-th">Pekerjaan &amp; lokasi</th>
                     <th class="wt-th">Dikerjakan oleh</th>
                     <th class="wt-th text-right">Biaya</th>
                 </tr>
             </thead>
             <tbody>
                 @forelse ($riwayat as $r)
-                    <tr class="hover:bg-row-hover">
-                        <td class="wt-td whitespace-nowrap font-semibold tabular-nums">
-                            {{ $r->request_code }}
-                            @if ($r->isJalurCepat())<div class="mt-1"><x-staf.lencana-mnt jalur-cepat /></div>@endif
-                        </td>
-                        <td class="wt-td whitespace-nowrap">{{ $r->completed_at?->translatedFormat('d M Y') }}</td>
-                        <td class="wt-td"><span class="wt-lencana {{ $r->maintenance_type === 'preventive' ? 'bg-[rgba(108,149,196,.16)] text-[#3F6D9E]' : 'wt-lencana-netral' }}">{{ MaintenanceRequest::JENIS[$r->maintenance_type] }}</span></td>
+                    @php
+                        [$label, $gaya] = $labelKode($r);
+                        [$kamarTeks, $lokasiTeks] = $lokasi($r);
+                        $belumLengkap = $r->isJalurCepat() && $r->cost === null;
+                    @endphp
+                    <tr @class(['align-top', 'bg-[rgba(232,172,69,.08)]' => $belumLengkap, 'hover:bg-row-hover' => ! $belumLengkap]) @if ($belumLengkap) data-perlu-lengkapi @endif>
                         <td class="wt-td whitespace-nowrap">
-                            @if ($r->unit)
-                                <a href="{{ route('staf.maintenance.riwayat', ['unit' => $r->facility_unit_id]) }}">{{ $r->lokasi() }}</a>
-                            @elseif ($r->room)
-                                <a href="{{ route('staf.maintenance.riwayat', ['kamar' => $r->room_id]) }}">{{ $r->lokasi() }}</a>
-                            @else
-                                {{ $r->lokasi() }}
+                            <div class="font-semibold tabular-nums">{{ $r->request_code }}</div>
+                            <span class="wt-lencana mt-1 whitespace-nowrap {{ $gaya }}">{{ $label }}</span>
+                        </td>
+                        <td class="wt-td whitespace-nowrap tabular-nums">{{ $r->completed_at?->translatedFormat('j M Y') }}</td>
+                        <td class="wt-td max-w-[380px]">
+                            <div class="line-clamp-2 font-semibold">{{ $r->deskripsiTanpaArea() }}</div>
+                            <div class="mt-0.5 text-[13px] text-ink-900">
+                                @if ($kamarTeks)<span class="font-semibold">{{ $kamarTeks }}</span>@if ($lokasiTeks) · @endif @endif{{ $lokasiTeks }}
+                            </div>
+                            {{-- Jalur cepat: hanya catatan tambahan, tanpa penanda "Jalur cepat" --}}
+                            @if (filled($hasil = $r->isJalurCepat() ? $r->catatanTambahan() : $r->resolution_note))
+                                <div class="mt-0.5 line-clamp-2 text-[12px] text-ink-500">Hasil: {{ $hasil }}</div>
                             @endif
                         </td>
-                        <td class="wt-td max-w-[320px]">
-                            <div class="line-clamp-2">{{ $r->damage_description }}</div>
-                            @if ($r->resolution_note)<div class="mt-0.5 line-clamp-2 text-[11px] text-ink-500">{{ $r->resolution_note }}</div>@endif
-                        </td>
-                        <td class="wt-td text-ink-500">{{ $r->pengerja() ?? '—' }}</td>
-                        <td class="wt-td whitespace-nowrap text-right tabular-nums">
-                            @if ($r->cost !== null)
-                                {{ $rp($r->cost) }}
-                            @elseif ($r->isJalurCepat())
-                                <span class="text-ink-500">Belum diisi</span>
-                                <a href="{{ route('staf.maintenance.index', ['tab' => 'completed', 'jalur' => 'belum', 'cari' => $r->request_code]) }}" class="block text-[12px] font-semibold">Lengkapi</a>
+                        <td class="wt-td">
+                            @if ($r->vendor_name)
+                                <div>{{ $r->vendor_name }}</div><div class="text-[11px] text-ink-500">Vendor</div>
+                            @elseif ($belumLengkap && $r->handler)
+                                <div>{{ $r->handler->name }} <span class="text-ink-500">(menyetujui)</span></div>
+                            @elseif ($r->handler)
+                                <div>{{ $r->handler->name }}</div><div class="text-[11px] text-ink-500">Staf</div>
                             @else
-                                —
+                                <span class="text-ink-500">—</span>
+                            @endif
+                        </td>
+                        <td class="wt-td whitespace-nowrap text-right tabular-nums">
+                            @if ($belumLengkap)
+                                <a href="{{ route('staf.maintenance.index', ['tab' => 'completed', 'jalur' => 'belum', 'cari' => $r->request_code, 'lengkapi' => 1]) }}"
+                                   class="wt-btn-sm inline-flex !border-clay-500 !text-clay-600 hover:no-underline" data-lengkapi-biaya>Lengkapi biaya</a>
+                            @elseif ((float) $r->cost > 0)
+                                {{ $rp($r->cost) }}
+                            @else
+                                <span class="text-ink-500">Tanpa biaya</span>
                             @endif
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="wt-td py-10 text-center text-sm text-ink-500">Belum ada perawatan selesai{{ $adaSaringan ? ' yang cocok dengan saringan' : '' }}.</td></tr>
+                    <tr><td colspan="5" class="wt-td py-10 text-center text-sm text-ink-500">Belum ada perawatan selesai{{ $adaSaringan ? ' yang cocok dengan saringan' : '' }}.</td></tr>
                 @endforelse
             </tbody>
         </table>
     </div>
-    {{ $riwayat->links('partials.halaman') }}
+    <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <span class="text-[13px] text-ink-500" data-jumlah-tampil>Menampilkan {{ $riwayat->count() }} dari {{ $riwayat->total() }} perawatan</span>
+        {{ $riwayat->links('partials.halaman', ['tanpaRingkas' => true]) }}
+    </div>
 </div>
 </x-layouts.staf>

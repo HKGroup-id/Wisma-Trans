@@ -45,13 +45,13 @@
                     @foreach ([['password', 'Kata sandi baru', 'Minimal 8 karakter', 'lihat1'], ['password_confirmation', 'Konfirmasi kata sandi', 'Ulangi kata sandi baru', 'lihat2']] as [$field, $label, $placeholder, $lihat])
                         <label class="block">
                             <span class="flex items-baseline justify-between gap-3">
-                                <span class="wt-field-label flex-none">{{ $label }}</span>
+                                <span class="wt-field-label flex-none">{{ $label }} <x-tanda-wajib /></span>
                                 <span x-show="pesan('{{ $field }}')" x-text="pesan('{{ $field }}')" x-cloak class="min-w-0 truncate text-[11px] font-medium text-status-dirty"></span>
                             </span>
                             <span class="wt-line-field h-10" :class="pesan('{{ $field }}') && 'is-invalid'">
                                 <img src="{{ asset('ds/icons/lock-muted.svg') }}" alt="" width="16" height="16" class="flex-none">
                                 <input :type="{{ $lihat }} ? 'text' : 'password'" type="password" name="{{ $field }}" x-model="isi.{{ $field }}" @input="hapus('{{ $field }}')"
-                                       placeholder="{{ $placeholder }}" autocomplete="new-password" required @if ($loop->first) autofocus @endif>
+                                       placeholder="{{ $placeholder }}" autocomplete="new-password" aria-required="true" @if ($loop->first) autofocus @endif>
                                 <button type="button" @click="{{ $lihat }} = !{{ $lihat }}" :title="{{ $lihat }} ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'" class="flex border-0 bg-transparent p-0">
                                     <img x-show="!{{ $lihat }}" src="{{ asset('ds/icons/eye-muted.svg') }}" alt="" width="16" height="16">
                                     <img x-show="{{ $lihat }}" x-cloak src="{{ asset('ds/icons/eye-off-muted.svg') }}" alt="" width="16" height="16">

@@ -5,7 +5,6 @@ namespace App\Livewire\Staf\Aula;
 use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Models\Hall;
 use App\Models\HallBooking;
-use App\Models\Institution;
 use App\Rules\NomorHp;
 use App\Services\Keuangan\NotaPdf;
 use App\Services\Layanan\AulaService;
@@ -24,20 +23,40 @@ use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Component;
+use Livewire\WithPagination;
 use Throwable;
 
 /**
- * Pemesanan Aula. FO mencatat pemesanan, mengisi harga usulan, menandai selesai, dan membatalkan;
- * Manager menyetujui dengan harga akhir (nota perorangan atau ditagihkan ke instansi) atau menolak dengan alasan.
- * Pengguna tanpa manage-halls/approve-halls (F&B) hanya melihat jadwal yang sudah terkonfirmasi, untuk persiapan
+ * Pemesanan Aula. Semua keputusan hanya Manager (manage-halls/approve-halls): mencatat pengajuan, menyetujui dengan
+ * harga akhir (bayar langsung menurut AulaService::jadwalBayar, atau ikut tagihan reservasi instansi yang sedang
+ * menginap), menolak, dan membatalkan (uang muka kembali atau hangus, AulaService::rincianBatal). Acara selesai
+ * ditandai otomatis oleh penjadwal. FO melihat dan mencatat pembayaran di Nota.
+ * Pengguna tanpa manage-halls/approve-halls/record-hall-payment (F&B) hanya melihat jadwal yang sudah terkonfirmasi, untuk persiapan
  * konsumsi: tanpa tab Menunggu, tanpa nomor WhatsApp penyewa, harga, nota, dan aksi apa pun.
  */
 class PemesananAula extends Component
 {
     use DengarDenyut;
+    use WithPagination;
 
     /** Status yang boleh dilihat pengguna lihat saja. */
     public const STATUS_LIHAT_SAJA = ['confirmed', 'completed'];
+
+    /** Saringan status tab Riwayat. */
+    public const STATUS_RIWAYAT = ['completed' => 'Selesai', 'rejected' => 'Ditolak', 'cancelled' => 'Dibatalkan'];
+
+    /* Saringan tab Riwayat (kode, nama acara, penyewa; status; rentang tanggal acara start_at) */
+    #[Url(except: '')]
+    public string $cari = '';
+
+    #[Url(except: '')]
+    public string $status = '';
+
+    #[Url(except: '')]
+    public string $dari = '';
+
+    #[Url(except: '')]
+    public string $sampai = '';
 
     /** menunggu | terkonfirmasi | riwayat */
     #[Url(except: 'menunggu')]
@@ -48,15 +67,16 @@ class PemesananAula extends Component
     #[Locked]
     public ?int $selectedId = null;
 
-    /** harga | setuju | tolak | batal */
+    /** setuju | tolak | batal */
     public string $aksi = '';
 
     public string $harga = '';
 
-    /** perorangan | instansi */
-    public string $tagih = 'perorangan';
+    /** langsung (nota aula sendiri) | reservasi (ikut tagihan reservasi instansi) */
+    public string $tagih = 'langsung';
 
-    public string $instansi = '';
+    /** Id reservasi instansi untuk "Ikut tagihan reservasi". */
+    public string $ikut = '';
 
     public string $alasan = '';
 
@@ -83,10 +103,13 @@ class PemesananAula extends Component
         }
     }
 
-    /** Tidak bisa mengelola maupun menyetujui (F&B): hanya melihat jadwal terkonfirmasi. */
+    /**
+     * Tidak bisa mengelola, menyetujui, maupun mencatat pembayaran aula (F&B): hanya melihat jadwal terkonfirmasi.
+     * FO (record-hall-payment) melihat semua pemesanan, nomor penyewa, dan tagihan tanpa tombol keputusan.
+     */
     public static function lihatSaja(): bool
     {
-        return ! Gate::any(['manage-halls', 'approve-halls']);
+        return ! Gate::any(['manage-halls', 'approve-halls', 'record-hall-payment']);
     }
 
     /** Pemesanan yang boleh dilihat pengguna ini. */
@@ -100,6 +123,50 @@ class PemesananAula extends Component
         if (self::lihatSaja() && $this->tab === 'menunggu') {
             $this->tab = 'terkonfirmasi';
         }
+        $this->resetPage();
+    }
+
+    public function updated(string $nama): void
+    {
+        if (in_array($nama, ['cari', 'status', 'dari', 'sampai'], true)) {
+            $this->resetPage();
+        }
+    }
+
+    /** Formulir catat: tanggal berakhir di luar rentang tanggal mulai yang baru dikosongkan. */
+    public function updatedBaru(mixed $nilai, string $kunci): void
+    {
+        if ($kunci === 'tanggal') {
+            $this->baru['tanggal_selesai'] = AulaService::rapikanTanggalAkhir((string) $nilai, (string) ($this->baru['tanggal_selesai'] ?? ''));
+        }
+    }
+
+    public function resetSaringan(): void
+    {
+        $this->reset('cari', 'status', 'dari', 'sampai');
+        $this->resetPage();
+    }
+
+    /** Tombol di kartu daftar: buka detail lalu panel aksinya (Setujui, Tolak, Batalkan). */
+    public function aksiKartu(int $id, string $aksi): void
+    {
+        $this->open($id);
+        $this->mulai($aksi);
+    }
+
+    /** "Tolak (kedaluwarsa)": pengajuan yang lewat batas keputusan, langsung ditolak dengan alasan tetap. */
+    public function tolakKedaluwarsa(int $id, AulaService $layanan, NotifikasiLayanan $notifikasi): void
+    {
+        Gate::authorize('approve-halls');
+        $b = $this->terlihat()->findOrFail($id);
+        if ($b->status !== 'pending' || AulaService::batasKeputusan($b)->isFuture()) {
+            $this->dispatch('toast', teks: 'Hanya pengajuan yang sudah lewat batas keputusan yang bisa ditolak di sini.');
+
+            return;
+        }
+        $layanan->tolak($b, AulaService::ALASAN_KEDALUWARSA);
+        $notifikasi->aula($b->fresh());
+        $this->dispatch('toast', teks: "Pemesanan {$b->booking_code} ditolak (kedaluwarsa).");
     }
 
     public function open(int $id): void
@@ -117,28 +184,28 @@ class PemesananAula extends Component
 
     public function tutupAksi(): void
     {
-        $this->reset('aksi', 'harga', 'tagih', 'instansi', 'alasan');
+        $this->reset('aksi', 'harga', 'tagih', 'ikut', 'alasan');
         $this->resetValidation();
     }
 
     public function mulai(string $aksi): void
     {
-        Gate::authorize(in_array($aksi, ['setuju', 'tolak'], true) ? 'approve-halls' : 'manage-halls');
+        Gate::authorize('approve-halls');
         $b = $this->terpilih();
         $this->tutupAksi();
-        $this->aksi = in_array($aksi, ['harga', 'setuju', 'tolak', 'batal'], true) ? $aksi : '';
+        $this->aksi = in_array($aksi, ['setuju', 'tolak', 'batal'], true) ? $aksi : '';
         $this->harga = $b->hargaDisepakati() ? (string) (int) $b->rental_price : '';
-        $inst = $b->customer?->institution;
-        $this->tagih = $inst || str_contains((string) $b->note, 'Instansi: ') ? 'instansi' : 'perorangan';
-        $this->instansi = $inst ? (string) $inst->id : '';
+        // Instansi yang sedang menginap pada tanggal acara: bawaannya ikut tagihan reservasi
+        $calon = AulaService::reservasiInstansi($b->customer, $b->start_at, $b->end_at);
+        $this->tagih = $calon->isNotEmpty() ? 'reservasi' : 'langsung';
+        $this->ikut = $calon->isNotEmpty() ? (string) $calon->first()->id : '';
     }
 
-    public function simpanHarga(AulaService $layanan): void
+    public function pilihTagih(string $tagih, string $ikut = ''): void
     {
-        Gate::authorize('manage-halls');
-        $this->validate(['harga' => 'required|numeric|min:1000'], ['harga.*' => 'Isi harga usulan dalam rupiah.']);
-        $layanan->ubahHarga($this->terpilih(), (float) $this->harga);
-        $this->selesai('Harga usulan disimpan.');
+        $this->tagih = $tagih === 'reservasi' ? 'reservasi' : 'langsung';
+        $this->ikut = $this->tagih === 'reservasi' ? $ikut : '';
+        $this->resetValidation('ikut');
     }
 
     public function setujui(AulaService $layanan, NotifikasiLayanan $notifikasi): void
@@ -146,11 +213,18 @@ class PemesananAula extends Component
         Gate::authorize('approve-halls');
         $this->validate([
             'harga' => 'required|numeric|min:1000',
-            'tagih' => ['required', Rule::in(['perorangan', 'instansi'])],
-            'instansi' => [$this->tagih === 'instansi' ? 'required' : 'nullable', Rule::exists('institutions', 'id')],
-        ], ['harga.*' => 'Isi harga sewa yang disepakati.', 'instansi.required' => 'Pilih instansi yang ditagih.']);
+            'tagih' => ['required', Rule::in(['langsung', 'reservasi'])],
+            'ikut' => [$this->tagih === 'reservasi' ? 'required' : 'nullable'],
+        ], ['harga.*' => 'Isi harga sewa yang disepakati.', 'ikut.required' => 'Pilih reservasi yang ditagih.']);
         $b = $this->terpilih();
-        $layanan->setujui($b, (float) $this->harga, $this->tagih === 'instansi' ? Institution::find((int) $this->instansi) : null, null, Auth::user());
+        $ikut = $this->tagih === 'reservasi'
+            ? AulaService::reservasiInstansi($b->customer, $b->start_at, $b->end_at)->firstWhere('id', (int) $this->ikut) : null;
+        if ($this->tagih === 'reservasi' && ! $ikut) {
+            $this->addError('ikut', 'Reservasi ini tidak mencakup tanggal acara.');
+
+            return;
+        }
+        $layanan->setujui($b, (float) $this->harga, $ikut, null, Auth::user());
         $notifikasi->aula($b->fresh());
         $this->selesai("Pemesanan {$b->booking_code} disetujui.");
     }
@@ -165,28 +239,22 @@ class PemesananAula extends Component
         $this->selesai("Pemesanan {$b->booking_code} ditolak.");
     }
 
+    /** Batal atas permintaan penyewa: uang muka kembali atau hangus menurut AulaService::rincianBatal. */
     public function batalkan(AulaService $layanan, NotifikasiLayanan $notifikasi): void
     {
-        Gate::authorize('manage-halls');
+        Gate::authorize('approve-halls');
         $this->validate(['alasan' => 'required|string|max:150'], ['alasan.required' => 'Isi alasan pembatalan.']);
         $b = $this->terpilih();
-        $layanan->batalkan($b, trim($this->alasan));
+        $layanan->batalkan($b, trim($this->alasan), Auth::user());
         $notifikasi->aula($b->fresh());
         $this->selesai("Pemesanan {$b->booking_code} dibatalkan.");
-    }
-
-    public function tandaiSelesai(AulaService $layanan): void
-    {
-        Gate::authorize('manage-halls');
-        $layanan->selesai($this->terpilih());
-        $this->selesai('Acara ditandai selesai.');
     }
 
     public function bukaBaru(): void
     {
         Gate::authorize('manage-halls');
         $this->baru = ['aula' => (string) Hall::where('is_active', true)->orderBy('id')->value('id'), 'nama' => '', 'hp' => '', 'instansi' => '',
-            'tanggal' => '', 'mulai' => '08:00', 'tanggal_selesai' => '', 'selesai' => '12:00', 'peserta' => '', 'keperluan' => '', 'harga' => '', 'catatan' => ''];
+            'tanggal' => '', 'mulai' => '08:00', 'tanggal_selesai' => '', 'selesai' => '12:00', 'peserta' => '', 'keperluan' => '', 'catatan' => ''];
         $this->resetValidation();
         $this->selectedId = null;
         $this->tutupAksi();
@@ -216,7 +284,6 @@ class PemesananAula extends Component
             'baru.selesai' => ['required', 'date_format:H:i'],
             'baru.peserta' => ['required', 'integer', 'min:1'],
             'baru.keperluan' => ['required', 'string', 'max:150'],
-            'baru.harga' => ['nullable', 'numeric', 'min:0'],
             'baru.catatan' => ['nullable', 'string', 'max:200'],
         ], [
             'baru.nama.required' => 'Isi nama penyewa.',
@@ -230,7 +297,7 @@ class PemesananAula extends Component
             $mulai = CarbonImmutable::createFromFormat('Y-m-d H:i', $this->baru['tanggal'].' '.$this->baru['mulai']);
             $selesai = CarbonImmutable::createFromFormat('Y-m-d H:i', ($this->baru['tanggal_selesai'] ?: $this->baru['tanggal']).' '.$this->baru['selesai']);
         } catch (Throwable) {
-            $this->addError('baru.mulai', 'Waktu tidak valid.');
+            $this->addError('baru.mulai', 'Tanggal atau jam belum benar. Pilih ulang.');
 
             return;
         }
@@ -238,7 +305,7 @@ class PemesananAula extends Component
         $catatan = collect([$this->baru['instansi'] ? 'Instansi: '.trim($this->baru['instansi']) : null, trim((string) $this->baru['catatan']) ?: null])->filter()->join("\n");
         try {
             $b = $layanan->ajukan($penyewa, Hall::findOrFail((int) $this->baru['aula']), $mulai, $selesai, (int) $this->baru['peserta'],
-                trim($this->baru['keperluan']), $catatan ?: null, $this->baru['harga'] !== '' ? (float) $this->baru['harga'] : null, Auth::user());
+                trim($this->baru['keperluan']), $catatan ?: null, Auth::user());
         } catch (ValidationException $e) {
             // Galat jadwal dari layanan ditampilkan di kolom formulir ini
             foreach ($e->errors() as $kunci => $pesan) {
@@ -265,7 +332,7 @@ class PemesananAula extends Component
     {
         abort_if($this->selectedId === null, 404);
 
-        return $this->terlihat()->with(['hall', 'customer.institution', 'invoice', 'createdBy'])->findOrFail($this->selectedId);
+        return $this->terlihat()->with(['hall', 'customer.institution', 'invoice', 'reservation', 'createdBy'])->findOrFail($this->selectedId);
     }
 
     protected function areaDenyut(): array
@@ -278,25 +345,81 @@ class PemesananAula extends Component
         return $this->selectedId !== null || $this->formBaru;
     }
 
+    /** Pratinjau "Penyewa akan diminta membayar …" panel Setujui, mengikuti harga dan pilihan tagihan saat ini. */
+    private function pratinjauBayar(HallBooking $b): ?string
+    {
+        $ikut = $this->tagih === 'reservasi' && $this->ikut !== ''
+            ? AulaService::reservasiInstansi($b->customer, $b->start_at, $b->end_at)->firstWhere('id', (int) $this->ikut) : null;
+
+        return AulaService::pratinjauBayar($b, is_numeric($this->harga) ? (float) $this->harga : 0.0, $ikut);
+    }
+
+    /** Riwayat sesuai saringan (tanpa urutan), dipakai daftar dan jumlah pendapatan. */
+    private function riwayat()
+    {
+        $kata = trim($this->cari);
+        $suka = '%'.addcslashes($kata, '%_\\').'%';
+        $tanggal = fn ($v) => rescue(fn () => $v !== '' ? CarbonImmutable::createFromFormat('!Y-m-d', $v) : null, null, false);
+        $dari = $tanggal($this->dari);
+        $sampai = $tanggal($this->sampai);
+
+        return $this->terlihat()->whereIn('status', array_keys(self::STATUS_RIWAYAT))
+            ->when(array_key_exists($this->status, self::STATUS_RIWAYAT), fn ($q) => $q->where('status', $this->status))
+            ->when($kata !== '', fn ($q) => $q->where(fn ($q) => $q->where('booking_code', 'like', $suka)->orWhere('purpose', 'like', $suka)
+                ->orWhereHas('customer', fn ($c) => $c->where('full_name', 'like', $suka)
+                    ->orWhereHas('institution', fn ($i) => $i->where('name', 'like', $suka)))))
+            ->when($dari, fn ($q) => $q->where('start_at', '>=', $dari->startOfDay()))
+            ->when($sampai, fn ($q) => $q->where('start_at', '<=', $sampai->endOfDay()));
+    }
+
+    /** Tanggal terpakai dan teks bentrok untuk formulir Catat pengajuan. */
+    private function jadwalBaru(): array
+    {
+        if (! $this->formBaru || ! ($aula = Hall::where('is_active', true)->find((int) ($this->baru['aula'] ?? 0)))) {
+            return ['terpakaiBaru' => [], 'bentrokBaru' => null];
+        }
+        $layanan = app(AulaService::class);
+        $w = rescue(fn () => ($this->baru['tanggal'] ?? '') !== '' ? [
+            CarbonImmutable::createFromFormat('Y-m-d H:i', $this->baru['tanggal'].' '.($this->baru['mulai'] ?: '00:00')),
+            CarbonImmutable::createFromFormat('Y-m-d H:i', (($this->baru['tanggal_selesai'] ?? '') ?: $this->baru['tanggal']).' '.($this->baru['selesai'] ?: '00:00')),
+        ] : null, null, false);
+        $lain = $w ? $layanan->bentrok($aula->id, $w[0], $w[1]) : null;
+
+        return ['terpakaiBaru' => $layanan->tanggalTerpakai($aula->id), 'bentrokBaru' => $lain ? AulaService::teksBentrok($lain, ...$w) : null];
+    }
+
     public function render(): View
     {
         $lihatSaja = self::lihatSaja();
-        $daftar = $this->terlihat()->with(['hall', 'customer.institution', 'invoice'])
-            ->when($this->tab === 'menunggu', fn ($q) => $q->where('status', 'pending')->orderBy('start_at'))
-            ->when($this->tab === 'terkonfirmasi', fn ($q) => $q->where('status', 'confirmed')->orderBy('start_at'))
-            ->when($this->tab === 'riwayat', fn ($q) => $q->whereIn('status', ['completed', 'rejected', 'cancelled'])->orderByDesc('start_at')->limit(100))
-            ->get();
+        $relasi = ['hall', 'customer.institution', 'invoice', 'reservation.institution'];
+        $riwayat = $this->tab === 'riwayat' ? $this->riwayat()->with($relasi)->orderByDesc('start_at')->orderByDesc('id')->paginate(20) : null;
+        $daftar = $this->tab === 'riwayat' ? collect() : $this->terlihat()->with($relasi)
+            ->where('status', $this->tab === 'menunggu' ? 'pending' : 'confirmed')->orderBy('start_at')->orderBy('id')->get();
+        // Menunggu: lewat batas keputusan dulu (perlu keputusan); Terkonfirmasi: acara sudah berakhir dulu (menunggu pelunasan)
+        [$lewat, $datang] = $daftar->partition(fn ($x) => $this->tab === 'menunggu' ? AulaService::batasKeputusan($x)->isPast() : $x->end_at->isPast());
         $b = $this->selectedId ? $this->terpilih() : null;
+        $aula = Hall::where('is_active', true)->orderBy('id')->first();
 
         return view('livewire.staf.aula.pemesanan-aula', [
             'daftar' => $daftar,
+            'kelompokLewat' => $lewat->values(),
+            'kelompokDatang' => $datang->values(),
+            'riwayat' => $riwayat,
+            'pendapatanSelesai' => $this->tab === 'riwayat' ? (float) $this->riwayat()->where('status', 'completed')->sum('rental_price') : 0.0,
+            'aulaUtama' => $aula,
+            'adaSaringan' => $this->cari !== '' || $this->status !== '' || $this->dari !== '' || $this->sampai !== '',
             'jumlah' => $this->terlihat()->whereIn('status', ['pending', 'confirmed'])->selectRaw('status, COUNT(*) n')->groupBy('status')->pluck('n', 'status'),
             'b' => $b,
             'lihatSaja' => $lihatSaja,
             'bolehKelola' => Gate::allows('manage-halls'),
             'bolehPutuskan' => Gate::allows('approve-halls'),
-            'daftarInstansi' => $lihatSaja ? collect() : Institution::orderBy('name')->pluck('name', 'id'),
+            'bolehCatatBayar' => Gate::allows('record-hall-payment'),
+            'pratinjauBayar' => $b && $b->status === 'pending' && $this->aksi === 'setuju' ? $this->pratinjauBayar($b) : null,
+            'calonReservasi' => $b && $b->status === 'pending' && ! $lihatSaja ? AulaService::reservasiInstansi($b->customer, $b->start_at, $b->end_at) : collect(),
+            'jadwalBayar' => $b && $b->status === 'confirmed' && ! $lihatSaja ? AulaService::jadwalBayar($b) : null,
+            'rincianBatal' => $b && $this->aksi === 'batal' ? AulaService::rincianBatal($b) : null,
             'daftarAula' => Hall::where('is_active', true)->orderBy('id')->pluck('name', 'id'),
+            ...$this->jadwalBaru(),
             'bentrok' => $b && $b->status === 'pending' ? app(AulaService::class)->bentrok($b->hall_id, $b->start_at, $b->end_at, $b->id) : null,
             // Nomor penyewa dan nota tidak dikirim ke halaman lihat saja
             'waUlang' => $b && ! $lihatSaja ? WhatsAppService::tautan($b->customer?->phone, app(NotifikasiLayanan::class)->teksAula($b)) : null,

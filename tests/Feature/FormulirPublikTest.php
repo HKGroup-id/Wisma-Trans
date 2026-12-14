@@ -37,13 +37,17 @@ class FormulirPublikTest extends TestCase
 
     private function formulir()
     {
+        $this->pastikanTamuMasuk();
+
         return Livewire::withQueryParams(self::CARI)->test(PesanKamar::class, ['kode' => 'std'])
             ->set('nama', 'Rizky Pratama')->set('hp', '081299110022')->set('metode', 'bca_va');
     }
 
     private function instansi(array $isi = [])
     {
-        return $this->from(route('instansi'))->post(route('instansi.store'), $isi + ['instansi' => 'PT PLN UP3 Palopo', 'name' => 'Fajar Nugroho',
+        $this->masukSebagaiPic();
+
+        return $this->from(route('instansi'))->post(route('instansi.store'), $isi + ['instansi' => 'PT PLN UP3 Palopo', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho',
             'phone' => '081277001122', 'masuk' => '2026-10-20', 'keluar' => '2026-10-22', 'jumlah' => 1, 'peserta' => 2]);
     }
 
@@ -116,6 +120,18 @@ class FormulirPublikTest extends TestCase
 
         $this->formulir()->assertSeeHtml('data-hitung-karakter="isian-permintaan"')->assertSee('/500');
         $this->get(route('instansi'))->assertSee('data-hitung-karakter="catatan"', false);
+    }
+
+    public function test_FP06_form_pesan_kamar_membedakan_isian_wajib_dan_opsional(): void
+    {
+        $html = $this->formulir()->html();
+
+        $this->assertSame(2, substr_count($html, 'class="ml-0.5 text-status-dirty" aria-hidden="true">*</span>'));
+        $this->assertMatchesRegularExpression('/Nama lengkap(?:\s|<!--.*?-->)*<span class="ml-0\.5 text-status-dirty" aria-hidden="true">\*<\/span><span class="sr-only">\(wajib\)<\/span>/s', $html);
+        $this->assertMatchesRegularExpression('/Nomor WhatsApp(?:\s|<!--.*?-->)*<span class="ml-0\.5 text-status-dirty" aria-hidden="true">\*<\/span><span class="sr-only">\(wajib\)<\/span>/s', $html);
+        $this->assertMatchesRegularExpression('/Email \(opsional\)(?:\s|<!--.*?-->)*<\/span>/s', $html);
+        $this->assertSame(0, preg_match('/Email \(opsional\)(?:(?!<\/span>).)*class="ml-0\.5 text-status-dirty"/s', $html));
+        $this->assertStringContainsString('aria-required="true"', $html);
     }
 
     public function test_FP05_teks_pengguna_aman_di_halaman_dan_whatsapp(): void

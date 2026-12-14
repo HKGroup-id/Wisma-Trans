@@ -59,7 +59,7 @@
                     <div class="flex flex-col gap-1">
                         @foreach ($h['pemesanan'] as $b)
                             <a href="{{ route('staf.aula-pemesanan', ['tab' => $b->status === 'pending' ? 'menunggu' : ($b->status === 'confirmed' ? 'terkonfirmasi' : 'riwayat'), 'buka' => $b->id]) }}"
-                               title="{{ $b->booking_code }} · {{ $b->purpose }} · {{ $b->customer?->full_name }}"
+                               title="{{ $b->booking_code }} · {{ $b->purpose }} · {{ $b->jadwal() }}"
                                class="block truncate rounded px-1.5 py-1 text-[11px] font-semibold leading-tight hover:no-underline hover:opacity-90 {{ $gaya[$b->status] }}">
                                 {{ $b->start_at->isSameDay($d) ? $b->start_at->format('H.i') : 'lanjutan' }} · {{ $b->purpose ?: $b->booking_code }}
                             </a>

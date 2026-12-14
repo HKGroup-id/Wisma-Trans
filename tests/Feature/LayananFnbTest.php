@@ -110,6 +110,7 @@ class LayananFnbTest extends TestCase
     /** Pesanan online dari halaman Resto (belum dibayar). */
     private function pesanOnline(?array $items = null): ServiceOrder
     {
+        $this->pastikanTamuMasuk();
         $this->postJson(route('resto.pesan'), [
             'items' => $items ?? [['id' => $this->nasi->id, 'qty' => 1, 'note' => 'tidak pedas']],
             'name' => 'Dian Permata', 'phone' => '081234567890', 'serving_type' => 'take_away', 'metode' => 'bca_va',
@@ -408,10 +409,12 @@ class LayananFnbTest extends TestCase
 
         // Halaman Resto tamu: redup dan tidak bisa dipesan
         $this->get(route('menu'))->assertOk()->assertSee('Sedang tidak tersedia');
+        $this->pastikanTamuMasuk();
         $this->postJson(route('resto.pesan'), [
             'items' => [['id' => $this->nasi->id, 'qty' => 1]], 'name' => 'Dian Permata', 'phone' => '081234567890',
             'serving_type' => 'take_away', 'metode' => 'bca_va',
         ])->assertUnprocessable()->assertJsonPath('hapus', [$this->nasi->id]);
+        $this->actingAs($this->akun('fnb'));
 
         // Tersedia lagi dari Papan Pesanan
         $papan->call('tersediaLagi', $this->nasi->id)->assertDispatched('toast', teks: 'Nasi Goreng tersedia lagi.');
@@ -500,10 +503,10 @@ class LayananFnbTest extends TestCase
         $this->assertSame(1, PembayaranMidtrans::jumlahPerluRefund());
         $this->assertSame(35000.0, (float) $refund->fresh()->amount);
 
-        foreach (['fnb', 'manager'] as $akun) {
-            $this->actingAs($this->akun($akun))->get(route('staf.dashboard'))->assertSeeInOrder(['Perlu pengembalian dana', '1']);
-        }
-        $this->papan()->assertSee('Perlu pengembalian dana: 1 pembayaran');
+        // Penanda kerja pengembalian dana hanya di dashboard Manager (yang memprosesnya)
+        $this->actingAs($this->akun('manager'))->get(route('staf.dashboard'))->assertSeeInOrder(['Perlu pengembalian dana', '1']);
+        $this->actingAs($this->akun('fnb'))->get(route('staf.dashboard'))->assertDontSee('Perlu pengembalian dana');
+        $this->papan()->assertDontSee('Perlu pengembalian dana');
     }
 
     public function test_12_dibatalkan_lalu_notifikasi_midtrans_sukses_tetap_batal(): void
@@ -523,7 +526,7 @@ class LayananFnbTest extends TestCase
         $this->assertSame([35000.0, 'pending'], [(float) $o->invoice->paid_amount, Payment::where('invoice_id', $o->invoice_id)->where('transaction_type', 'refund')->sole()->status]);
         $this->assertFalse(PesananMakananService::diDapur()->whereKey($o->id)->exists());
         $this->assertCount(0, $this->papan()->viewData('kolom')['pending']);
-        $this->papan()->assertSee('Perlu pengembalian dana: 1 pembayaran');
+        $this->papan()->assertDontSee('Perlu pengembalian dana');
         $this->actingAs($this->akun('manager'))->get(route('staf.dashboard'))->assertSeeInOrder(['Perlu pengembalian dana', '1']);
     }
 

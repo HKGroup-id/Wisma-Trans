@@ -85,7 +85,14 @@ class DokumenCetakTest extends TestCase
         $i ??= $this->instansi();
         $layanan = app(ReservasiService::class);
         $r = $layanan->ajukanInstansi($i->primaryContact, $i, CarbonImmutable::parse('2026-11-06'), CarbonImmutable::parse('2026-11-08'), 1, 'Rapat kerja', null);
+        // Skema kredit: instansi terverifikasi dan pengajuan bersurat (Institution::bolehKredit)
+        $i->update(['verified_at' => now()]);
+        $this->picOtomatisDikonfirmasi($i);
+        $this->lampirkanSurat($r);
+        $r->load('request');
         $layanan->setujui($r, $i, [['room_id' => $this->kamar('107')->id, 'price' => 300000]], null, 'satu_nota', null, $this->akun('manager'));
+        // Semua reservasi instansi membayar uang muka setelah disetujui
+        $this->bayarUangMukaInstansi($r);
         $layanan->checkIn($r->fresh(), [], false, null, $this->akun('fo'), $r->fresh()->kodeBuktiMentah());
 
         return $r->fresh();

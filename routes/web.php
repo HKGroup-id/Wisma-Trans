@@ -26,6 +26,7 @@ use App\Http\Controllers\Staf\Maintenance\LaporController;
 use App\Http\Controllers\Staf\Maintenance\PenangananController;
 use App\Http\Controllers\Staf\Maintenance\RiwayatController;
 use App\Http\Controllers\Staf\SegeraController;
+use App\Http\Controllers\Staf\SuratInstansiController;
 use App\Http\Controllers\Tamu\BuktiInstansiController;
 use App\Http\Controllers\Tamu\CekPesananController;
 use App\Http\Controllers\Tamu\CekPesananLihatController;
@@ -34,12 +35,14 @@ use App\Http\Controllers\Tamu\InfoLayananController;
 use App\Http\Controllers\Tamu\LaundryController;
 use App\Http\Controllers\Tamu\NotaController;
 use App\Http\Controllers\Tamu\PengajuanInstansiController;
+use App\Http\Controllers\Tamu\PesananAulaController;
 use App\Http\Controllers\Tamu\PesananMakananController;
 use App\Http\Controllers\Tamu\PesananSayaController;
 use App\Http\Controllers\Tamu\ReservasiTamuController;
 use App\Http\Controllers\Tamu\RestoController;
 use App\Livewire\Staf\Aula\KalenderAula;
 use App\Livewire\Staf\Aula\PemesananAula;
+use App\Livewire\Staf\Aula\PemesananLangsung;
 use App\Livewire\Staf\Housekeeping\KetersediaanStaf;
 use App\Livewire\Staf\Housekeeping\PembagianTugas;
 use App\Livewire\Staf\Housekeeping\PrioritasPembersihan;
@@ -58,7 +61,6 @@ use App\Livewire\Staf\Layanan\PesananLaundry;
 use App\Livewire\Staf\Layanan\RiwayatPesanan;
 use App\Livewire\Staf\Pelanggan\DaftarPelanggan;
 use App\Livewire\Staf\Pelanggan\Instansi as InstansiPelanggan;
-use App\Livewire\Staf\Pelanggan\RiwayatTamu;
 use App\Livewire\Staf\Reservasi\CheckIn;
 use App\Livewire\Staf\Reservasi\CheckOut;
 use App\Livewire\Staf\Reservasi\DaftarReservasi;
@@ -115,11 +117,14 @@ Route::post('/reservasi/{kode}/bayar', [ReservasiTamuController::class, 'bayar']
 // Tidak ada pelunasan online oleh tamu: sisa nota menginap dibayar saat check-out di resepsionis (ProsesCheckOut)
 // Tautan bagikan: URL bertanda tangan tanpa token akses, halaman baca saja
 Route::get('/reservasi/{kode}/lihat', [ReservasiTamuController::class, 'bagikan'])->middleware(['signed', 'throttle:30,1,lihat-reservasi', 'tanpa-simpan'])->name('reservasi.lihat');
+// Kartu reservasi (PNG berisi QR, kode, token, dan rincian) untuk disimpan tamu di galeri HP; akses sama dengan halaman reservasi
+Route::get('/reservasi/{kode}/kartu-qr', [ReservasiTamuController::class, 'kartuQr'])->middleware(['throttle:30,1,kartu-qr', 'tanpa-simpan'])->name('reservasi.kartu-qr');
 Route::get('/reservasi/{kode}/cek', [ReservasiTamuController::class, 'cek'])->middleware('throttle:30,1,cek-reservasi')->name('reservasi.cek');
 // Versi ringan untuk pemantau status halaman tamu (resources/js/pantau-status.js, tiap 10 detik)
 Route::get('/reservasi/{kode}/versi', [ReservasiTamuController::class, 'versi'])->middleware('throttle:30,1,versi-reservasi')->name('reservasi.versi');
 Route::post('/reservasi/{kode}/email', [ReservasiTamuController::class, 'kirimEmail'])->middleware('throttle:10,1,email-reservasi')->name('reservasi.email');
 Route::post('/reservasi/{kode}/batal', [ReservasiTamuController::class, 'batal'])->middleware('throttle:5,1,batal-reservasi')->name('reservasi.batal');
+Route::post('/reservasi/{kode}/konfirmasi-hp', [ReservasiTamuController::class, 'konfirmasiHp'])->middleware('throttle:10,1,konfirmasi-hp-reservasi')->name('reservasi.konfirmasi-hp');
 // Pratinjau email ringkasan reservasi di browser (hanya lingkungan local): ?jenis=uang_muka|disetujui|bagikan|pengajuan_ditolak
 if (app()->environment('local')) {
     Route::get('/dev/email/ringkasan/{kode}', function (string $kode) {
@@ -152,6 +157,8 @@ Route::get('/resto', RestoController::class)->name('menu');
 Route::post('/resto/pesan', [PesananMakananController::class, 'store'])->middleware('throttle:10,1,pesan-makanan')->name('resto.pesan');
 // Tamu menginap: isian token reservasi (batas 10 percobaan per menit per IP di AksesReservasi)
 Route::post('/resto/token', [RestoController::class, 'cocokkanToken'])->name('resto.token');
+// Konfirmasi nomor WhatsApp pemesan setelah token cocok (batas 5 salah per reservasi per 15 menit di AksesReservasi)
+Route::post('/resto/verifikasi-hp', [RestoController::class, 'verifikasiHp'])->middleware('throttle:30,1')->name('resto.verifikasi-hp');
 Route::post('/resto/token/lupakan', [RestoController::class, 'lupakanToken'])->name('resto.token.lupakan');
 Route::get('/pesanan-makanan/{kode}', [PesananMakananController::class, 'show'])->middleware('tanpa-simpan')->name('pesanan.status');
 Route::post('/pesanan-makanan/{kode}/bayar', [PesananMakananController::class, 'bayar'])->middleware('throttle:10,1,bayar-makanan')->name('pesanan.bayar');
@@ -166,7 +173,13 @@ Route::livewire('/laundry/pesan', PesanLaundry::class)->name('laundry.pesan');
 Route::get('/laundry/{kode}', [LaundryController::class, 'show'])->middleware('tanpa-simpan')->name('laundry.status');
 Route::get('/aula', [InfoLayananController::class, 'aula'])->name('aula');
 Route::livewire('/aula/ajukan', SewaAula::class)->name('aula.ajukan');
+// Pemesanan aula untuk penyewa (tautan bertanda tangan di setiap WA aula): status dan bayar online (wajib masuk akun)
+Route::get('/aula/pesanan/{kode}', [PesananAulaController::class, 'show'])->middleware(['signed', 'throttle:30,1,lihat-aula', 'tanpa-simpan'])->name('aula.pesanan');
+Route::post('/aula/pesanan/{kode}/bayar', [PesananAulaController::class, 'bayar'])->middleware(['signed', 'throttle:10,1,bayar-aula'])->name('aula.pesanan.bayar');
+Route::get('/aula/pesanan/{kode}/cek', [PesananAulaController::class, 'cek'])->middleware(['signed', 'throttle:30,1,cek-bayar'])->name('aula.pesanan.cek');
 Route::view('/kontak', 'tamu.kontak')->name('kontak');
+// Ketentuan reservasi (perorangan dan instansi), teks dari App\Support\KetentuanReservasi
+Route::view('/ketentuan', 'tamu.ketentuan')->name('ketentuan');
 // Nota PDF lewat tautan bertanda tangan, dikirim ke WhatsApp setelah pembayaran berhasil
 Route::get('/nota/{nota}', [NotaController::class, 'unduh'])->middleware(['signed', 'throttle:30,1,unduh-nota'])->name('nota.unduh');
 // Tagihan bulanan untuk narahubung instansi (tanpa akun), tautan bertanda tangan dari WhatsApp
@@ -175,14 +188,14 @@ Route::get('/tagihan-bulanan/{tagihan}', [DokumenTagihanController::class, 'undu
 Route::get('/bukti-instansi/{kode}', [BuktiInstansiController::class, 'unduh'])->middleware(['signed', 'throttle:30,1,unduh-bukti'])->name('bukti-instansi.unduh');
 Route::get('/cek-pesanan', [CekPesananController::class, 'index'])->name('cek');
 Route::post('/cek-pesanan', [CekPesananController::class, 'cari'])->middleware('throttle:10,1,cek-pesanan')->name('cek.cari');
-Route::post('/cek-pesanan/lupakan', [CekPesananController::class, 'lupakan'])->name('cek.lupakan');
 // Hasil Cek Pesanan: lihat saja dengan izin di session (tanpa token); batal dan ubah tanggal tetap lewat tautan bertoken
-Route::get('/cek-pesanan/perangkat/{jenis}/{kode}', [CekPesananLihatController::class, 'bukaPerangkat'])->where('jenis', 'reservasi|makanan|laundry')->name('cek.perangkat.buka');
 Route::get('/cek-pesanan/{jenis}/{kode}', [CekPesananLihatController::class, 'show'])->where('jenis', 'reservasi|makanan|laundry')->middleware('tanpa-simpan')->name('cek.lihat');
 Route::post('/cek-pesanan/{jenis}/{kode}/kirim-ulang', [CekPesananLihatController::class, 'kirimUlang'])->where('jenis', 'reservasi|makanan|laundry')
     ->middleware('throttle:5,1,kirim-ulang-tautan')->name('cek.lihat.kirim');
 Route::get('/instansi', [PengajuanInstansiController::class, 'create'])->name('instansi');
 Route::post('/instansi', [PengajuanInstansiController::class, 'store'])->middleware('throttle:20,1,pengajuan-instansi')->name('instansi.store');
+// Tamu belum masuk: isian disimpan di session, lalu ke halaman masuk/daftar/Google dengan alamat kembali ke /instansi
+Route::post('/instansi/draf', [PengajuanInstansiController::class, 'draf'])->middleware('throttle:20,1,draf-instansi')->name('instansi.draf');
 
 Route::middleware('auth')->group(function () {
     Route::get('/pesanan-saya', PesananSayaController::class)->name('pesanan');
@@ -224,6 +237,8 @@ Route::prefix('staf')->name('staf.')->middleware('staf')->group(function () {
         // Detail satu reservasi di halaman sendiri (menggantikan jendela detail di daftar)
         Route::livewire('reservasi/{kode}', DetailReservasi::class)->name('reservasi.detail');
         Route::livewire('pengajuan-instansi', PengajuanInstansi::class)->name('pengajuan-instansi');
+        // Surat permohonan/surat tugas dari disk privat
+        Route::get('pengajuan-instansi/{pengajuan}/surat', SuratInstansiController::class)->name('instansi.surat');
         Route::livewire('check-in', CheckIn::class)->name('check-in');
         Route::livewire('check-out', CheckOut::class)->name('check-out');
         // Proses check-out satu reservasi di halaman sendiri (menggantikan modal di daftar)
@@ -256,11 +271,10 @@ Route::prefix('staf')->name('staf.')->middleware('staf')->group(function () {
             Route::get($laporan, [LaporanController::class, $laporan])->name($laporan);
         }
     });
-    // CRM: Daftar Pelanggan (Manager, FO), Instansi dan Riwayat Tamu (Manager)
+    // CRM: Daftar Pelanggan (Manager, FO) dan Instansi (Manager); kunjungan selesai ada di Laporan Pelanggan
     Route::livewire('pelanggan', DaftarPelanggan::class)->middleware('can:view-customers')->name('pelanggan');
     Route::prefix('pelanggan')->name('pelanggan.')->middleware('can:manage-institutions')->group(function () {
         Route::livewire('instansi', InstansiPelanggan::class)->name('instansi');
-        Route::livewire('riwayat-tamu', RiwayatTamu::class)->name('riwayat');
     });
     // Penagihan instansi (Manager): piutang, tagihan bulanan, pengingat, dan dokumennya
     Route::prefix('keuangan')->name('keuangan.')->middleware('can:manage-receivables')->group(function () {
@@ -272,6 +286,7 @@ Route::prefix('staf')->name('staf.')->middleware('staf')->group(function () {
     });
     Route::middleware('can:view-halls')->group(function () {
         Route::livewire('pemesanan-aula', PemesananAula::class)->name('aula-pemesanan');
+        Route::livewire('pemesanan-aula/langsung', PemesananLangsung::class)->middleware('can:approve-halls')->name('aula-langsung');
         Route::livewire('kalender-aula', KalenderAula::class)->name('aula-kalender');
     });
 

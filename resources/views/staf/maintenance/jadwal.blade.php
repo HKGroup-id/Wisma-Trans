@@ -1,5 +1,6 @@
 @php
     $baris = $jadwal->values()->map(fn ($j) => [
+        'id' => $j->id,
         'nama' => $j->facility->name.' '.$j->area_label,
         'cari' => $j->facility->name.' '.$j->area_label.' '.$j->vendor_name,
         'isi' => [
@@ -11,11 +12,24 @@
         'pesanNonaktif' => "Jadwal {$j->facility->name} {$j->area_label} tidak lagi diingatkan dan tidak ditandai terlambat. Riwayat perawatannya tetap tersimpan.",
     ]);
     $kosong = ['facility_id' => '', 'area_label' => '', 'interval_months' => '6', 'next_due_date' => today()->addMonths(6)->toDateString(), 'vendor_name' => '', 'note' => ''];
+    // Jadwal yang sudah ada, untuk cek ganda fasilitas + area langsung di panel (tanpa request tambahan)
+    $ada = $jadwal->values()->map(fn ($j, $i) => [
+        'i' => $i, 'id' => $j->id, 'facility_id' => (string) $j->facility_id, 'area_label' => $j->area_label, 'is_active' => (bool) $j->is_active,
+        'next_due_date' => $j->next_due_date->toDateString(), 'tanggal' => $j->next_due_date->translatedFormat('D, j M Y'), 'lewat' => $j->hariLewat(),
+    ]);
+    $cekGanda = "ganda(isi.facility_id, isi.area_label, sedangUbah ? baris[rekam].id : null)";
     $lewat = $jadwal->filter(fn ($j) => $j->is_active && $j->penanda() === 'lewat')->count();
     $segera = $jadwal->filter(fn ($j) => $j->is_active && $j->penanda() === 'segera')->count();
 @endphp
 
 <x-layouts.staf title="Jadwal Perawatan Rutin">
+<div x-data="(() => {
+        const ada = @js($ada);
+        return {
+            unit: @js($jumlahUnit), namaFasilitas: @js($fasilitas), lain: false,
+            ganda(f, a, id) { return f && a ? ada.find((j) => j.facility_id === String(f) && j.area_label === a && j.id !== id) || null : null; },
+        };
+    })()">
 <div x-data="dataMaster(@js(['baris' => $baris, 'kosong' => $kosong, 'urlSimpan' => route('staf.maintenance.jadwal.store')]))">
     <div class="mb-4 grid grid-cols-3 gap-3 sm:max-w-[600px]">
         <div class="wt-card px-4 py-3"><div class="font-display text-2xl font-extrabold tabular-nums {{ $lewat ? 'text-status-dirty' : '' }}">{{ $lewat }}</div><div class="text-[12px] text-ink-500">Terlambat dirawat</div></div>
@@ -44,7 +58,7 @@
                 @foreach ($jadwal->values() as $i => $j)
                     @php $penanda = $j->penanda(); $unit = $jumlahUnit[$j->facility_id.'|'.$j->area_label] ?? 0; @endphp
                     <tr x-show="cocok(baris[{{ $i }}])" @class(['hover:bg-row-hover', 'opacity-55' => ! $j->is_active, 'bg-[rgba(212,81,74,.04)]' => $j->is_active && $penanda === 'lewat'])>
-                        <td class="wt-td font-semibold"><a href="{{ route('staf.maintenance.riwayat', ['area' => $j->area_label, 'jenis' => 'preventive']) }}" class="text-ink-900 hover:text-clay-600" title="Riwayat perawatan rutin {{ $j->facility->name }} {{ $j->area_label }}">{{ $j->facility->name }}</a><div class="text-[11px] font-normal text-ink-500">{{ $unit }} unit tercakup</div></td>
+                        <td class="wt-td font-semibold"><a href="{{ route('staf.maintenance.riwayat', ['cari' => $j->area_label, 'jenis' => 'preventive']) }}" class="text-ink-900 hover:text-clay-600" title="Riwayat perawatan rutin {{ $j->facility->name }} {{ $j->area_label }}">{{ $j->facility->name }}</a><div class="text-[11px] font-normal text-ink-500">{{ $unit }} unit tercakup</div></td>
                         <td class="wt-td whitespace-nowrap">{{ $j->area_label }}</td>
                         <td class="wt-td whitespace-nowrap">Tiap {{ $j->interval_months }} bulan</td>
                         <td class="wt-td whitespace-nowrap text-ink-500">{{ $j->last_maintenance_date?->translatedFormat('d M Y') ?? 'Belum pernah' }}</td>
@@ -75,27 +89,84 @@
     </div>
     <p class="mt-3 text-xs text-ink-500">Perawatan yang terlambat tampil paling atas. Klik nama fasilitas untuk melihat riwayat perawatannya. Jadwal tidak dihapus, cukup dinonaktifkan.</p>
 
-    <x-staf.panel nama="jadwal">
-        <x-staf.field nama="facility_id" label="Fasilitas" tag="div">
-            <x-staf.pilih name="facility_id" model="isi.facility_id" label="Fasilitas" galat="pesan('facility_id')" :pilihan="['' => 'Pilih fasilitas'] + $fasilitas->all()" />
-        </x-staf.field>
-        <x-staf.field nama="area_label" label="Area" tag="div">
-            <x-staf.pilih name="area_label" model="isi.area_label" label="Area" galat="pesan('area_label')" :pilihan="['' => 'Pilih area'] + collect($area)->mapWithKeys(fn ($a) => [$a => $a])->all()" />
-        </x-staf.field>
-        <div class="grid grid-cols-2 gap-4">
-            <x-staf.field nama="interval_months" label="Interval (bulan)">
-                <input type="number" name="interval_months" x-model="isi.interval_months" @input="hapus('interval_months')" min="1" max="24" class="wt-input" :class="pesan('interval_months') && 'is-invalid'">
+    <x-staf.panel nama="jadwal" subjudul="Perawatan berkala untuk satu fasilitas di satu area." label-simpan="Simpan jadwal" :tolak-simpan="$cekGanda">
+        @php $judulBagian = 'm-0 font-display text-[11px] font-bold uppercase tracking-[.08em] text-clay-600'; @endphp
+        <div x-init="$watch('buka', (b) => { if (b) lain = ![1, 3, 6, 12].includes(Number(isi.interval_months)); })" class="contents"></div>
+
+        {{-- Apa yang dirawat --}}
+        <section class="flex flex-col gap-3" aria-labelledby="bagian-apa">
+            <h3 id="bagian-apa" class="{{ $judulBagian }}">Apa yang dirawat</h3>
+            <div class="grid grid-cols-2 gap-3">
+                <x-staf.field nama="facility_id" label="Fasilitas" wajib tag="div">
+                    <x-staf.pilih name="facility_id" model="isi.facility_id" label="Fasilitas" galat="pesan('facility_id')" :pilihan="['' => 'Pilih fasilitas'] + $fasilitas->all()" wajib />
+                </x-staf.field>
+                <x-staf.field nama="area_label" label="Area" wajib tag="div">
+                    <x-staf.pilih name="area_label" model="isi.area_label" label="Area" galat="pesan('area_label') || {{ $cekGanda }}" :pilihan="['' => 'Pilih area'] + collect($area)->mapWithKeys(fn ($a) => [$a => $a])->all()" wajib />
+                </x-staf.field>
+            </div>
+            <template x-if="isi.facility_id && isi.area_label && !{{ $cekGanda }}">
+                <p class="m-0 text-[12px]" data-unit-jadwal
+                   :class="(unit[isi.facility_id + '|' + isi.area_label] || 0) ? 'text-status-available' : 'text-[#8A5E10]'"
+                   x-text="(unit[isi.facility_id + '|' + isi.area_label] || 0)
+                       ? '✓ ' + unit[isi.facility_id + '|' + isi.area_label] + ' unit ' + namaFasilitas[isi.facility_id] + ' di ' + isi.area_label + ' ikut dirawat'
+                       : 'Belum ada unit ' + namaFasilitas[isi.facility_id] + ' di ' + isi.area_label"></p>
+            </template>
+            <template x-if="{{ $cekGanda }}">
+                <div x-data="{ get j() { return {{ $cekGanda }}; } }" role="alert" data-jadwal-ganda
+                     class="rounded-md border border-[rgba(212,81,74,.35)] bg-[rgba(212,81,74,.07)] px-3 py-2.5 text-[13px] leading-normal text-[#93271F]">
+                    <p class="m-0">
+                        <span x-text="'Jadwal ' + namaFasilitas[j.facility_id] + ' · ' + j.area_label + ' sudah ada.'"></span>
+                        <span x-text="j.is_active ? 'Perawatan berikutnya ' + j.tanggal + (j.lewat ? ' (terlambat ' + j.lewat + ' hari)' : '') + '.' : 'Jadwal ini nonaktif.'"></span>
+                        Satu fasilitas di satu area cukup satu jadwal.
+                    </p>
+                    <button type="button" x-show="j.is_active" @click="ubah(j.i); $nextTick(() => lain = ![1, 3, 6, 12].includes(Number(isi.interval_months)))" data-buka-jadwal-ganda
+                            class="mt-1.5 border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-600 underline-offset-2 hover:underline"
+                            x-text="'Buka jadwal ' + namaFasilitas[j.facility_id] + ' · ' + j.area_label + ' →'"></button>
+                    <button type="button" x-show="!j.is_active" @click="tutup(); aktifkan(j.i)" data-aktifkan-jadwal-ganda
+                            class="mt-1.5 border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-600 underline-offset-2 hover:underline">Aktifkan kembali →</button>
+                </div>
+            </template>
+        </section>
+
+        {{-- Kapan --}}
+        <fieldset :disabled="!!{{ $cekGanda }}" :class="{{ $cekGanda }} && 'pointer-events-none opacity-50'" class="m-0 flex min-w-0 flex-col gap-3 border-0 p-0" data-bagian-kapan>
+            <legend class="{{ $judulBagian }} mb-3 p-0">Kapan</legend>
+            <x-staf.field nama="interval_months" label="Dirawat setiap" wajib tag="div">
+                <input type="hidden" name="interval_months" :value="isi.interval_months">
+                <div class="flex w-full rounded-md border border-cream-300 bg-cream-100 p-0.5" role="radiogroup" aria-label="Dirawat setiap" aria-required="true">
+                    @foreach ([1, 3, 6, 12] as $n)
+                        <button type="button" role="radio" :aria-checked="!lain && Number(isi.interval_months) === {{ $n }} ? 'true' : 'false'"
+                                @click="lain = false; isi.interval_months = '{{ $n }}'; hapus('interval_months')" data-interval="{{ $n }}"
+                                :class="!lain && Number(isi.interval_months) === {{ $n }} ? 'bg-brown-800 text-cream-50' : 'bg-transparent text-ink-500 hover:text-ink-900'"
+                                class="h-8 min-w-0 flex-1 rounded border-0 px-1 text-[13px] font-semibold">{{ $n }} bln</button>
+                    @endforeach
+                    <button type="button" role="radio" :aria-checked="lain ? 'true' : 'false'" @click="lain = true; $nextTick(() => $refs.intervalLain?.focus())" data-interval="lainnya"
+                            :class="lain ? 'bg-brown-800 text-cream-50' : 'bg-transparent text-ink-500 hover:text-ink-900'"
+                            class="h-8 min-w-0 flex-1 rounded border-0 px-1 text-[13px] font-semibold">Lainnya</button>
+                </div>
+                <span x-show="lain" x-cloak class="mt-2 flex items-center gap-2 text-[13px] text-ink-900">
+                    <input type="number" x-ref="intervalLain" x-model="isi.interval_months" @input="hapus('interval_months')" min="1" max="24" aria-label="Jumlah bulan"
+                           class="wt-input w-20 tabular-nums" :class="pesan('interval_months') && 'is-invalid'">
+                    bulan
+                </span>
             </x-staf.field>
-            <x-staf.field nama="next_due_date" label="Tanggal perawatan pertama" label-ubah="Perawatan berikutnya" bantuan="Tanggal perawatan berikutnya dihitung otomatis dari tanggal perawatan terakhir ditambah interval.">
-                <x-input-tanggal name="next_due_date" x-model="isi.next_due_date" @input="hapus('next_due_date')" label="Tanggal perawatan" />
+            <x-staf.field nama="next_due_date" label="Tanggal perawatan pertama" label-ubah="Perawatan berikutnya" wajib>
+                <x-input-tanggal name="next_due_date" x-model="isi.next_due_date" @input="hapus('next_due_date')" label="Tanggal perawatan" panjang wajib />
             </x-staf.field>
-        </div>
-        <x-staf.field nama="vendor_name" label="Vendor langganan (opsional)">
-            <input type="text" name="vendor_name" x-model="isi.vendor_name" @input="hapus('vendor_name')" maxlength="100" class="wt-input" :class="pesan('vendor_name') && 'is-invalid'">
-        </x-staf.field>
-        <x-staf.field nama="note" label="Catatan (opsional)">
-            <textarea name="note" x-model="isi.note" @input="hapus('note')" rows="2" maxlength="255" class="wt-input" :class="pesan('note') && 'is-invalid'"></textarea>
-        </x-staf.field>
+            <p class="-mt-1.5 mb-0 text-xs leading-normal text-ink-500" data-bantuan-interval
+               x-text="'Setelah perawatan dicatat selesai, jadwal berikutnya otomatis maju ' + (Number(isi.interval_months) > 0 ? isi.interval_months + ' bulan.' : 'sesuai interval.')"></p>
+        </fieldset>
+
+        {{-- Lainnya --}}
+        <fieldset :disabled="!!{{ $cekGanda }}" :class="{{ $cekGanda }} && 'pointer-events-none opacity-50'" class="m-0 flex min-w-0 flex-col gap-3 border-0 p-0" data-bagian-lainnya>
+            <legend class="{{ $judulBagian }} mb-3 p-0">Lainnya</legend>
+            <x-staf.field nama="vendor_name" label="Vendor langganan (opsional)">
+                <input type="text" name="vendor_name" x-model="isi.vendor_name" @input="hapus('vendor_name')" maxlength="100" placeholder="Contoh: CV Sejuk Abadi" class="wt-input" :class="pesan('vendor_name') && 'is-invalid'">
+            </x-staf.field>
+            <x-staf.field nama="note" label="Catatan (opsional)">
+                <textarea name="note" x-model="isi.note" @input="hapus('note')" rows="2" maxlength="255" placeholder="Contoh: bersihkan elemen dan cek kebocoran pipa" class="wt-input" :class="pesan('note') && 'is-invalid'"></textarea>
+            </x-staf.field>
+        </fieldset>
     </x-staf.panel>
 
     {{-- Catat perawatan rutin yang sudah dilakukan --}}
@@ -112,22 +183,22 @@
                         <div class="mt-0.5 text-[13px] text-ink-500" x-text="'Perawatan berikutnya dijadwalkan ' + j.interval + ' bulan setelah tanggal perawatan ini'"></div>
                     </div>
                     <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
-                        <x-staf.field nama="tanggal" label="Tanggal perawatan">
-                            <x-input-tanggal name="tanggal" :value="today()->toDateString()" :max="today()->toDateString()" @input="hapus('tanggal')" label="Tanggal perawatan" />
+                        <x-staf.field nama="tanggal" label="Tanggal perawatan" wajib>
+                            <x-input-tanggal name="tanggal" :value="today()->toDateString()" :max="today()->toDateString()" @input="hapus('tanggal')" label="Tanggal perawatan" wajib />
                         </x-staf.field>
-                        <x-staf.field nama="pengerja" label="Dikerjakan oleh" tag="div">
+                        <x-staf.field nama="pengerja" label="Dikerjakan oleh" wajib tag="div">
                             <input type="hidden" name="pengerja" :value="pengerja">
-                            <div class="inline-flex rounded-md border border-cream-300 bg-cream-100 p-0.5">
+                            <div class="inline-flex rounded-md border border-cream-300 bg-cream-100 p-0.5" role="radiogroup" aria-label="Dikerjakan oleh" aria-required="true">
                                 @foreach (['vendor' => 'Vendor luar', 'staf' => 'Staf internal'] as $v => $l)
                                     <button type="button" @click="pengerja = '{{ $v }}'" :class="pengerja === '{{ $v }}' ? 'bg-brown-800 text-cream-50' : 'bg-transparent text-ink-500'" class="h-8 rounded border-0 px-3.5 text-[13px] font-semibold">{{ $l }}</button>
                                 @endforeach
                             </div>
                         </x-staf.field>
-                        <x-staf.field nama="vendor_name" label="Nama vendor" x-show="pengerja === 'vendor'">
-                            <input type="text" name="vendor_name" :value="j.vendor" maxlength="100" class="wt-input" :class="pesan('vendor_name') && 'is-invalid'" @input="hapus('vendor_name')">
+                        <x-staf.field nama="vendor_name" label="Nama vendor" wajib x-show="pengerja === 'vendor'">
+                            <input type="text" name="vendor_name" :value="j.vendor" maxlength="100" :aria-required="pengerja === 'vendor' ? 'true' : null" class="wt-input" :class="pesan('vendor_name') && 'is-invalid'" @input="hapus('vendor_name')">
                         </x-staf.field>
-                        <x-staf.field nama="handled_by" label="Staf" tag="div" x-show="pengerja === 'staf'">
-                            <select name="handled_by" class="wt-input" :class="pesan('handled_by') && 'is-invalid'" @change="hapus('handled_by')">
+                        <x-staf.field nama="handled_by" label="Staf" wajib tag="div" x-show="pengerja === 'staf'">
+                            <select name="handled_by" :aria-required="pengerja === 'staf' ? 'true' : null" class="wt-input" :class="pesan('handled_by') && 'is-invalid'" @change="hapus('handled_by')">
                                 <option value="">Pilih staf</option>
                                 @foreach ($staf as $s)<option value="{{ $s->id }}">{{ $s->name }}</option>@endforeach
                             </select>
@@ -150,5 +221,6 @@
             </div>
         </template>
     </div>
+</div>
 </div>
 </x-layouts.staf>

@@ -8,7 +8,7 @@ use App\Services\Keuangan\PiutangService;
 
 /**
  * Kartu "Sisa tagihan" di halaman reservasi tamu, sebagai informasi saja: tidak ada pelunasan online oleh tamu.
- *   Perorangan (uang muka sudah dibayar) dan instansi bayar di muka: dibayar saat check-out di resepsionis (KETERANGAN).
+ *   Perorangan (uang muka sudah dibayar) dan instansi bayar langsung (upfront): dibayar saat check-out di resepsionis (KETERANGAN).
  *   Instansi jatuh tempo setelah check-out dan tagihan bulanan: ditagihkan ke instansi (Institution::deskripsiSkema).
  * Hanya untuk reservasi terkonfirmasi atau sedang menginap.
  */

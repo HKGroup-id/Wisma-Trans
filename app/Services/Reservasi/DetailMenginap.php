@@ -15,14 +15,14 @@ use Carbon\CarbonInterface;
  * dipakai halaman pesan kamar, halaman status reservasi, dan layar Check-in Front Office.
  *
  * Kamar dikelompokkan per tipe kamar (jenis kasur digabung di dalamnya). Per kelompok: jumlah tamu (bila tercatat), jenis
- * kasur dan extra bed dalam satu baris, sarapan = sarapan termasuk tipe (RoomType::sarapan) × jumlah kamar + sarapan
- * tambahan, dan rincian per kamar (bila lebih dari satu kamar).
+ * kasur dan extra bed dalam satu baris, sarapan = jumlah sarapan termasuk per jenis kasur tiap kamar (RoomType::sarapan($kasur))
+ * + 1 orang per extra bed + sarapan tambahan, dan rincian per kamar (bila lebih dari satu kamar).
  */
 class DetailMenginap
 {
     /**
      * @param  iterable<array{no: int, tipe: RoomType, kasur: ?string, tamu: ?array{dewasa: int, anak: int}, extra: int, sarapan: int}>  $kamar
-     * @return list<array{judul: string, tamu: ?string, kasur: string, sarapan: string, jumlahSarapan: int, sarapanPerKamar: int, rinci: list<string>}>
+     * @return list<array{judul: string, tamu: ?string, kasur: string, sarapan: string, jumlahSarapan: int, sarapanPerKamar: ?int, rinci: list<string>}>
      */
     public static function kelompok(iterable $kamar): array
     {
@@ -32,15 +32,20 @@ class DetailMenginap
             $tercatat = $g->every(fn ($k) => $k['tamu'] !== null);
             $extra = (int) $g->sum('extra');
             $tambahan = (int) $g->sum('sarapan');
-            $sarapan = $tipe->sarapan() * $n + $tambahan;
+            // Sarapan termasuk per jenis kasur (Family King 2, Triple Single 3, Twin Queen 4); tanpa kasur memakai aturan tipe
+            $perKamar = $g->map(fn ($k) => $tipe->sarapan($k['kasur']));
+            $sarapan = (int) $perKamar->sum() + $extra + $tambahan;
+            // "(termasuk 1 dari extra bed dan 2 sarapan tambahan)"
+            $asal = collect([$extra > 0 ? "{$extra} dari extra bed" : null, $tambahan > 0 ? "{$tambahan} sarapan tambahan" : null])->filter()->join(' dan ');
 
             return [
                 'judul' => "({$n}x) {$tipe->name}",
                 'tamu' => $tercatat ? PilihanKamar::teksTamu((int) $g->sum('tamu.dewasa'), (int) $g->sum('tamu.anak'), ', ') : null,
                 'kasur' => self::teksKasurKelompok($g->pluck('kasur')->all()).($extra > 0 ? " · {$extra} extra bed" : ''),
-                'sarapan' => "Sarapan untuk {$sarapan} orang".($tambahan > 0 ? " (termasuk {$tambahan} sarapan tambahan)" : ''),
+                'sarapan' => "Sarapan untuk {$sarapan} orang".($asal !== '' ? " (termasuk {$asal})" : ''),
                 'jumlahSarapan' => $sarapan,
-                'sarapanPerKamar' => $tipe->sarapan(),
+                // Sama untuk semua kamar kelompok ini; null bila jenis kasurnya campuran dengan sarapan berbeda
+                'sarapanPerKamar' => $perKamar->unique()->count() === 1 ? (int) $perKamar->first() : null,
                 // "Kamar 1 · Twin Single · 3 dewasa · extra bed"
                 'rinci' => $n > 1 ? $g->map(fn ($k) => collect([
                     "Kamar {$k['no']}",
@@ -155,7 +160,7 @@ class DetailMenginap
             'ubah' => ['sudah' => $sudahDiubah, 'lewat' => $ubahLewat, 'waktu' => self::waktu($batasUbah), 'maksHari' => ReservasiService::hariMaksUbah()],
             'barisUbah' => match (true) {
                 $sudahDiubah => 'Tanggal sudah diubah satu kali',
-                $ubahLewat => 'Ubah tanggal melalui Front Office',
+                $ubahLewat => 'Batas ubah tanggal sudah lewat',
                 default => 'Bisa ubah tanggal satu kali',
             },
             'telepon' => KontakWisma::telepon(),

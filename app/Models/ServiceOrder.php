@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Contracts\BayarOnline;
 use App\Services\Layanan\JadwalResto;
+use App\Services\Layanan\LaundryService;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -93,7 +95,7 @@ class ServiceOrder extends Model implements BayarOnline
     /**
      * Batas waktu bayar online. Makanan: JadwalResto::batasBayar (15 menit untuk pesan sekarang; pesan nanti paling
      * lama 60 menit dan paling lambat 30 menit sebelum jam siap). Laundry: tagihan baru ada setelah ditimbang,
-     * jadi dihitung 24 jam dari nota dibuat (lewat dari itu tetap bisa dibayar tunai saat mengambil).
+     * jadi dihitung 24 jam dari nota dibuat (lewat dari itu tetap bisa dibayar tunai/QRIS di resepsionis).
      */
     public function batasBayar(): Carbon
     {
@@ -164,10 +166,59 @@ class ServiceOrder extends Model implements BayarOnline
             $this->status === 'delivered' => ['selesai', 'Selesai'],
             $this->status === 'ready' => ['diproses', $this->serving_type === 'take_away' ? 'Siap diambil' : 'Siap disajikan'],
             $this->status === 'in_progress' => ['diproses', 'Sedang disiapkan'],
-            // Pesan nanti: "Terjadwal" sampai mulai disiapkan
-            JadwalResto::terjadwal($this) => ['diproses', 'Terjadwal'],
+            // Pesan nanti: "Terjadwal" selama waktunya belum tiba dan dapur belum mulai (terjadwalBelumMulai)
+            $this->terjadwalBelumMulai() => ['diproses', 'Terjadwal'],
             default => ['diproses', $this->payment_mode === 'pay_now' ? 'Dibayar, menunggu dapur' : 'Menunggu dapur'],
         };
+    }
+
+    /**
+     * Pesanan makanan terjadwal (pesan nanti, JadwalResto::terjadwal) yang waktu layanannya masih di depan dan belum
+     * dimulai dapur (status pending). Dipakai lencana "Terjadwal", langkah status, dan teks jadwal supaya sama di semua halaman.
+     */
+    public function terjadwalBelumMulai(?CarbonInterface $kini = null): bool
+    {
+        return $this->status === 'pending' && JadwalResto::terjadwal($this) && $this->order_date->gt($kini ?? now());
+    }
+
+    /** "Dijadwalkan Kam, 12 Nov · 15.30 WITA. Dapur mulai menyiapkan menjelang waktunya." */
+    public function teksJadwalTamu(): string
+    {
+        return 'Dijadwalkan '.$this->order_date->translatedFormat('D, j M').' · '.$this->order_date->format('H.i').' WITA. Dapur mulai menyiapkan menjelang waktunya.';
+    }
+
+    /**
+     * Judul pesanan untuk tamu (daftar dan kartu pesanan): makanan = cara layanan + tujuan ("Antar ke Kamar 106",
+     * "Makan di tempat · Meja 5", "Ambil di resto"); laundry = "Laundry kiloan · 3,5 kg" atau "· menunggu ditimbang".
+     * $ringkas: bentuk pendek untuk daftar ("Antar ke kamar · 4 item").
+     */
+    public function judulTamu(bool $ringkas = false): string
+    {
+        if ($this->jenisLayanan() === 'laundry') {
+            if ($this->status === 'pending') {
+                return 'Laundry kiloan · menunggu ditimbang';
+            }
+            // Berat hasil timbang dari catatan butir ("Berat 3,5 kg"); tanpa catatan: jumlah yang ditagih
+            $butir = $this->items->first();
+            $berat = preg_match('/Berat ([\d.,]+ kg)/u', (string) $butir?->note, $m) ? $m[1] : ($butir ? LaundryService::kg((float) $butir->quantity) : null);
+
+            return 'Laundry kiloan'.($berat ? ' · '.$berat : '');
+        }
+        $nomor = $this->reservationRoom?->room?->room_number;
+        $meja = $this->serving_type === 'dine_in' ? $this->nomorMeja() : null;
+        $cara = match ($this->serving_type) {
+            'take_away' => 'Ambil di resto',
+            'dine_in' => self::SERVING['dine_in'].($meja && ! $ringkas ? ' · Meja '.$meja : ''),
+            default => ! $ringkas && $nomor ? 'Antar ke Kamar '.$nomor : self::SERVING['room_service'],
+        };
+
+        return $ringkas ? $cara.' · '.$this->jumlahPorsi().' item' : $cara;
+    }
+
+    /** Jumlah porsi pesanan (jumlah quantity, bukan jumlah baris menu). */
+    public function jumlahPorsi(): int
+    {
+        return (int) round((float) $this->items->sum('quantity'));
     }
 
     /** Panjang maksimal nomor meja (makan di tempat). */

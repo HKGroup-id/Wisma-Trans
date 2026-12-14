@@ -47,8 +47,8 @@ class FooterTamuTest extends TestCase
         // Tautan cepat memakai route yang ada, berurutan
         $jelajahi = Str::before(Str::after($f, 'data-footer-jelajahi'), '</nav>');
         preg_match_all('/<a href="([^"]+)"[^>]*>([^<]+)<\/a>/', $jelajahi, $m);
-        $this->assertSame(['Kamar', 'Resto', 'Laundry', 'Aula', 'Cek Pesanan', 'Kontak'], array_map('trim', $m[2]));
-        $this->assertSame([route('kamar'), route('menu'), route('laundry'), route('aula'), route('cek'), route('kontak')], $m[1]);
+        $this->assertSame(['Kamar', 'Resto', 'Laundry', 'Aula', 'Cek Pesanan', 'Ketentuan', 'Kontak'], array_map('trim', $m[2]));
+        $this->assertSame([route('kamar'), route('menu'), route('laundry'), route('aula'), route('cek'), route('ketentuan'), route('kontak')], $m[1]);
     }
 
     public function test_F03_tamu_yang_sudah_masuk_mendapat_pesanan_saya_bukan_cek_pesanan(): void

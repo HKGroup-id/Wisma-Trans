@@ -21,7 +21,7 @@ use Tests\Concerns\DataContohWisma;
 use Tests\TestCase;
 
 /**
- * Batas tamu tidak datang (jam check-out esok hari setelah tanggal masuk), walk-in yang langsung check-in (pesan
+ * Batas tamu tidak datang (jam check-out esok hari setelah tanggal masuk; dengan kabar terlambat sampai jam check-out tanggal keluar), walk-in yang langsung check-in (pesan
  * selamat datang dan panel sukses Check-in), dan walk-in dini hari (tanggal masuk boleh kemarin sebelum jam early check-in).
  */
 class BatasTidakDatangWalkInTest extends TestCase
@@ -103,16 +103,16 @@ class BatasTidakDatangWalkInTest extends TestCase
         $r = $this->terkonfirmasi('2026-11-02', '2026-11-05');
         Carbon::setTestNow('2026-11-02 18:00:00');
         $this->reservasi->catatTerlambat($r, CarbonImmutable::parse('2026-11-03 20:00'), 'Pesawat ditunda', $this->akun('fo'));
-        // Sehari setelah perkiraan tiba pukul jam check-out
-        $this->assertSame('2026-11-04 12:00', ReservasiService::batasTidakDatang($r->fresh())->format('Y-m-d H:i'));
+        // Tamu umum dengan kabar: perkiraan tiba hanya catatan, ditahan sampai jam check-out tanggal keluar
+        $this->assertSame('2026-11-05 12:00', ReservasiService::batasTidakDatang($r->fresh())->format('Y-m-d H:i'));
 
-        Carbon::setTestNow('2026-11-03 12:00:00');
-        $this->assertSame(0, $this->reservasi->tandaiTidakDatang());
-        Carbon::setTestNow('2026-11-04 11:59:00');
-        $this->assertSame(0, $this->reservasi->tandaiTidakDatang());
         Carbon::setTestNow('2026-11-04 12:00:00');
+        $this->assertSame(0, $this->reservasi->tandaiTidakDatang());
+        Carbon::setTestNow('2026-11-05 11:59:00');
+        $this->assertSame(0, $this->reservasi->tandaiTidakDatang());
+        Carbon::setTestNow('2026-11-05 12:00:00');
         $this->assertSame(1, $this->reservasi->tandaiTidakDatang());
-        $this->assertSame('Tamu datang terlambat tidak datang sampai 4 Nov 2026 pukul 12.00 WITA, uang muka hangus', $this->catatanNoShow($r));
+        $this->assertSame('Tamu datang terlambat tidak datang sampai 5 Nov 2026 pukul 12.00 WITA, uang muka hangus', $this->catatanNoShow($r));
 
         // Paling lambat jam check-out tanggal keluar
         $b = $this->terkonfirmasi('2026-11-02', '2026-11-04', '081299110033');
@@ -126,7 +126,7 @@ class BatasTidakDatangWalkInTest extends TestCase
         Carbon::setTestNow('2026-11-06 15:00:00');
         Livewire::actingAs($this->akun('fo'))->test(ReservasiLangsung::class)
             ->set('kamar', [(string) $this->kamar('104')->id])->set('nama', 'Agus Salim')->set('hp', '081277003344')
-            ->call('simpan')->assertHasNoErrors()->assertRedirect(route('staf.check-in', ['sukses' => 'RSV-0001']));
+            ->set('diterima', '1.000.000')->call('simpan')->assertHasNoErrors()->assertRedirect(route('staf.check-in', ['sukses' => 'RSV-0001']));
 
         $r = Reservation::sole();
         $this->assertSame(['RSV-0001', 'checked_in'], [$r->reservation_code, $r->status]);
@@ -145,11 +145,12 @@ class BatasTidakDatangWalkInTest extends TestCase
         Carbon::setTestNow('2026-11-06 15:00:00');
         Livewire::actingAs($this->akun('fo'))->test(ReservasiLangsung::class)
             ->set('kamar', [(string) $this->kamar('104')->id])->set('nama', 'Agus Salim')->set('hp', '081277003344')->set('langsungCheckIn', false)
-            ->call('simpan')->assertHasNoErrors()->assertRedirect(route('staf.reservasi', ['cari' => 'RSV-0001', 'status' => '']));
-        // Belum check-in: tautan halaman reservasi dan Pesan makanan dikirim ke WhatsApp tamu
+            ->set('diterima', '1.000.000')->call('simpan')->assertHasNoErrors()->assertRedirect(route('staf.reservasi.detail', ['kode' => 'RSV-0001']));
+        // Belum check-in: uang muka dibayar di kasir, lalu tautan halaman reservasi dan Pesan makanan dikirim ke WhatsApp tamu
         $r = Reservation::sole();
+        $this->assertGreaterThan(0, $r->dpDibayar());
         Http::assertSentCount(1);
-        Http::assertSent(fn (\Illuminate\Http\Client\Request $q) => $q['target'] === '081277003344'
+        Http::assertSent(fn (Request $q) => $q['target'] === '081277003344'
             && str_contains((string) $q['message'], $r->urlStatus()) && str_contains((string) $q['message'], $r->urlPesanMakanan())
             && str_contains((string) $q['message'], 'Laundry dapat dipesan setelah check-in.'));
 
@@ -167,7 +168,7 @@ class BatasTidakDatangWalkInTest extends TestCase
             ->assertSet('masuk', '2026-11-05')->assertSet('keluar', '2026-11-06')
             ->assertSee('Kedatangan sebelum pukul 06.00 dihitung menginap mulai malam sebelumnya.')
             ->set('kamar', [(string) $this->kamar('104')->id])->set('nama', 'Agus Salim')->set('hp', '081277003344')
-            ->call('simpan')->assertHasNoErrors()->assertRedirect(route('staf.check-in', ['sukses' => 'RSV-0001']));
+            ->set('diterima', '1.000.000')->call('simpan')->assertHasNoErrors()->assertRedirect(route('staf.check-in', ['sukses' => 'RSV-0001']));
         $r = Reservation::sole();
         $this->assertSame(['checked_in', '2026-11-05', '2026-11-06'], [$r->status, $r->masuk()->toDateString(), $r->keluar()->toDateString()]);
 

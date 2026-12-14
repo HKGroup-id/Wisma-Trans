@@ -87,35 +87,34 @@ class SmartCleaningKetersediaanTest extends TestCase
     {
         $this->layar()->call('simpan')->assertHasNoErrors();
 
-        $this->assertNull(StaffAvailability::where('user_id', self::RAHMAT)->value('max_workload'));
+        $this->assertTrue(StaffAvailability::where('user_id', self::RAHMAT)->exists());
         $staf = app(PembagianTugasService::class)->staf(today())->firstWhere('id', self::RAHMAT);
-        $this->assertSame([4.0, 'murni', 'HK murni'], [$staf['batas'], $staf['jenisBatas'], $staf['sumberBatas']]);
+        $this->assertSame([10.0, 'murni', 'HK murni'], [$staf['batas'], $staf['jenisBatas'], $staf['sumberBatas']]);
 
         // Tooltip, kolom Batas beban, dan Greedy membaca angka yang sama dari settings
         DB::table('settings')->where('setting_key', 'hk_max_workload')->update(['value' => '5']);
         Cache::forget('settings.all');
         Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)
-            ->assertSee('Dihitung otomatis: HK murni 5 poin, multi-role 2 poin. Kamar kosong kotor 1 poin, kamar terisi kotor 0,5 poin.')
+            ->assertSee('Dihitung otomatis: HK murni 5 poin, multi-role 5 poin. Kamar kosong kotor 1 poin, kamar terisi kotor 0,5 poin.')
             ->assertSee('5 poin');
         $this->assertSame(5.0, app(PembagianTugasService::class)->staf(today())->firstWhere('id', self::RAHMAT)['batas']);
     }
 
-    public function test_KS02_batas_manual_lama_diabaikan_greedy_memakai_4_poin_hk_murni(): void
+    public function test_KS02_batas_manual_lama_diabaikan_greedy_memakai_10_poin_hk_murni(): void
     {
-        // Data lama: Rahmat sempat dibatasi manual 2 poin; kini diabaikan, batasnya tetap 4 poin (HK murni)
+        // Tanpa batas manual (kolom max_workload sudah dihapus): batas Rahmat 10 poin (HK murni)
         $this->layar()->call('simpan')->assertHasNoErrors();
-        StaffAvailability::where('user_id', self::RAHMAT)->update(['max_workload' => 2]);
 
         // 105, 112, 201 kosong kotor (1 poin) dan 203 terisi kotor (0,5 poin) = 3,5 poin
         $this->bagi();
-        $this->assertLessThanOrEqual(4.0, $this->beban(self::RAHMAT));
+        $this->assertLessThanOrEqual(10.0, $this->beban(self::RAHMAT));
         $this->assertEqualsWithDelta(3.5, $this->beban(self::RAHMAT) + $this->beban(self::RINA), 1e-9);
-        $this->assertSame([4.0, 'murni'], array_values(array_intersect_key(
+        $this->assertSame([10.0, 'murni'], array_values(array_intersect_key(
             app(PembagianTugasService::class)->staf(today())->firstWhere('id', self::RAHMAT), array_flip(['batas', 'jenisBatas']))));
 
         // Pembagian Tugas menampilkan batas otomatis tiap staf beserta sumber dan persentasenya
         $this->actingAs($this->akun('manager'))->get(route('staf.housekeeping.pembagian'))->assertOk()
-            ->assertSee('/ 4 poin')->assertSee('HK murni')->assertDontSee('manual')->assertSee('data-persen', false);
+            ->assertSee('/ 10 poin')->assertSee('HK murni')->assertDontSee('manual')->assertSee('data-persen', false);
     }
 
     public function test_KS03_staf_tidak_hadir_tidak_mendapat_tugas(): void
@@ -126,7 +125,7 @@ class SmartCleaningKetersediaanTest extends TestCase
             ->call('simpan')->assertHasNoErrors();
 
         $k = StaffAvailability::where('user_id', self::RINA)->first();
-        $this->assertSame([false, null, 'Izin keluarga'], [$k->is_available, $k->max_workload, $k->note]);
+        $this->assertSame([false, 'Izin keluarga'], [$k->is_available, $k->note]);
 
         $this->bagi();
         $this->assertSame(0, HousekeepingTaskAssignee::where('user_id', self::RINA)->count());

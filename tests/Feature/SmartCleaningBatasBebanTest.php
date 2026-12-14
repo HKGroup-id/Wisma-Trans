@@ -75,24 +75,25 @@ class SmartCleaningBatasBebanTest extends TestCase
 
     public function test_BB01_hk_murni_dan_multi_role_tanpa_isian_memakai_batas_otomatis(): void
     {
-        $this->assertSame([4.0, 'HK murni'], $this->batas(self::RAHMAT));
-        $this->assertSame([2.0, 'Multi-role (HK + F&B)'], $this->batas(self::ANTO));
-        $this->assertSame([2.0, 'Multi-role (HK + F&B)'], $this->batas(self::DEWI));
-        $this->assertSame([2.0, 'Multi-role (HK + Front Office)'], $this->batas(self::UJI_FO_HK));
+        // Batas bawaan yang disepakati: HK murni 10 poin, multi-role 5 poin
+        $this->assertSame([10.0, 'HK murni'], $this->batas(self::RAHMAT));
+        $this->assertSame([5.0, 'Multi-role (HK + F&B)'], $this->batas(self::ANTO));
+        $this->assertSame([5.0, 'Multi-role (HK + F&B)'], $this->batas(self::DEWI));
+        $this->assertSame([5.0, 'Multi-role (HK + Front Office)'], $this->batas(self::UJI_FO_HK));
         // Peran Admin dan Manager tidak dihitung: staf HK yang juga Manager tetap HK murni
         DB::table('user_roles')->insert([['user_id' => self::RINA, 'role_id' => 1], ['user_id' => self::RINA, 'role_id' => 2]]);
-        $this->assertSame([4.0, 'HK murni'], $this->batas(self::RINA));
+        $this->assertSame([10.0, 'HK murni'], $this->batas(self::RINA));
     }
 
     public function test_BB02_batas_manual_lama_diabaikan_pembagian_tugas_selalu_otomatis(): void
     {
-        // Data lama yang masih berisi max_workload tidak dipakai lagi
-        $this->ketersediaan(self::ANTO, ['max_workload' => 3]);
-        $this->ketersediaan(self::RAHMAT, ['max_workload' => 1]);
-        $this->assertSame([2.0, 'Multi-role (HK + F&B)'], $this->batas(self::ANTO));
-        $this->assertSame([4.0, 'HK murni'], $this->batas(self::RAHMAT));
+        // Baris ketersediaan tidak mengubah batas (kolom max_workload sudah dihapus)
+        $this->ketersediaan(self::ANTO, []);
+        $this->ketersediaan(self::RAHMAT, []);
+        $this->assertSame([5.0, 'Multi-role (HK + F&B)'], $this->batas(self::ANTO));
+        $this->assertSame([10.0, 'HK murni'], $this->batas(self::RAHMAT));
         $staf = app(PembagianTugasService::class)->staf(today())->keyBy('id');
-        $this->assertSame([2.0, 'multirole', 4.0, 'murni'],
+        $this->assertSame([5.0, 'multirole', 10.0, 'murni'],
             [$staf[self::ANTO]['batas'], $staf[self::ANTO]['jenisBatas'], $staf[self::RAHMAT]['batas'], $staf[self::RAHMAT]['jenisBatas']]);
     }
 
@@ -100,11 +101,11 @@ class SmartCleaningBatasBebanTest extends TestCase
     {
         $this->setting('hk_max_workload_multirole', '1.5');
         $staf = app(PembagianTugasService::class)->staf(today())->keyBy('id');
-        $this->assertSame([1.5, 1.5, 4.0], [$staf[self::ANTO]['batas'], $staf[self::DEWI]['batas'], $staf[self::RAHMAT]['batas']]);
+        $this->assertSame([1.5, 1.5, 10.0], [$staf[self::ANTO]['batas'], $staf[self::DEWI]['batas'], $staf[self::RAHMAT]['batas']]);
         // Batas kosong tersimpan NULL, jadi tanggal lain juga ikut nilai baru
         $this->assertSame(1.5, $this->batas(self::DEWI, today()->addDays(3))[0]);
         Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)
-            ->assertSee('Dihitung otomatis: HK murni 4 poin, multi-role 1,5 poin.')->assertSee('1,5 poin');
+            ->assertSee('Dihitung otomatis: HK murni 10 poin, multi-role 1,5 poin.')->assertSee('1,5 poin');
     }
 
     /* ---------------- Halaman Ketersediaan Staf ---------------- */
@@ -113,7 +114,7 @@ class SmartCleaningBatasBebanTest extends TestCase
     {
         Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)
             ->assertDontSee('Kosongkan bila tidak ada perubahan')->assertDontSee('(opsional)')
-            ->assertSee('Dihitung otomatis: HK murni 4 poin, multi-role 2 poin. Kamar kosong kotor 1 poin, kamar terisi kotor 0,5 poin.')
+            ->assertSee('Dihitung otomatis: HK murni 10 poin, multi-role 5 poin. Kamar kosong kotor 1 poin, kamar terisi kotor 0,5 poin.')
             ->assertDontSee('merangkap tugas hari ini')
             ->assertSeeHtml('data-rangkap="'.self::ANTO.'">F&amp;B</span>')
             ->assertSeeHtml('data-rangkap="'.self::DEWI.'">F&amp;B</span>')
@@ -123,7 +124,7 @@ class SmartCleaningBatasBebanTest extends TestCase
             // Kolom Batas beban baca saja: angka dan lencana dari BatasBebanStaf, tanpa isian
             ->assertDontSeeHtml('wire:model="baris.'.self::ANTO.'.batas"')->assertDontSee('(otomatis)')
             ->assertSeeHtml('data-jenis-batas="multirole">Multi-role</span>')->assertSeeHtml('data-jenis-batas="murni">HK murni</span>')
-            ->assertSee('2 poin')->assertSee('4 poin')
+            ->assertSee('5 poin')->assertSee('10 poin')
             // Sari (FO + F&B) bukan staf Housekeeping
             ->assertDontSee('Sari Puspita')->assertSee('Anto Saputra');
         $this->assertNotContains(self::SARI, PembagianTugasService::stafHousekeeping()->pluck('id')->all());
@@ -131,13 +132,13 @@ class SmartCleaningBatasBebanTest extends TestCase
 
     public function test_BB05_simpan_mengosongkan_batas_manual_lama_dan_isian_batas_tidak_dipakai(): void
     {
-        $this->ketersediaan(self::ANTO, ['max_workload' => 3]);
+        $this->ketersediaan(self::ANTO, []);
         Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)
-            ->set('baris.'.self::ANTO.'.batas', '5')->set('baris.'.self::ANTO.'.catatan', 'Bantu resto sore')
+            ->set('baris.'.self::ANTO.'.batas', '3')->set('baris.'.self::ANTO.'.catatan', 'Bantu resto sore')
             ->call('simpan')->assertHasNoErrors();
         $k = StaffAvailability::where('user_id', self::ANTO)->first();
-        $this->assertSame([true, null, 'Bantu resto sore'], [$k->is_available, $k->max_workload, $k->note]);
-        $this->assertSame([2.0, 'Multi-role (HK + F&B)'], $this->batas(self::ANTO));
+        $this->assertSame([true, 'Bantu resto sore'], [$k->is_available, $k->note]);
+        $this->assertSame([5.0, 'Multi-role (HK + F&B)'], $this->batas(self::ANTO));
     }
 
     public function test_BB06_staf_tidak_hadir_batas_strip_catatan_tetap(): void
@@ -147,7 +148,7 @@ class SmartCleaningBatasBebanTest extends TestCase
             ->call('simpan')->assertHasNoErrors()
             ->assertSeeHtml('aria-label="Batas beban Rina Wulandari: tidak hadir">—</span>');
         $k = StaffAvailability::where('user_id', self::RINA)->first();
-        $this->assertSame([false, null, 'Izin keluarga'], [$k->is_available, $k->max_workload, $k->note]);
+        $this->assertSame([false, 'Izin keluarga'], [$k->is_available, $k->note]);
     }
 
     /* ---------------- Pengaturan ---------------- */
@@ -172,45 +173,22 @@ class SmartCleaningBatasBebanTest extends TestCase
 
     /* ---------------- File SQL ---------------- */
 
-    /** Menjalankan pernyataan DML dari file SQL (tanpa ALTER, supaya transaksi RefreshDatabase tidak ter-commit). */
-    private function jalankanSql(string $file): string
+    public function test_BB08_file_sql_data_tetap_berisi_batas_beban_dan_tanpa_kolom_tugas_rangkap(): void
     {
-        $isi = file_get_contents(database_path('sql/'.$file));
-        $tanpaKomentar = preg_replace('/^\s*--.*$/m', '', $isi);
-        foreach (array_filter(array_map('trim', explode(';', $tanpaKomentar))) as $perintah) {
-            if (! str_starts_with(strtoupper($perintah), 'ALTER')) {
-                DB::statement($perintah);
-            }
-        }
+        $isi = file_get_contents(database_path('sql/struktur-dan-data-tetap.sql'));
+        // Batas yang disepakati: HK murni 10 poin, multi-role 5 poin
+        $this->assertMatchesRegularExpression("/VALUES \('hk_max_workload','10',/", $isi);
+        $this->assertMatchesRegularExpression("/VALUES \('hk_max_workload_multirole','5',/", $isi);
 
-        return $isi;
-    }
-
-    public function test_BB08_file_sql_mengganti_settings_lama_dan_mengosongkan_batas_yang_sama_dengan_otomatis(): void
-    {
-        // Keadaan setelah versi pertama file SQL: multi-role 3 dan settings rangkap
-        $this->setting('hk_max_workload_multirole', '3');
-        DB::table('settings')->insert(['setting_key' => 'hk_max_workload_rangkap', 'value' => '2', 'type' => 'decimal']);
-        $this->jalankanSql('2026-10-13-batas-beban-hk.sql');
-        $this->assertSame(['hk_max_workload' => '4', 'hk_max_workload_multirole' => '2'],
-            DB::table('settings')->where('setting_key', 'like', 'hk_max_workload%')->orderBy('setting_key')->pluck('value', 'setting_key')->all());
-
-        foreach ([[self::ANTO, '2026-10-06', 2], [self::ANTO, '2026-10-07', 3], [self::RAHMAT, '2026-10-06', 4], [self::RAHMAT, '2026-10-07', 2]] as [$id, $tgl, $batas]) {
-            DB::table('staff_availabilities')->insert(['user_id' => $id, 'work_date' => $tgl, 'is_available' => 1, 'max_workload' => $batas]);
-        }
-        $isi = $this->jalankanSql('2026-10-13-hapus-tugas-rangkap.sql');
-        $this->assertSame(['9 2026-10-06 -', '9 2026-10-07 3.00', '6 2026-10-06 -', '6 2026-10-07 2.00'],
-            DB::table('staff_availabilities')->orderByDesc('user_id')->orderBy('work_date')->get()
-                ->map(fn ($r) => "{$r->user_id} {$r->work_date} ".($r->max_workload ?? '-'))->all());
-
-        // Kolom secondary_duty dihapus oleh file SQL dan sudah tidak ada di skema
-        $this->assertStringContainsString('ALTER TABLE staff_availabilities DROP COLUMN IF EXISTS secondary_duty;', $isi);
+        // Tugas rangkap dibaca dari peran: kolom secondary_duty tidak ada di skema maupun di file struktur
+        $this->assertStringNotContainsString('secondary_duty', $isi);
+        $this->assertStringNotContainsString('secondary_duty', file_get_contents(database_path('sql/struktur.sql')));
         $this->assertFalse(Schema::hasColumn('staff_availabilities', 'secondary_duty'));
     }
 
     /* ---------------- Skenario demo: mode lama dan mode rasio ---------------- */
 
-    /** Urutan staf Rahmat, Rina, Anto, Dewi; Anto dan Dewi multi-role (batas 2), Rahmat HK murni (4), Rina (dan staf uji) tidak hadir; urutan prioritas 207, 109, 114, 101, 102. */
+    /** Urutan staf Rahmat, Rina, Anto, Dewi; Anto dan Dewi multi-role (batas 5), Rahmat HK murni (10), Rina (dan staf uji) tidak hadir; urutan prioritas 207, 109, 114, 101, 102. */
     private function skenarioDemo(bool $rasio): array
     {
         config(['housekeeping.greedy_rasio' => $rasio]);
@@ -229,7 +207,7 @@ class SmartCleaningBatasBebanTest extends TestCase
         $this->assertSame(['207', '109', '114', '101', '102'], $urutan, 'Urutan prioritas skenario');
         $this->assertSame([], $u['belum']);
         $batas = $u['staf']->keyBy('id');
-        $this->assertSame([2.0, 2.0, 4.0], [$batas[self::ANTO]['batas'], $batas[self::DEWI]['batas'], $batas[self::RAHMAT]['batas']]);
+        $this->assertSame([5.0, 5.0, 10.0], [$batas[self::ANTO]['batas'], $batas[self::DEWI]['batas'], $batas[self::RAHMAT]['batas']]);
         $this->assertSame(['F&B', 'F&B', null, null], [$batas[self::ANTO]['rangkap'], $batas[self::DEWI]['rangkap'], $batas[self::RAHMAT]['rangkap'], $batas[self::RINA]['rangkap']]);
         // Tidak ada staf yang melewati batas efektifnya
         foreach ($u['staf'] as $s) {
@@ -266,12 +244,12 @@ class SmartCleaningBatasBebanTest extends TestCase
         $this->assertSame(['207', '109'], $this->kamar($u, self::RAHMAT));
         $this->assertSame(['114'], $this->kamar($u, self::ANTO));
         $this->assertSame(['101', '102'], $this->kamar($u, self::DEWI));
-        $this->assertSame([0.5, 0.5, 0.5], [$u['rasio'][self::RAHMAT], $u['rasio'][self::ANTO], $u['rasio'][self::DEWI]]);
+        $this->assertSame([0.2, 0.2, 0.2], [$u['rasio'][self::RAHMAT], $u['rasio'][self::ANTO], $u['rasio'][self::DEWI]]);
 
         // Setelah disimpan, halaman Pembagian Tugas menampilkan persentase beban dan sumber batas tiap staf, dalam urutan yang sama
         app(PembagianTugasService::class)->simpan($this->akun('manager'), today());
         $this->actingAs($this->akun('manager'))->get(route('staf.housekeeping.pembagian'))->assertOk()
-            ->assertSee('/ 4 poin')->assertSee('/ 2 poin')->assertSee('50%')->assertSee('multi-role')->assertSee('HK murni')
+            ->assertSee('/ 10 poin')->assertSee('/ 5 poin')->assertSee('20%')->assertSee('multi-role')->assertSee('HK murni')
             ->assertSee('rangkap: F&B')->assertSeeInOrder(self::NAMA_URUT);
     }
 

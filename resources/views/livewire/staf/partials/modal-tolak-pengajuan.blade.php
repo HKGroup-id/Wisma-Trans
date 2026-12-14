@@ -109,7 +109,7 @@
 
             {{-- Alasan: pilihan cepat, isian dengan penghitung, bantuan, pratinjau WhatsApp --}}
             <div>
-                <label for="alasan-tolak" class="wt-field-label mb-2 block">Alasan penolakan <span class="text-status-dirty" aria-hidden="true">*</span><span class="sr-only">(wajib)</span></label>
+                <label for="alasan-tolak" class="wt-field-label mb-2 block">Alasan penolakan <x-tanda-wajib /></label>
                 <div class="mb-2.5 flex flex-wrap gap-1.5" role="group" aria-label="Pilihan cepat alasan">
                     {{-- Gaya aktif lewat aria-pressed (bukan :class) agar tetap benar setelah morph Livewire --}}
                     {{-- Aktif hanya selama isian sama persis dengan templat chip itu --}}
@@ -128,7 +128,7 @@
                 </div>
                 <div class="relative">
                     <textarea id="alasan-tolak" x-ref="alasan" wire:model="alasan" x-on:blur="disentuh = true" rows="4" maxlength="{{ $maks }}" :readonly="menolak"
-                              placeholder="Tuliskan alasan yang jelas dan sopan untuk narahubung" aria-describedby="alasan-bantuan alasan-galat" required
+                              placeholder="Tuliskan alasan yang jelas dan sopan untuk narahubung" aria-describedby="alasan-bantuan alasan-galat" aria-required="true"
                               @class(['wt-input min-h-[104px] resize-y pb-6', 'is-invalid' => $errors->has('alasan')])
                               :class="disentuh && panjang < {{ $min }} && 'is-invalid'"></textarea>
                     <span class="pointer-events-none absolute bottom-1.5 right-3 text-[11px] tabular-nums text-ink-500" :class="panjang >= {{ $maks }} && 'text-status-dirty'"

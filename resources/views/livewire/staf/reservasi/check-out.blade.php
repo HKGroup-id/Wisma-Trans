@@ -27,7 +27,7 @@
             <input type="search" wire:model.live.debounce.400ms="cari" placeholder="Nomor kamar, kode, atau nama" class="wt-input pl-9">
         </label>
         <span class="text-[13px] text-ink-500">{{ $jumlahTamu }} reservasi menginap · batas check-out pukul {{ $jamKeluar }} WITA</span>
-        <span wire:poll.60s class="ml-auto text-[12px] text-ink-500">Diperbarui {{ now()->format('H.i') }} WITA</span>
+        <x-staf.pantau :jalan="$pantauJalan" class="ml-auto text-[12px] text-ink-500" />
     </div>
 
     @if ($jumlahTamu === 0)

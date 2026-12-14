@@ -7,6 +7,7 @@ use App\Livewire\Staf\Reservasi\PengajuanInstansi;
 use App\Models\Customer;
 use App\Models\Reservation;
 use App\Models\Service;
+use App\Services\Pelanggan\VerifikasiInstansi;
 use App\Services\Reservasi\ReservasiService;
 use App\Services\Reservasi\TambahanKamar;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -56,8 +57,12 @@ class InstansiLangsungTest extends TestCase
             ->set('jumlahKamarLangsung', (string) count($kamar))->set('kegiatanLangsung', 'Pemeliharaan jaringan')
             ->set('namaPj', 'Bagus Wicaksono')->set('hpPj', self::HP_PJ)->set('emailPj', 'bagus@pln.test')
             ->set('pilihan', 'baru')->set('namaBaru', $instansi)->set('alamatBaru', 'Jl. Andi Djemma No. 1, Palopo')
+            // Kredit: surat dilihat dan instansi diverifikasi di tempat (Institution::bolehKredit)
+            ->set('suratDilihat', true)->set('verifikasiDiTempat', true)->set('catatanDiTempat', 'Surat tugas dilihat langsung, PIC datang ke wisma')->set('picDiTempat', true)->set('catatanPicDiTempat', 'Surat tugas no. 12/2026 mencantumkan nama PIC')
             ->set('skema', 'due_after_checkout')->set('jatuhTempo', '7')
-            ->set('kamar', array_map(fn ($n) => (string) $this->kamar($n)->id, $kamar));
+            ->set('kamar', array_map(fn ($n) => (string) $this->kamar($n)->id, $kamar))
+            // Uang muka dibayar sekarang lewat transfer ke rekening wisma (bawaan "dibayar sekarang")
+            ->set('metode', 'bank_transfer')->set('bankPengirim', 'BRI')->set('namaPengirim', 'PT PLN UP3 Palopo');
     }
 
     public function test_IL1_manager_membuat_reservasi_instansi_langsung_terkonfirmasi_dan_bukti_terkirim(): void
@@ -75,7 +80,10 @@ class InstansiLangsungTest extends TestCase
         // Narahubung utama instansi baru dan skema tagih sama dengan persetujuan biasa
         $this->assertSame($r->customer_id, $r->institution->primary_contact_id);
         $this->assertSame([null, 'satu_nota', 7], [$r->billing_scheme, $r->service_billing_scheme, (int) $r->institution->due_days]);
-        $this->assertSame('Reservasi instansi langsung oleh '.$this->akun('manager')->name, $r->logs->where('status', 'confirmed')->last()?->note);
+        $this->assertSame('pending_payment', $r->logs->firstWhere('note', 'Reservasi instansi langsung oleh '.$this->akun('manager')->name)?->status);
+        // Uang muka dibayar di meja: tercatat sebagai uang muka, lalu terkonfirmasi
+        $this->assertEquals((float) $r->dp_amount_required, $r->dpDibayar());
+        $this->assertStringStartsWith('Uang muka Rp', (string) $r->logs->where('status', 'confirmed')->last()?->note);
 
         // Bukti pemesanan dikirim ke penanggung jawab seperti persetujuan biasa
         $wa = Http::recorded()->map(fn ($p) => $p[0])->filter(fn (Request $q) => str_contains((string) ($q['target'] ?? ''), substr(self::HP_PJ, 1)))
@@ -83,11 +91,15 @@ class InstansiLangsungTest extends TestCase
         $this->assertStringContainsString("*KODE BUKTI: {$r->kodeBukti()}*", (string) $wa);
 
         // Persetujuan biasa untuk tanggal dan tipe kamar yang sama menghasilkan tagihan kamar yang sama
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => 'PT PLN UP3 Palopo', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
+            'instansi' => 'PT PLN UP3 Palopo', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
             'masuk' => '2026-10-06', 'keluar' => '2026-10-08', 'jumlah' => 2, 'peserta' => 4,
         ])->assertRedirect();
         $biasa = Reservation::latest('id')->first();
+        $this->lampirkanSurat($biasa);
+        // Verifikasi dua tingkat: PIC lain dari instansi terverifikasi dikonfirmasi dulu sebelum kredit
+        app(VerifikasiInstansi::class)->konfirmasiPic($biasa->customer, $r->institution, 'telepon', 'Telepon 0474321456, bagian umum membenarkan', $this->akun('manager'));
         Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)->call('open', $biasa->id, 'setuju')
             ->set('instansi', (string) $r->institution_id)->set('pilihan', 'terdaftar')->set('instansi', (string) $r->institution_id)
             ->set('skema', 'due_after_checkout')->set('jatuhTempo', '7')
@@ -97,10 +109,15 @@ class InstansiLangsungTest extends TestCase
         $this->assertSame($biasa->rooms->sum(fn ($b) => (float) $b->price_per_night), $r->rooms->sum(fn ($b) => (float) $b->price_per_night));
         $this->assertSame([$biasa->billing_scheme, $biasa->service_billing_scheme], [$r->billing_scheme, $r->service_billing_scheme]);
 
-        // Daftar: tidak di tab Menunggu, ada di Sudah diputuskan dengan label Langsung
+        // Daftar: tidak di tab Menunggu, ada di Sudah terkonfirmasi dengan label Langsung
         $daftar = Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class);
         $daftar->assertDontSee($r->reservation_code);
-        $daftar->set('tab', 'diputuskan')->assertSeeHtmlInOrder([$r->reservation_code, 'data-lencana-langsung']);
+        $daftar->assertSee('Sudah terkonfirmasi')->assertDontSee('Sudah diputuskan');
+        $daftar->set('tab', 'diputuskan')->assertSeeHtmlInOrder([$r->reservation_code, 'Terkonfirmasi', 'data-lencana-langsung']);
+        // Pengajuan yang ditolak ada di tab yang sama dengan lencana statusnya
+        Reservation::whereKey($biasa->id)->update(['status' => 'rejected']);
+        Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)->set('tab', 'diputuskan')
+            ->assertSeeHtmlInOrder([$biasa->reservation_code, 'Ditolak']);
     }
 
     public function test_IL2_front_office_tidak_bisa_membuka_fitur_ini(): void
@@ -134,14 +151,16 @@ class InstansiLangsungTest extends TestCase
         Livewire::withQueryParams([]);
 
         // Reservasi instansi dari pengajuan biasa tetap wajib kode bukti
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => 'PT Vale Indonesia', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
+            'instansi' => 'PT Vale Indonesia', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
             'masuk' => '2026-10-06', 'keluar' => '2026-10-07', 'jumlah' => 1, 'peserta' => 2,
         ])->assertRedirect();
         $biasa = Reservation::latest('id')->first();
         Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)->call('open', $biasa->id, 'setuju')
-            ->set('pilihan', 'baru')->set('alamatBaru', 'Jl. Sorowako')->set('skema', 'due_after_checkout')->set('jatuhTempo', '7')
+            ->set('pilihan', 'baru')->set('alamatBaru', 'Jl. Sorowako')->set('skema', 'upfront')
             ->set('kamar', [(string) $this->kamar('109')->id])->call('setujui')->assertHasNoErrors();
+        $biasa = $this->bayarUangMukaInstansi($biasa);
         $this->assertTrue($biasa->fresh()->perluBukti());
         try {
             app(ReservasiService::class)->checkIn($biasa->fresh(), [], false, null, $this->akun('fo'));
@@ -177,7 +196,7 @@ class InstansiLangsungTest extends TestCase
         $k106 = $this->kamar('106')->id;
 
         // Panel muncul di bawah kamar terpilih; tanpa jumlah tamu kamar dianggap penuh: sarapan tambahan maks 1, 2 dengan extra bed
-        $lw = $this->formulir()->assertSeeHtmlInOrder(['data-kamar-bebas="106"', 'data-panel-tambahan', 'data-baris-tambahan="'.$k106.'"', 'Extra bed', 'Termasuk 2 orang'])
+        $lw = $this->formulir()->assertSeeHtmlInOrder(['data-kamar-bebas="106"', 'data-panel-tambahan', 'data-baris-tambahan="'.$k106.'"', 'Extra bed', 'Paling banyak 1 orang'])->assertDontSee('isi jumlah tamu')
             ->call('aturTambahan', $k106, 'sarapan', 3)->assertSet("tambahan.{$k106}", ['extra' => 0, 'sarapan' => 1])
             ->call('aturTambahan', $k106, 'extra', 1)->assertSet("tambahan.{$k106}", ['extra' => 1, 'sarapan' => 1])
             // 2 malam: (100.000 + 80.000) × 2 ikut total tagihan kamar
@@ -189,16 +208,21 @@ class InstansiLangsungTest extends TestCase
         $r = Reservation::latest('id')->first();
         $baris = $r->rooms()->where('room_id', $k106)->first();
         $this->assertSame(['extra' => 1, 'sarapan' => 1], app(TambahanKamar::class)->pilihan($baris));
+        // Uang muka dihitung dari nota termasuk extra bed dan sarapan tambahan
+        // Menginap 1 malam (tidak lebih dari 7): uang muka = seluruh nota (lunas di muka)
+        $this->assertEquals((float) $r->stayInvoice->total_amount, (float) $r->dp_amount_required);
+        $this->assertEquals((float) $r->dp_amount_required, $r->dpDibayar());
 
         // Setujui pengajuan biasa memakai panel yang sama
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => 'PT Vale Indonesia', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
+            'instansi' => 'PT Vale Indonesia', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
             'masuk' => '2026-10-06', 'keluar' => '2026-10-07', 'jumlah' => 1, 'peserta' => 2,
         ])->assertRedirect();
         $biasa = Reservation::latest('id')->first();
         $k108 = $this->kamar('108')->id;
         Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)->call('open', $biasa->id, 'setuju')
-            ->set('pilihan', 'baru')->set('alamatBaru', 'Jl. Sorowako')->set('skema', 'due_after_checkout')->set('jatuhTempo', '7')
+            ->set('pilihan', 'baru')->set('alamatBaru', 'Jl. Sorowako')->set('skema', 'upfront')
             ->set('kamar', [(string) $k108])->call('aturTambahan', $k108, 'extra', 1)->call('setujui')->assertHasNoErrors();
         $this->assertSame(['extra' => 1, 'sarapan' => 0], app(TambahanKamar::class)->pilihan($biasa->fresh()->rooms()->where('room_id', $k108)->first()));
     }

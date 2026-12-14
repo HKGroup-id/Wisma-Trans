@@ -14,9 +14,12 @@
     $potongan = (float) $f['nota']->sum('diskon');
     $halang = collect($f['penghalang'])->reject(fn ($p) => str_starts_with($p, 'Sisa tagihan'))->values();
     $namaNota = ['stay' => 'Nota kamar', 'service' => 'Nota layanan'];
+    // Laundry kamar yang keluar dan belum dikembalikan: kotak di atas, dan jendela konfirmasi sebelum check-out
+    $laundry = collect($f['laundry']);
+    $tanyaLaundry = $laundry->isNotEmpty() && ! $selesai;
 @endphp
 
-<div data-halaman-check-out>
+<div data-halaman-check-out x-data="{ tanyaLaundry: false }">
     <a href="{{ route('staf.check-out') }}" wire:navigate class="mb-3 inline-flex items-center gap-1 text-[13px] font-semibold text-clay-600 hover:text-clay-500 hover:no-underline" data-kembali-daftar>← Kembali ke daftar check-out</a>
 
     {{-- Kepala --}}
@@ -44,6 +47,32 @@
             @endif
         </div>
     </div>
+
+    {{-- Laundry yang belum dikembalikan ke tamu (bukan penghalang check-out) --}}
+    @if ($tanyaLaundry)
+        <section class="mb-5 rounded-xl border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.10)] p-4 text-[#7A520C]" role="status" data-laundry-belum-kembali>
+            <h3 class="m-0 mb-2 font-sans text-[14px] font-semibold normal-case tracking-normal">Masih ada laundry yang belum dikembalikan</h3>
+            <ul class="m-0 flex list-none flex-col gap-2 p-0 text-[13px]">
+                    @foreach ($laundry as $l)
+                        <li wire:key="ldr-co-{{ $l['id'] }}" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+                            <span class="min-w-0">
+                                <span class="font-semibold tabular-nums">{{ $l['kode'] }}</span>
+                                @if ($l['kamar'])<span> · Kamar {{ $l['kamar'] }}</span>@endif
+                                <span> · {{ $l['status'] }}</span>
+                                <span class="tabular-nums"> · {{ $rp($l['tagihan']) }} ({{ $l['bayar'] }})</span>
+                            </span>
+                            <span class="flex flex-wrap items-center gap-3">
+                                @if ($l['serahkan'] && $bolehSerahkan)
+                                    <button type="button" wire:click="serahkanLaundry({{ $l['id'] }})" wire:loading.attr="disabled" wire:target="serahkanLaundry({{ $l['id'] }})"
+                                            class="h-8 rounded-lg border border-[rgba(122,82,12,.35)] bg-white px-3 text-[12px] font-semibold text-[#7A520C] hover:bg-cream-100" data-serahkan-laundry>Tandai sudah diserahkan</button>
+                                @endif
+                                <a href="{{ $l['url'] }}" class="font-semibold text-clay-600 hover:underline">Buka laundry →</a>
+                            </span>
+                        </li>
+                    @endforeach
+                </ul>
+        </section>
+    @endif
 
     <div class="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start">
         {{-- Kolom kiri: rincian tagihan --}}
@@ -171,8 +200,8 @@
                                     </label>
                                     @if ($bebas[$b->id] ?? false)
                                         <div class="mt-2">
-                                            <x-staf.isian :nama="'alasan.'.$b->id" label="Alasan pembebasan (wajib)">
-                                                <input type="text" wire:model.blur="alasan.{{ $b->id }}" maxlength="150" placeholder="Contoh: menunggu jemputan, disetujui Manager" @class(['wt-input', 'is-invalid' => $errors->has('alasan.'.$b->id)])>
+                                            <x-staf.isian :nama="'alasan.'.$b->id" label="Alasan pembebasan" wajib>
+                                                <input type="text" wire:model.blur="alasan.{{ $b->id }}" maxlength="150" placeholder="Contoh: menunggu jemputan, disetujui Manager" aria-required="true" @class(['wt-input', 'is-invalid' => $errors->has('alasan.'.$b->id)])>
                                             </x-staf.isian>
                                         </div>
                                     @endif
@@ -183,10 +212,7 @@
                             <fieldset class="m-0 border-0 px-4 py-3 text-[13px] sm:px-5" data-keluar-awal>
                                 <legend class="float-left mb-1 w-full p-0 font-semibold">Check-out lebih awal</legend>
                                 <p class="m-0 mb-2 text-[12px] text-ink-500">{{ $awal->map(fn ($b) => 'Kamar '.$b->room?->room_number.' dipesan sampai '.$b->check_out_date->translatedFormat('j M'))->join(', ') }}.</p>
-                                <div class="flex flex-wrap gap-x-5 gap-y-2">
-                                    <label class="flex items-center gap-2"><input type="radio" wire:model.live="keluarAwal" value="dipakai" class="h-4 w-4 accent-brown-800" @disabled(! $bolehKelola)>Tagih malam yang dipakai</label>
-                                    <label class="flex items-center gap-2"><input type="radio" wire:model.live="keluarAwal" value="pesanan" class="h-4 w-4 accent-brown-800" @disabled(! $bolehKelola)>Tagih sesuai pesanan</label>
-                                </div>
+                                <p class="m-0 rounded bg-[rgba(232,172,69,.14)] px-3 py-2 text-[12px] text-[#7A520C]" data-keterangan-keluar-awal>Check-out lebih awal tetap dikenai tarif sesuai malam yang dipesan. Kamar dilepas dan bisa dijual lagi untuk malam sisanya.</p>
                             </fieldset>
                         @endif
                     </div>
@@ -233,14 +259,20 @@
                 {{-- Kelebihan bayar --}}
                 @foreach ($f['nota']->filter(fn ($n) => $n['lebih'] > 0 && $n['model']) as $kunci => $n)
                     <div wire:key="lebih-{{ $kunci }}" class="mt-3 flex flex-col gap-2 rounded-lg border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-3.5 py-3 text-[13px] text-[#7A520C]" role="status">
-                        <span class="font-semibold">Kembalikan {{ $rp($n['lebih']) }} ke tamu</span>
-                        @if ($bolehKelola)
+                        <span class="font-semibold">{{ $bolehRefund ? 'Kembalikan '.$rp($n['lebih']).' ke tamu' : 'Kelebihan bayar '.$rp($n['lebih']) }}</span>
+                        {{-- Pengembalian dana hanya Manager (process-refund); FO cukup tahu, dana masuk antrean saat check-out --}}
+                        @if ($bolehRefund)
                             <div class="flex flex-wrap gap-2">
-                                <select wire:model="metode" class="wt-input h-9 min-w-0 flex-1" aria-label="Metode pengembalian">
-                                    @foreach ($metodeBayar as $v => $l)<option value="{{ $v }}">{{ $l }}</option>@endforeach
-                                </select>
+                                <label class="min-w-0 flex-1">
+                                    <span class="wt-field-label mb-1 block">Metode pengembalian <x-tanda-wajib /></span>
+                                    <select wire:model="metode" class="wt-input h-9 w-full" aria-label="Metode pengembalian" aria-required="true">
+                                        @foreach ($metodeBayar as $v => $l)<option value="{{ $v }}">{{ $l }}</option>@endforeach
+                                    </select>
+                                </label>
                                 <button type="button" wire:click="kembalikan('{{ $kunci }}')" wire:loading.attr="disabled" class="h-9 rounded-lg border-0 bg-brown-800 px-4 text-xs font-bold text-cream-50 hover:bg-brown-900">Catat pengembalian</button>
                             </div>
+                        @else
+                            <span data-lebih-diproses-manager>Diproses Manager lewat antrean pengembalian dana (Keuangan › Pembayaran).</span>
                         @endif
                     </div>
                 @endforeach
@@ -293,6 +325,7 @@
                         @endforeach
                     </ul>
                     @error('ktp')<p class="m-0 mt-2 text-xs font-medium text-status-dirty" data-error>{{ $message }}</p>@enderror
+                    @error('laundry')<p class="m-0 mt-2 text-xs font-medium text-status-dirty" data-error>{{ $message }}</p>@enderror
                     @error('status')<p class="m-0 mt-2 rounded bg-[rgba(212,81,74,.08)] px-3 py-2 text-[13px] text-status-dirty" role="alert" data-error>{{ $message }}</p>@enderror
                     @foreach ($errors->getMessages() as $kunci => $pesan)
                         @if (str_starts_with($kunci, 'alasan.'))<p class="m-0 mt-2 text-xs font-medium text-status-dirty">{{ $pesan[0] }}</p>@endif
@@ -300,7 +333,7 @@
 
                     @if ($bolehKelola)
                         <div class="mt-4 max-lg:hidden">
-                            <button type="button" wire:click="checkOut" wire:loading.attr="disabled" wire:target="checkOut" @disabled(! $bolehCheckOut)
+                            <button type="button" @if ($tanyaLaundry) x-on:click="tanyaLaundry = true" @else wire:click="checkOut" @endif wire:loading.attr="disabled" wire:target="checkOut" @disabled(! $bolehCheckOut)
                                     class="h-12 w-full rounded-lg border-0 bg-clay-500 font-display text-[14px] font-bold text-cream-50 hover:bg-clay-600 disabled:cursor-not-allowed disabled:opacity-50" data-tombol-check-out>
                                 <span wire:loading.remove wire:target="checkOut">{{ $f['akhir'] ? 'Selesaikan check-out' : 'Check-out '.$dipilih->count().' kamar' }}</span><span wire:loading wire:target="checkOut">Memproses…</span>
                             </button>
@@ -324,12 +357,47 @@
                     <div class="text-[11px] text-ink-500">{{ $f['sisa'] > 0 ? 'Sisa tagihan' : ($f['piutang'] > 0 ? 'Masuk piutang' : 'Sisa tagihan') }}</div>
                     <div class="truncate font-display text-[17px] font-extrabold tabular-nums">{{ $rp($f['sisa'] > 0 ? $f['sisa'] : ($f['piutang'] > 0 ? $f['piutang'] : 0)) }}</div>
                 </div>
-                <button type="button" wire:click="checkOut" wire:loading.attr="disabled" wire:target="checkOut" @disabled(! $bolehCheckOut)
+                <button type="button" @if ($tanyaLaundry) x-on:click="tanyaLaundry = true" @else wire:click="checkOut" @endif wire:loading.attr="disabled" wire:target="checkOut" @disabled(! $bolehCheckOut)
                         class="h-11 flex-none rounded-lg border-0 bg-clay-500 px-6 font-display text-[14px] font-bold text-cream-50 hover:bg-clay-600 disabled:cursor-not-allowed disabled:opacity-50">
                     {{ $f['akhir'] ? 'Selesaikan check-out' : 'Check-out '.$dipilih->count().' kamar' }}
                 </button>
             </div>
             @if ($syarat)<p class="m-0 mt-1.5 truncate text-[11px] text-ink-500">{{ $syarat }}</p>@endif
+        </div>
+    @endif
+
+    {{-- Konfirmasi check-out bila masih ada laundry yang belum dikembalikan: wajib centang, check-out tetap boleh --}}
+    @if ($tanyaLaundry && $bolehKelola)
+        <div x-show="tanyaLaundry" x-cloak class="wt-modal fixed inset-0 z-[340] flex items-center justify-center p-4" x-on:keydown.escape.window="tanyaLaundry = false" data-konfirmasi-laundry>
+            <div x-on:click="tanyaLaundry = false" class="absolute inset-0 bg-[rgba(62,42,28,.44)]"></div>
+            <div role="dialog" aria-modal="true" aria-labelledby="konfirmasi-laundry-judul" class="wt-dialog relative w-[520px] max-w-full rounded-xl border border-cream-300 bg-white p-5 shadow-wt-lg sm:p-6">
+                <h3 id="konfirmasi-laundry-judul" class="m-0 font-sans text-[16px] font-semibold normal-case tracking-normal text-ink-900">Masih ada laundry yang belum dikembalikan</h3>
+                <div class="mt-3 rounded-lg bg-[rgba(232,172,69,.10)] p-3 text-[#7A520C]">
+                    <ul class="m-0 flex list-none flex-col gap-2 p-0 text-[13px]">
+                    @foreach ($laundry as $l)
+                        <li wire:key="ldr-konf-{{ $l['id'] }}" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+                            <span class="min-w-0">
+                                <span class="font-semibold tabular-nums">{{ $l['kode'] }}</span>
+                                @if ($l['kamar'])<span> · Kamar {{ $l['kamar'] }}</span>@endif
+                                <span> · {{ $l['status'] }}</span>
+                                <span class="tabular-nums"> · {{ $rp($l['tagihan']) }} ({{ $l['bayar'] }})</span>
+                            </span>
+                        </li>
+                    @endforeach
+                </ul>
+                </div>
+                <label class="mt-4 flex cursor-pointer items-start gap-2.5 text-[13px]">
+                    <input type="checkbox" wire:model="laundryDiberitahu" class="mt-0.5 h-4 w-4 flex-none accent-brown-800" data-centang-laundry>
+                    <span>{{ \App\Livewire\Staf\Reservasi\ProsesCheckOut::TEKS_LAUNDRY_DIBERITAHU }}</span>
+                </label>
+                <div class="mt-5 flex flex-wrap justify-end gap-2">
+                    <button type="button" x-on:click="tanyaLaundry = false" class="h-10 rounded-lg border border-cream-300 bg-white px-4 text-[13px] font-semibold text-brown-800 hover:bg-cream-100">Kembali</button>
+                    <button type="button" wire:click="checkOut" x-on:click="tanyaLaundry = false" :disabled="!$wire.laundryDiberitahu" wire:loading.attr="disabled" wire:target="checkOut"
+                            class="h-10 rounded-lg border-0 bg-clay-500 px-5 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600 disabled:cursor-not-allowed disabled:opacity-50" data-konfirmasi-check-out>
+                        {{ $f['akhir'] ? 'Selesaikan check-out' : 'Check-out '.$dipilih->count().' kamar' }}
+                    </button>
+                </div>
+            </div>
         </div>
     @endif
 </div>

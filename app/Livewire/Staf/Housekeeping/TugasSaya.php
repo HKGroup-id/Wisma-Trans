@@ -88,10 +88,9 @@ class TugasSaya extends Component
                 // Dimulai hari sebelumnya tetapi belum selesai: tetap tampil supaya bisa diselesaikan
                 ->orWhere(fn ($q) => $q->whereDate('task_date', '<', today()->toDateString())->where('status', 'in_progress')))
             ->whereHas('assignees', fn ($q) => $q->where('user_id', $saya->id))
-            ->get()
-            ->sortBy(fn ($t) => [in_array($t->status, ['completed', 'verified'], true) ? 1 : 0, $t->status === 'in_progress' ? 0 : 1,
-                $t->item?->priority_rank ?? 999, $t->id])
-            ->values();
+            ->get();
+        // Urutan memakai peringkat batch prioritas terbaru hari ini, sama dengan Pembagian Tugas
+        $tugas = PembagianTugasService::urutkan($tugas, $pembagian->peringkatTerbaru(today()));
 
         $kotor = $tugas->pluck('room')->filter(fn ($r) => $r->status->isDirty())->unique('id')->values();
         $s = $pembagian->staf(today())->firstWhere('id', $saya->id);

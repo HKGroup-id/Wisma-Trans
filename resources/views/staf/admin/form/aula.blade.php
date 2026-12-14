@@ -8,12 +8,12 @@
                      :url-kembali="route('staf.aula.index')" :url-simpan="$ubah ? route('staf.aula.update', $aula) : route('staf.aula.store')"
                      :metode="$ubah ? 'PUT' : 'POST'" :isi="$isi" :label-simpan="$ubah ? 'Simpan perubahan' : 'Simpan'">
     <x-staf.kartu-form judul="Informasi aula">
-        <x-staf.baris-form nama="name" label="Nama" bantuan="Nama ruangan yang tampil di halaman Aula.">
-            <input type="text" id="isian-name" name="name" x-model="isi.name" @input="hapus('name')" maxlength="80" class="{{ $isian }}" :class="pesan('name') && 'is-invalid'">
+        <x-staf.baris-form nama="name" label="Nama" wajib bantuan="Nama ruangan yang tampil di halaman Aula.">
+            <input type="text" id="isian-name" name="name" x-model="isi.name" @input="hapus('name')" maxlength="80" aria-required="true" class="{{ $isian }}" :class="pesan('name') && 'is-invalid'">
         </x-staf.baris-form>
-        <x-staf.baris-form nama="capacity" label="Kapasitas" bantuan="Jumlah peserta paling banyak.">
+        <x-staf.baris-form nama="capacity" label="Kapasitas" wajib bantuan="Jumlah peserta paling banyak.">
             <div class="relative">
-                <input type="number" id="isian-capacity" name="capacity" x-model="isi.capacity" @input="hapus('capacity')" min="1" max="5000"
+                <input type="number" id="isian-capacity" name="capacity" x-model="isi.capacity" @input="hapus('capacity')" min="1" max="5000" aria-required="true"
                        class="{{ $isian }} wt-tanpa-putar pr-16 tabular-nums" :class="pesan('capacity') && 'is-invalid'">
                 <span class="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[13px] text-[#8C7764]">orang</span>
             </div>

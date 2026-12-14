@@ -5,10 +5,8 @@ namespace App\Livewire\Staf\Layanan;
 use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Livewire\Staf\Layanan\Concerns\DetailPesanan;
 use App\Models\Service;
-use App\Services\Keuangan\PembayaranMidtrans;
 use App\Services\Layanan\PesananMakananService;
 use App\Services\Notifikasi\NotifikasiLayanan;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use Livewire\Component;
@@ -96,7 +94,6 @@ class PapanPesanan extends Component
             'batas' => PesananMakananService::batasTunggu(),
             'selesaiHariIni' => PesananMakananService::query()->where('status', 'delivered')->whereDate('updated_at', today())->count(),
             'menuHabis' => Service::menuKafe()->where('is_sold_out', true)->orderBy('name')->get(),
-            'perluRefund' => PembayaranMidtrans::jumlahPerluRefund(Auth::user()),
             'bolehKelola' => Gate::allows('manage-fnb'),
             ...$this->dataDetail(),
         ])->layout('components.layouts.staf', ['title' => 'Papan Pesanan']);

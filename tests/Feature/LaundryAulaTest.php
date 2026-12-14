@@ -11,13 +11,14 @@ use App\Livewire\Tamu\SewaAula;
 use App\Models\Customer;
 use App\Models\Hall;
 use App\Models\HallBooking;
-use App\Models\Institution;
 use App\Models\Reservation;
 use App\Models\Service;
 use App\Models\ServiceOrder;
-use App\Models\User;
 use App\Services\Keuangan\PembayaranMidtrans;
+use App\Services\Layanan\AulaService;
+use App\Services\Layanan\LaundryService;
 use App\Services\Reservasi\ReservasiService;
+use App\Support\InfoLaundry;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -27,6 +28,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\Concerns\DataContohWisma;
 use Tests\TestCase;
@@ -68,6 +70,7 @@ class LaundryAulaTest extends TestCase
         $r = app(ReservasiService::class)->buatLangsung(Customer::create(['full_name' => 'Hasan Basri', 'phone' => '081322006677']),
             CarbonImmutable::parse('2026-10-06'), CarbonImmutable::parse('2026-10-08'), [$this->kamar('104')->id], $fo);
         Carbon::setTestNow('2026-10-06 15:00:00');
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         app(ReservasiService::class)->checkIn($r, [], false, null, $fo);
 
         return $r->fresh();
@@ -75,6 +78,7 @@ class LaundryAulaTest extends TestCase
 
     public function test_L01_tamu_luar_bayar_setelah_ditimbang_minimal_dua_kg(): void
     {
+        $this->pastikanTamuMasuk();
         Livewire::test(PesanLaundry::class)
             ->set('jenis', 'luar')->set('nama', 'Lukas Wibowo')->set('hp', '085211008899')->set('perkiraan', '3')
             ->call('kirim')->assertHasNoErrors()->assertRedirect();
@@ -110,9 +114,14 @@ class LaundryAulaTest extends TestCase
         $belum = app(ReservasiService::class)->buatLangsung(Customer::create(['full_name' => 'Dian Permata', 'phone' => '081388776655']),
             CarbonImmutable::parse('2026-10-20'), CarbonImmutable::parse('2026-10-21'), [$this->kamar('105')->id], $this->akun('fo'));
 
+        // Nomor WhatsApp pemesan sudah dikonfirmasi (diuji tersendiri di VerifikasiHpTest)
+        $this->konfirmasiHp($r);
+        $this->konfirmasiHp($belum);
         // Reservasi terkonfirmasi (belum check-in): laundry baru tersedia setelah check-in
+        $this->pastikanTamuMasuk();
         Livewire::withQueryParams(['reservasi' => $belum->reservation_code, 't' => $belum->access_token])->test(PesanLaundry::class)
             ->assertSee('Laundry bisa dipesan setelah check-in.')->assertDontSee('Kamar 105');
+        $this->pastikanTamuMasuk();
         Livewire::withQueryParams(['reservasi' => $r->reservation_code, 't' => strtolower($r->access_token)])->test(PesanLaundry::class)
             ->assertHasNoErrors()->assertSee('Kamar 104')
             ->set('tagih', 'kamar')->set('catatan', 'Pisahkan pakaian putih')
@@ -142,8 +151,9 @@ class LaundryAulaTest extends TestCase
         $o = ServiceOrder::sole();
         $this->assertSame(['in_progress', 60000.0], [$o->status, (float) $o->invoice->total_amount]);
 
-        $fo->call('open', $o->id)->call('siap')->call('serahkan')->assertHasErrors('status');
-        $fo->call('bayarTunai')->call('serahkan')->assertHasNoErrors();
+        // Bayar dulu, baru dicuci: belum dibayar tidak bisa ditandai siap
+        $fo->call('open', $o->id)->assertSee(LaundryService::TEKS_BELUM_DIBAYAR)->call('siap')->assertHasErrors('status');
+        $fo->call('bayarTunai')->call('siap')->call('serahkan')->assertHasNoErrors();
         $this->assertSame(['delivered', 'paid'], [$o->fresh()->status, $o->fresh()->invoice->status]);
         $this->assertDatabaseHas('payments', ['invoice_id' => $o->invoice_id, 'method' => 'cash', 'received_by' => $this->akun('fo')->id, 'amount' => 60000]);
 
@@ -152,7 +162,8 @@ class LaundryAulaTest extends TestCase
 
     private function ajukan(string $tanggal, string $mulai, string $selesai, string $hp = '081244556677'): mixed
     {
-        return Livewire::test(SewaAula::class)
+        // Pengajuan aula wajib masuk akun tamu
+        return Livewire::actingAs($this->akun('customer'))->test(SewaAula::class)
             ->set('tanggal', $tanggal)->set('jamMulai', $mulai)->set('jamSelesai', $selesai)
             ->set('peserta', '120')->set('keperluan', 'Syukuran keluarga')->set('instansi', '')
             ->set('nama', 'Abdul Rahman')->set('hp', $hp)->call('kirim');
@@ -185,15 +196,29 @@ class LaundryAulaTest extends TestCase
         $this->ajukan('2026-10-17', '18:00', '22:00')->assertHasNoErrors()->assertSee('Pengajuan HB-0001 terkirim');
         $b = HallBooking::sole();
         $this->assertSame(['pending', 0.0, 120], [$b->status, (float) $b->rental_price, $b->participant_count]);
-        Http::assertSent(fn (Request $q) => str_starts_with($q['message'], "*SEWA AULA · HB-0001*\nHalo Abdul, pengajuan sewa aula Anda sudah kami terima.")
-            && str_contains($q['message'], "Aula: Aula Utama\nJadwal: Sab, 17 Okt 2026 pukul 18.00–22.00 WITA"));
+        Http::assertSent(fn (Request $q) => str_starts_with($q['message'], "*SEWA AULA · HB-0001*\nHalo Abdul, pengajuan sewa Aula Utama untuk Sab, 17 Okt 2026 · acara 18.00–22.00 WITA sudah kami terima.")
+            && str_contains($q['message'], 'Manager kami akan menghubungi Anda paling lambat Jum, 9 Okt 2026 pukul 10.00 WITA untuk menyepakati harga.')
+            && str_contains($q['message'], "Aula: Aula Utama\nJadwal: Sab, 17 Okt 2026 · acara 18.00–22.00 WITA"));
 
         $this->ajukan('2026-10-17', '21:00', '23:00', '082199887766')->assertHasErrors('mulai');
-        $this->ajukan('2026-10-17', '22:00', '23:30', '082199887766')->assertHasNoErrors();
-        Livewire::test(SewaAula::class)->set('tanggal', '2026-10-17')->set('peserta', '200')->set('keperluan', 'Rapat')
+        // Aula per hari penuh: tanggal yang sama selalu bentrok, tanggal lain boleh
+        $this->ajukan('2026-10-18', '22:00', '23:30', '082199887766')->assertHasNoErrors();
+        Livewire::actingAs($this->akun('customer'))->test(SewaAula::class)->set('tanggal', '2026-10-17')->set('peserta', '200')->set('keperluan', 'Rapat')
             ->set('nama', 'Abdul Rahman')->set('hp', '081244556677')->set('jamMulai', '08:00')->set('jamSelesai', '10:00')
             ->call('kirim')->assertHasErrors(['peserta']);
         $this->assertSame(2, HallBooking::count());
+
+        // Tamu belum masuk: isian disimpan sebagai draf dan jendela masuk dibuka; setelah masuk isian dipulihkan
+        auth()->logout();
+        Livewire::test(SewaAula::class)->assertSee('data-buka-masuk-otomatis', false)
+            ->set('tanggal', '2026-10-25')->set('jamMulai', '09:00')->set('jamSelesai', '12:00')->set('peserta', '40')
+            ->set('keperluan', 'Arisan keluarga')->set('nama', 'Abdul Rahman')->set('hp', '081244556677')
+            ->call('kirim')->assertDispatched('buka-akun');
+        $this->assertSame(2, HallBooking::count());
+        Livewire::actingAs($this->akun('customer'))->test(SewaAula::class)
+            ->assertSet('dipulihkan', true)->assertSet('tanggal', '2026-10-25')->assertSet('keperluan', 'Arisan keluarga')
+            ->assertSee('Isian Anda sudah dipulihkan')->call('kirim')->assertHasNoErrors();
+        $this->assertSame(3, HallBooking::count());
     }
 
     public function test_A02_harga_usulan_lalu_manager_menyetujui_dengan_nota_atau_menolak(): void
@@ -201,19 +226,20 @@ class LaundryAulaTest extends TestCase
         $this->ajukan('2026-10-17', '18:00', '22:00');
         $b = HallBooking::sole();
 
+        // Tanpa harga usulan FO: hanya Manager yang menyetujui dengan harga akhir
         Livewire::actingAs($this->akun('fo'))->test(PemesananAula::class)
-            ->call('open', $b->id)->call('mulai', 'harga')->set('harga', '1200000')->call('simpanHarga')->assertHasNoErrors()
-            ->call('mulai', 'setuju')->assertForbidden();
-        $this->assertSame(1200000.0, (float) $b->fresh()->rental_price);
+            ->call('open', $b->id)->call('mulai', 'setuju')->assertForbidden();
+        $this->assertSame(0.0, (float) $b->fresh()->rental_price);
 
         Livewire::actingAs($this->akun('manager'))->test(PemesananAula::class)
-            ->call('open', $b->id)->call('mulai', 'setuju')->assertSet('harga', '1200000')->assertSet('tagih', 'perorangan')
-            ->call('setujui')->assertHasNoErrors();
+            ->call('open', $b->id)->call('mulai', 'setuju')->assertSet('harga', '')->assertSet('tagih', 'langsung')
+            ->set('harga', '1200000')->call('setujui')->assertHasNoErrors();
         $b->refresh();
         $this->assertSame('confirmed', $b->status);
         $this->assertSame(['hall', 1200000.0, '2026-10-16'], [$b->invoice->invoice_type, (float) $b->invoice->total_amount, $b->invoice->due_date->toDateString()]);
-        Http::assertSent(fn (Request $q) => str_contains($q['message'], 'sewa aula Anda terkonfirmasi.') && str_contains($q['message'], 'Harga sewa: Rp1.200.000')
-            && preg_match('/\nNota INV\/[0-9\/]+ \(PDF\):\nhttp\S+\/nota\//', $q['message']));
+        Http::assertSent(fn (Request $q) => str_contains($q['message'], 'sudah disetujui dengan harga Rp1.200.000.')
+            && str_contains($q['message'], 'Mohon bayar uang muka Rp600.000 paling lambat Jum, 9 Okt 2026 pukul 12.00 WITA. Sisanya Rp600.000 paling lambat Jum, 16 Okt 2026 pukul 12.00 WITA.')
+            && str_contains($q['message'], "Bayar online:\n".url('/aula/pesanan/'.$b->booking_code)));
 
         $this->ajukan('2026-10-24', '09:00', '12:00', '082199887766');
         $lain = HallBooking::latest('id')->first();
@@ -226,17 +252,21 @@ class LaundryAulaTest extends TestCase
 
     public function test_A03_sewa_aula_instansi_ditagihkan_bersama_tagihan_instansi(): void
     {
-        $vale = Institution::create(['code' => 'VALE', 'name' => 'PT Vale Indonesia Tbk', 'default_billing_scheme' => 'monthly_fixed_date', 'billing_day' => 25]);
-        Livewire::test(SewaAula::class)->set('tanggal', '2026-10-09')->set('jamMulai', '08:00')->set('jamSelesai', '16:00')
+        // Instansi tanpa reservasi yang mencakup tanggal acara: bayar langsung (nota aula sendiri), tidak ada lagi tagihan instansi
+        Livewire::actingAs($this->akun('customer'))->test(SewaAula::class)->set('tanggal', '2026-10-09')->set('jamMulai', '08:00')->set('jamSelesai', '16:00')
             ->set('peserta', '80')->set('keperluan', 'Pelatihan keselamatan kerja')->set('instansi', 'PT Vale Indonesia Tbk')
             ->set('nama', 'Andi Saputra')->set('hp', '081255500001')->call('kirim')->assertHasNoErrors();
         $b = HallBooking::sole();
 
         Livewire::actingAs($this->akun('manager'))->test(PemesananAula::class)
-            ->call('open', $b->id)->call('mulai', 'setuju')->assertSet('tagih', 'instansi')
-            ->set('harga', '1500000')->set('instansi', (string) $vale->id)->call('setujui')->assertHasNoErrors();
+            ->call('open', $b->id)->call('mulai', 'setuju')->assertSet('tagih', 'langsung')->assertDontSee('data-pilih-tagih-aula', false)
+            ->set('harga', '1500000')->call('setujui')->assertHasNoErrors();
         $b->refresh();
-        $this->assertSame(['confirmed', null, $vale->id], [$b->status, $b->invoice_id, $b->customer->institution_id]);
+        // Disetujui 6 Okt untuk acara 9 Okt: batas uang muka jatuh H-1 atau sesudahnya, jadi langsung lunas H-1 pukul 12.00
+        $j = AulaService::jadwalBayar($b);
+        $this->assertSame(['confirmed', null, 'mendadak', 1500000.0, '2026-10-08 12:00'],
+            [$b->status, $b->reservation_id, $j['skema'], $j['nominal'], $j['batas']->format('Y-m-d H:i')]);
+        Http::assertSent(fn (Request $q) => str_contains($q['message'], 'Mohon lunasi Rp1.500.000 paling lambat Kam, 8 Okt 2026 pukul 12.00 WITA.'));
     }
 
     public function test_A03b_data_penanggung_jawab_tidak_diisi_otomatis(): void
@@ -252,8 +282,8 @@ class LaundryAulaTest extends TestCase
         $this->actingAs($this->akun('hk'))->get(route('staf.aula-pemesanan'))->assertForbidden();
         Livewire::actingAs($this->akun('fo'))->test(KalenderAula::class)->assertSee('Oktober 2026')->assertSee('18.00 · Syukuran keluarga');
 
-        $this->get(route('kontak'))->assertOk()->assertSee('Pertanyaan umum')
-            ->assertSee('Check-in mulai pukul 14.00 WITA')->assertSee('Tanya lewat WhatsApp');
+        $this->get(route('kontak'))->assertOk()->assertSee('Pertanyaan yang sering ditanyakan')
+            ->assertSee('Check-in mulai pukul 14.00 WITA')->assertSee('Buka WhatsApp');
         // Jadwal pemesanan lain tidak ditampilkan ke tamu
         $this->get(route('aula'))->assertOk()->assertSee('Rp1.000.000')->assertDontSee('18.00–22.00');
         $this->get(route('laundry'))->assertOk()->assertSee('Rp15.000');
@@ -264,7 +294,7 @@ class LaundryAulaTest extends TestCase
         // Halaman informasi: tanpa formulir, tombol menuju halaman formulir
         $this->get(route('aula'))->assertOk()->assertSee(route('aula.ajukan'))
             ->assertDontSee('wire:submit="kirim"', false)->assertDontSee('Nama atau jenis acara')->assertDontSee('data-tawar-akun', false);
-        $this->get(route('laundry'))->assertOk()->assertSee(route('laundry.pesan'))->assertSee('Minimal 2 kg per pesanan')
+        $this->get(route('laundry'))->assertOk()->assertSee(route('laundry.pesan'))->assertSee('Cucian di bawah 2 kg tetap dihitung 2 kg.')
             ->assertDontSee('wire:submit="kirim"', false)->assertDontSee('Kode kamar');
 
         // Halaman formulir: formulir, ringkasan singkat, dan tautan kembali ke informasi
@@ -280,24 +310,25 @@ class LaundryAulaTest extends TestCase
 
     public function test_A09_deskripsi_dari_database_dan_tiga_langkah_cara_sewa(): void
     {
-        // Deskripsi kartu aula dibaca dari halls.description
+        // Deskripsi aula (halls.description) tampil di formulir pengajuan; halaman informasi memakai judul dan paragraf tetap
         $this->aula->update(['description' => 'Ruang serbaguna untuk rapat, seminar, dan acara keluarga di jantung Malili.']);
 
         $this->get(route('aula'))->assertOk()
-            ->assertSee('Ruang serbaguna untuk rapat, seminar, dan acara keluarga di jantung Malili.')->assertDontSee('Aula serbaguna')
+            ->assertDontSee('Aula serbaguna')
             ->assertSee('data-cara-sewa', false)
-            ->assertSeeInOrder(['Cara sewa aula', '3 langkah mudah, tanpa bayar di muka',
+            ->assertSeeInOrder(['Cara sewa', 'Ajukan dulu, bayar setelah harga disepakati', 'Tanpa bayar di muka',
                 'Langkah 1', 'Isi formulir', 'Pilih tanggal, jam, dan jumlah peserta. Gratis, tanpa bayar di muka.',
-                'Langkah 2', 'Kami hubungi Anda', 'Staf menghubungi lewat WhatsApp untuk membahas kebutuhan acara dan harga.',
-                'Langkah 3', 'Jadwal dikunci', 'Setelah harga disepakati, nota dan konfirmasi jadwal dikirim ke WhatsApp Anda.',
-                'Mulai ajukan sewa', 'Ada pertanyaan? Tanya via WhatsApp'])
-            ->assertSee('href="'.route('aula.ajukan').'#ajukan-aula" class="wt-btn-primary h-12 px-8 text-xs tracking-[.1em] max-sm:w-full" data-mulai-ajukan', false)
+                'Langkah 2', 'Kami hubungi Anda', 'Manager kami menghubungi Anda lewat WhatsApp paling lambat 3×24 jam untuk menyepakati harga.',
+                'Langkah 3', 'Bayar uang muka', 'Setelah disetujui, bayar uang muka 50%. Tautan pembayaran kami kirim ke WhatsApp Anda.'])
+            // Catatan pelunasan/instansi dan tombol "Mulai ajukan sewa" di bawah kartu dihapus
+            ->assertDontSee('data-catatan-bayar-aula', false)->assertDontSee('Pemesan perorangan melunasi paling lambat sehari sebelum acara')
+            ->assertDontSee('Untuk instansi, tagihan bisa dikirim ke kantor')->assertDontSee('data-mulai-ajukan', false)->assertDontSee('Mulai ajukan sewa')
             ->assertSee('https://wa.me/6282292224111?text=', false)
             ->assertDontSee('Ajukan jadwal')->assertDontSee('Dihubungi staf')->assertDontSee('Jadwal terkonfirmasi');
 
         // Formulir: "tidak ada pembayaran sekarang" cukup sekali, dan anchor #ajukan-aula ada
         $form = $this->get(route('aula.ajukan'))->assertOk()->assertSee('id="ajukan-aula"', false)->getContent();
-        $this->assertSame(1, substr_count($form, 'Tidak ada pembayaran sekarang'));
+        $this->assertSame(1, substr_count($form, 'Belum ada pembayaran sekarang'));
     }
 
     public function test_A05_fnb_hanya_melihat_jadwal_aula_terkonfirmasi(): void
@@ -315,17 +346,17 @@ class LaundryAulaTest extends TestCase
         Livewire::actingAs($this->akun('fnb'))->test(PemesananAula::class)
             ->assertSet('tab', 'terkonfirmasi')
             ->assertSee('Jadwal acara yang sudah terkonfirmasi, untuk persiapan konsumsi.')->assertDontSee('Rundingkan harga')
-            ->assertDontSee('Menunggu (')->assertDontSee('Catat pemesanan')
+            ->assertDontSee('data-tab-aula="menunggu"', false)->assertDontSee('Catat pengajuan')
             ->assertSee($jadi->booking_code)->assertDontSee($menunggu->booking_code)
-            ->assertSee('Syukuran keluarga · 120 peserta')->assertSee('Abdul Rahman')
+            ->assertSee('Syukuran keluarga')->assertSee('120 peserta')->assertSee('Abdul Rahman')
             ->assertDontSee('Rp1.500.000')->assertDontSee('082199887766')
             ->set('tab', 'menunggu')->assertSet('tab', 'terkonfirmasi')
             ->call('open', $jadi->id)->assertSee('120 orang')
-            ->assertDontSee('Batalkan')->assertDontSee('Kabari penyewa (WhatsApp)')->assertDontSee('Nota PDF')->assertDontSee('Isi harga usulan')
+            ->assertDontSee('Batalkan')->assertDontSee('Kabari penyewa (WhatsApp)')->assertDontSee('Nota PDF')
             ->assertDontSee('Harga sewa')->assertDontSee('082199887766')->assertDontSee('Rp1.500.000');
 
         // Aksi ubah ditolak di server, bukan hanya disembunyikan
-        foreach ([['bukaBaru'], ['simpanBaru'], ['mulai', 'harga'], ['mulai', 'batal'], ['simpanHarga'], ['batalkan'], ['tandaiSelesai'], ['mulai', 'setuju']] as $aksi) {
+        foreach ([['bukaBaru'], ['simpanBaru'], ['mulai', 'batal'], ['batalkan'], ['mulai', 'setuju']] as $aksi) {
             Livewire::actingAs($this->akun('fnb'))->test(PemesananAula::class)->call('open', $jadi->id)->call(...$aksi)->assertForbidden();
         }
         $this->assertSame(['pending', 'confirmed'], [$menunggu->fresh()->status, $jadi->fresh()->status]);
@@ -337,33 +368,31 @@ class LaundryAulaTest extends TestCase
         Livewire::actingAs($this->akun('fnb'))->test(KalenderAula::class)
             ->assertSee('09.00 · Syukuran keluarga')->assertDontSee('18.00 · Syukuran keluarga')->assertDontSee('Menunggu persetujuan');
 
-        // FO tetap lengkap; staf FO + F&B tetap bisa mengubah
+        // FO melihat semua tab dan nomor penyewa, tetapi keputusan (catat, setujui, batalkan) hanya Manager
         Livewire::withQueryParams([])->actingAs($this->akun('fo'))->test(PemesananAula::class)
-            ->assertSet('tab', 'menunggu')->assertSee('Menunggu (1)')->assertSee('Catat pemesanan')->assertSee($menunggu->booking_code)
-            ->call('open', $menunggu->id)->assertSee('081244556677')->assertSee('Isi harga usulan')->assertSee('Batalkan');
+            ->assertSet('tab', 'menunggu')->assertSeeInOrder(['data-tab-aula="menunggu"', 'Menunggu', '1', 'data-tab-aula="terkonfirmasi"'], false)->assertDontSee('Catat pengajuan')->assertSee($menunggu->booking_code)
+            ->call('open', $menunggu->id)->assertSee('081244556677')->assertDontSee('Batalkan');
         Livewire::actingAs($this->akun('fo'))->test(KalenderAula::class)->assertSee('18.00 · Syukuran keluarga')->assertSee('Menunggu persetujuan');
-        $foFnb = User::where('email', 'sari@wismatrans.id')->firstOrFail();
-        Livewire::actingAs($foFnb)->test(PemesananAula::class)->assertSee('Catat pemesanan')
-            ->call('bukaBaru')->assertSet('formBaru', true)
-            ->call('open', $menunggu->id)->call('mulai', 'harga')->set('harga', '900000')->call('simpanHarga')->assertHasNoErrors();
-        $this->assertSame(900000.0, (float) $menunggu->fresh()->rental_price);
+        Livewire::actingAs($this->akun('fo'))->test(PemesananAula::class)->call('bukaBaru')->assertForbidden();
+        Livewire::actingAs($this->akun('manager'))->test(PemesananAula::class)->assertSee('Catat pengajuan')
+            ->call('bukaBaru')->assertSet('formBaru', true);
     }
 
     public function test_A06_tarif_aula_per_hari_di_beranda_halaman_aula_dan_form_staf(): void
     {
         // Tanpa baris pengaturan: kisaran bawaan Rp1.000.000–Rp2.500.000
         $this->get(route('home'))->assertOk()
-            ->assertSee('data-promo-aula', false)->assertSee('data-pengumuman-aula', false)
-            ->assertSee('Aula 75+ orang')->assertSee('Mulai dari')->assertSee('Rp1.000.000')->assertSee('/ hari · harga menyesuaikan acara')->assertDontSee('full day')
-            ->assertSee('Sound system')->assertSee('Proyektor')->assertSee('Konsumsi bisa dipesan terpisah, harganya menyesuaikan menu dan jumlah peserta.')->assertSee('Belum termasuk dekorasi')
+            ->assertSee('data-promo-aula', false)
+            ->assertSee('Aula 75+ orang')->assertSee('Mulai dari')->assertSee('Rp1.000.000')->assertSee('/ hari · harga disesuaikan dengan kebutuhan acara')->assertDontSee('full day')
+            ->assertSee('Sound system')->assertDontSee('Pengeras suara')->assertSee('Proyektor')->assertSee('Konsumsi bisa dipesan terpisah, harganya mengikuti menu dan jumlah peserta.')->assertSee('Belum termasuk dekorasi')
             ->assertDontSee('Aula 150 orang')->assertDontSee('Rp2.500.000');
 
         $this->get(route('aula'))->assertOk()
-            ->assertSeeInOrder(['Kapasitas', '75+', 'orang', 'Rapat · Seminar · Syukuran', 'Mulai', 'Rp1.000.000', '/ hari · harga menyesuaikan acara'])
+            ->assertSeeInOrder(['75+', 'orang', 'Mulai dari', 'Rp1.000.000', '/ hari', 'Harga disesuaikan dengan kebutuhan acara'])
             ->assertDontSee('Maks. 150 orang')->assertDontSee('Rp2.500.000')->assertDontSee('Full day')->assertDontSee('Bisa dipadukan dengan menginap')
-            ->assertSee('Kursi dan meja')->assertSee('Belum termasuk dekorasi')->assertSee('Konsumsi bisa dipesan terpisah, harganya menyesuaikan menu dan jumlah peserta.')
+            ->assertSee('Kursi dan meja')->assertSeeText('Belum termasuk dekorasi')->assertSeeText(Hall::CATATAN_HARGA)
             ->assertDontSee('meja, dan konsumsi')->assertDontSee('Sesuai kesepakatan');
-        Livewire::test(SewaAula::class)->assertSet('jamMulai', '08:00')->assertSet('jamSelesai', '17:00');
+        Livewire::test(SewaAula::class)->assertSet('jamMulai', '08:00')->assertSet('jamSelesai', '16:00');
         $this->get(route('aula.ajukan'))->assertOk()->assertSee('75+ orang · mulai Rp1.000.000 / hari')->assertDontSee('Rp2.500.000');
 
         // Harga dibaca dari Pengaturan, bukan tertulis di tampilan
@@ -376,11 +405,11 @@ class LaundryAulaTest extends TestCase
         $this->get(route('aula'))->assertSee('Rp1.200.000')->assertDontSee('Rp2.000.000');
         $this->get(route('aula.ajukan'))->assertSee('75+ orang · mulai Rp1.200.000 / hari')->assertDontSee('Rp2.000.000');
 
-        // Staf FO melihat patokan tarif saat mengisi harga usulan
+        // Manager melihat patokan tarif saat mengisi harga akhir
         $this->ajukan('2026-10-17', '08:00', '17:00');
-        Livewire::actingAs($this->akun('fo'))->test(PemesananAula::class)
-            ->call('open', HallBooking::sole()->id)->call('mulai', 'harga')
-            ->assertSee('Tarif: Rp1.200.000–Rp2.000.000 per hari (full day)');
+        Livewire::actingAs($this->akun('manager'))->test(PemesananAula::class)
+            ->call('open', HallBooking::sole()->id)->call('mulai', 'setuju')
+            ->assertSee('Kisaran Rp1.200.000–Rp2.000.000 per hari × 1 hari');
     }
 
     public function test_A07_semua_foto_aula_tampil_di_galeri_dan_foto_pertama_di_beranda(): void
@@ -397,7 +426,7 @@ class LaundryAulaTest extends TestCase
 
         $this->get(route('aula'))->assertOk()->assertSee('data-galeri-aula', false)
             ->assertSee('storage/aula/kelas.png')->assertSee('storage/aula/teater.png')->assertSee('storage/aula/meja_bundar.png')
-            ->assertSee('Foto Aula Utama 3')->assertSee('data-otomatis', false);
+            ->assertSee('Foto Aula Utama 3')->assertSee('Lihat 3 foto')->assertSee('data-lihat-foto-aula', false)->assertDontSee('data-otomatis', false);
         $this->get(route('home'))->assertSee('storage/aula/kelas.png')->assertDontSee('storage/aula/teater.png');
     }
 
@@ -406,13 +435,15 @@ class LaundryAulaTest extends TestCase
         $this->aula->update(['description' => 'Ruang serbaguna untuk rapat, seminar, dan acara keluarga di jantung Malili.']);
 
         $this->get(route('aula.ajukan'))->assertOk()
-            ->assertSee('Isi data acara Anda. Tidak ada pembayaran sekarang. Staf kami akan menghubungi Anda lewat WhatsApp untuk membahas kebutuhan dan harga.')
+            ->assertSee('Isi data acara Anda. Tanggal langsung kami tahan setelah pengajuan terkirim.')
             ->assertSee('Ruang serbaguna untuk rapat, seminar, dan acara keluarga di jantung Malili.')
-            ->assertSeeInOrder(['Tanggal mulai', 'Jam mulai', 'Jam selesai', 'Acara lebih dari satu hari', 'Tanggal berakhir',
+            ->assertSeeInOrder(['Tanggal mulai', 'Lebih dari satu hari', 'Tanggal berakhir', 'Jam mulai acara', 'Jam selesai acara',
                 'Perkiraan jumlah peserta', 'Jumlah orang', 'Nama atau jenis acara', 'Nama kegiatan di aula',
                 'Nama kontak', 'Nama yang akan kami hubungi', 'Nomor WhatsApp', '08xxxxxxxxxx',
                 'Email (opsional)', 'Untuk salinan konfirmasi', 'Instansi/perusahaan (opsional)', 'Isi bila acara atas nama instansi',
-                'Catatan tambahan (opsional)', 'Kebutuhan tambahan untuk acara Anda', 'Kirim pengajuan'])
+                'Catatan tambahan (opsional)', 'Kebutuhan tambahan untuk acara Anda',
+                'Belum ada pembayaran sekarang. Manager kami akan menghubungi Anda lewat WhatsApp paling lambat 3×24 jam untuk menyepakati harga. Setelah disetujui, Anda cukup membayar uang muka 50%.',
+                'Ajukan sewa aula'])
             ->assertDontSee('Tanggal acara')->assertDontSee('Acara selesai di hari lain')->assertDontSee('Nama penanggung jawab')
             ->assertDontSee('Kebutuhan lain')->assertDontSee('Isi jadwal dan kebutuhan acara Anda');
 
@@ -426,36 +457,136 @@ class LaundryAulaTest extends TestCase
         $this->assertSame(0, HallBooking::count());
     }
 
-    public function test_A11_halaman_laundry_berisi_cara_pesan_kalkulator_jenis_jam_tanya_jawab_dan_ajakan(): void
+    public function test_A11_halaman_laundry_tata_letak_baru_atas_dua_jalur_jenis_jam_tanya_jawab(): void
     {
         $halaman = $this->get(route('laundry'))->assertOk();
+        $html = $halaman->getContent();
 
-        // Cara pesan: empat langkah berikon
+        // Bagian atas tanpa banner kepala halaman; fakta harga dari layanan dan minimal LaundryService::MIN_KG (dt sebelum dd)
+        $halaman->assertDontSee('rgba(40,27,18,.55)', false)->assertSee('data-atas-laundry', false)
+            ->assertSeeInOrder(['Laundry kiloan', 'Cucian bersih dan rapi,', 'besok sudah kembali.',
+                'Cuci, kering, dan setrika. Tamu menginap cukup memesan dari kamar, dan tagihannya bisa digabung ke tagihan kamar. Tamu dari luar bisa mengantar cucian ke resepsionis.',
+                'per kg', 'Rp15.000', 'minimal pesanan', '2 kg', 'ke kamar Anda', 'Ambil &amp; antar', 'Pesan laundry', 'Tanya lewat WhatsApp'], false)
+            ->assertSee('https://wa.me/6282292224111?text=', false);
+
+        // Nota perkiraan: kalkulator Alpine yang sama (1–15 kg kelipatan 0,5, ditagih = max(min, berat)), tanpa penggeser
+        $halaman->assertSee('data-kalkulator-laundry', false)
+            ->assertSeeInOrder(['Nota perkiraan', 'Geser jumlah kg untuk menghitung', 'Berat cucian', 'aria-label="Kurangi berat"', 'aria-label="Tambah berat"',
+                '2 kg × Rp15.000', 'Rp30.000', 'Cuci + kering + setrika', 'Termasuk', 'Selesai', 'dalam 24 jam', 'Perkiraan', 'Rp30.000',
+                'Berat minimal 2 kg. Cucian di bawah 2 kg tetap dihitung 2 kg. Total akhir mengikuti hasil timbang di wisma.', 'Pesan 2 kg'], false)
+            ->assertSee('harga: 15000, min: 2, berat: 2', false)
+            ->assertSee("x-text=\"kg(ditagih) + ' × ' + rp(harga)\"", false)
+            ->assertSee('Math.min(15, Math.max(1, Math.round', false)
+            ->assertSee('lg:-rotate-2', false)->assertDontSee('type="range"', false);
+
+        // Cara pesan: dua jalur dari InfoLaundry, tombol tamu luar membuka formulir dengan jenis=luar
         $halaman->assertSee('data-cara-pesan', false)
-            ->assertSeeInOrder(['Cara pesan laundry', '4 langkah mudah',
-                'Langkah 1', 'Pesan', 'Isi formulir. Tamu menginap cukup pilih kamar; tamu luar isi nama dan WhatsApp.',
-                'Langkah 2', 'Serahkan cucian', 'Kami ambil ke kamar Anda, atau antar sendiri ke resepsionis.',
-                'Langkah 3', 'Ditimbang', 'Tagihan dihitung dari berat dan dikirim ke WhatsApp Anda.',
-                'Langkah 4', 'Selesai', 'Diantar ke kamar, atau diambil di resepsionis.']);
+            ->assertSeeInOrder(['Cara pesan', 'Pilih sesuai keadaan Anda',
+                'Sedang menginap', 'Pesan dari kamar, tanpa repot', 'Pesan dan pilih kamar', 'Cucian diambil ke kamar', 'Diantar kembali',
+                'Tagihkan ke kamar, atau bayar setelah ditimbang sebelum cucian dikerjakan.', 'Pesan dari kamar',
+                'Tamu dari luar', 'Antar sendiri ke resepsionis', 'Pesan dengan nama dan WhatsApp', 'Ditimbang, lalu dibayar', 'Dikerjakan setelah dibayar', 'Ambil di resepsionis',
+                'Bayar online lewat tautan, atau tunai/QRIS di resepsionis.', 'Pesan tamu luar']);
+        $this->assertMatchesRegularExpression('/href="'.preg_quote(route('laundry.pesan'), '/').'"[^>]*data-tombol-jalur="menginap"/s', $html);
+        $this->assertMatchesRegularExpression('/href="'.preg_quote(route('laundry.pesan', ['jenis' => 'luar']), '/').'"[^>]*data-tombol-jalur="luar"/s', $html);
+        Livewire::withQueryParams(['jenis' => 'luar'])->test(PesanLaundry::class)->assertSet('jenis', 'luar');
+        $this->assertFalse(defined(InfoLaundry::class.'::LANGKAH'));
 
-        // Kalkulator: harga dari layanan laundry (Rp15.000/kg) dan berat minimal LaundryService::MIN_KG (2 kg)
-        $halaman->assertSee('data-kalkulator-laundry', false)->assertSee('Hitung perkiraan biaya')
-            ->assertSee('harga: 15000, min: 2, berat: 2', false)->assertSee('Rp30.000')
-            ->assertSee('Minimal 2 kg per pesanan. Total akhir mengikuti hasil timbang di wisma.')
-            ->assertSee('type="range" min="1" max="15" step="0.5"', false);
-
-        // Jenis cucian, jam layanan, tanya jawab, dan ajakan penutup
+        // Jenis cucian (chip), jam layanan (kartu clay), dan tanya jawab
         $halaman->assertSeeInOrder(['Yang kami terima', 'Diterima', 'Kaos dan kemeja', 'Handuk dan sarung pribadi',
-            'Tidak diterima', 'Jas, blazer, dan pakaian dry clean', 'Selimut atau bed cover tebal', 'Ragu dengan pakaian Anda? Tanyakan dulu ke resepsionis.'])
-            ->assertSee('Penerimaan cucian')->assertSee('07.00–20.00 WITA')->assertSee('Pengantaran ke kamar')->assertSee('08.00–21.00 WITA')
-            ->assertSee('data-tanya-laundry', false)->assertSee('Berapa lama cucian selesai?')->assertSee('Apakah bisa layanan kilat?')
-            ->assertSee('aria-controls="jawab-laundry-1"', false)
-            ->assertSee('tunai di resepsionis sebelum cucian diambil')
-            ->assertSee('data-ajakan-laundry', false)->assertSee('Tinggal pesan, kami yang urus.')->assertSee('Pakaian bersih dan rapi untuk perjalanan Anda.')
-            ->assertSee('Tanya via WhatsApp')->assertSee('https://wa.me/6282292224111?text=', false);
+            'Tidak diterima', 'Jas, blazer, dan dry clean', 'Selimut atau bed cover tebal', 'Ragu dengan pakaian Anda? Tanyakan dulu ke resepsionis.',
+            'Jam layanan', 'Penerimaan cucian', 'Setiap hari', '07.00–18.00', 'Pengantaran ke kamar', '08.00–21.00', 'Semua jam dalam WITA.',
+            'Tanya jawab', 'Masih ada pertanyaan?', 'Tanya lewat WhatsApp', 'Berapa lama cucian selesai?', 'Berapa lama cucian disimpan?', 'Apakah bisa layanan kilat?'])
+            ->assertSee('data-tanya-laundry', false)->assertSee('aria-controls="jawab-laundry-1"', false)
+            ->assertSee('Cucian kami kerjakan setelah tagihan dibayar, kecuali Anda menginap dan memilih menagihkannya ke kamar.')
+            ->assertSee(InfoLaundry::BATAS_SIMPAN)
+            ->assertDontSee('data-ajakan-laundry', false);
+
+        // Dua tombol WhatsApp memakai logo hijau berisi (x-tamu.ikon whatsapp), bukan ds/icons/whatsapp.svg yang berwarna krem
+        $isi = Str::before(Str::after($html, '<main'), '<footer');
+        $this->assertStringNotContainsString('ds/icons/whatsapp.svg', $isi);
+        $this->assertSame(2, substr_count($isi, 'fill="#25D366"'));
+        $this->assertSame(2, preg_match_all('/fill="#25D366"[^>]*aria-hidden="true">\s*(?:\{\{--.*?--\}\}\s*)?<path[^>]*>\s*<\/svg>\s*Tanya lewat WhatsApp/s', $isi));
+        $halaman->assertSee('Jas, blazer, dan dry clean')->assertDontSee('dicuci kering');
+        // Nota perkiraan sedikit lebih turun di desktop, dengan jarak bawah sebelum Cara pesan
+        $this->assertStringContainsString('lg:translate-y-24', $html);
+        $this->assertStringContainsString('lg:pb-12" aria-labelledby="judul-laundry"', $html);
 
         // Semua tombol pesan menuju formulir laundry
-        $this->assertGreaterThanOrEqual(4, substr_count($halaman->getContent(), 'href="'.route('laundry.pesan').'"'));
+        $this->assertGreaterThanOrEqual(3, substr_count($html, 'href="'.route('laundry.pesan').'"'));
+    }
+
+    public function test_A13_laundry_tanpa_harga_struk_tidak_tampil(): void
+    {
+        DB::table('services')->where('category', 'laundry')->update(['is_active' => 0]);
+        $this->get(route('laundry'))->assertOk()->assertDontSee('data-kalkulator-laundry', false)->assertDontSee('Nota perkiraan')
+            ->assertSee('Pilih sesuai keadaan Anda');
+    }
+
+    public function test_A14_halaman_aula_tata_letak_baru_tanpa_kepala_halaman(): void
+    {
+        Storage::fake('public');
+        $foto = ['aula/a.png', 'aula/b.png', 'aula/c.png', 'aula/d.png', 'aula/e.png'];
+        foreach ($foto as $p) {
+            Storage::disk('public')->put($p, 'isi');
+        }
+        $this->aula->update(['photos' => $foto]);
+
+        $html = $this->get(route('aula'))->assertOk()
+            // Tanpa banner x-tamu.kepala-halaman
+            ->assertDontSee('rgba(40,27,18,.55)', false)->assertSee('data-atas-aula', false)
+            ->assertSeeInOrder(['data-galeri-aula', 'Lihat 5 foto', 'data-kapasitas-aula', '75+', 'orang',
+                'Sewa aula · Malili', 'Ruang serbaguna,', 'siap untuk acara Anda.',
+                'Rapat, pelatihan, syukuran, hingga acara keluarga di pusat kota Malili. Ajukan tanggal acara Anda, lalu staf kami akan menghubungi Anda.',
+                'data-harga-aula', 'Mulai dari', 'Rp1.000.000', '/ hari', 'Harga disesuaikan dengan kebutuhan acara', 'Ajukan sewa',
+                'Satu hari penuh', 'Tanpa uang muka saat mengajukan', 'Lunas paling lambat sehari sebelum acara', 'Ada pertanyaan? Tanya lewat WhatsApp'], false)
+            // Pita fasilitas: empat termasuk dan satu belum termasuk
+            ->assertSeeInOrder(['data-termasuk-aula', 'Termasuk', 'AC', 'Termasuk', 'Sound system', 'Termasuk', 'Kursi dan meja',
+                'Termasuk', 'Proyektor', 'data-belum-termasuk-aula', 'Belum termasuk', 'Belum termasuk <strong class="font-semibold text-ink-900">dekorasi</strong> dan <strong class="font-semibold text-ink-900">konsumsi</strong>. Konsumsi bisa dipesan terpisah'], false)
+            // Pita penutup
+            ->assertSeeInOrder(['data-ajakan-aula', 'Sudah punya tanggal acara?', 'Ajukan sekarang. Staf kami akan segera menghubungi Anda.', 'Ajukan sewa', 'Tanya lewat WhatsApp'], false)
+            ->getContent();
+        // Hanya "dekorasi" dan "konsumsi" pertama yang ditebalkan (teks di-escape dulu); "Konsumsi" di kalimat kedua biasa
+        $this->assertStringContainsString('<strong class="font-semibold text-ink-900">dekorasi</strong>', $html);
+        $this->assertStringContainsString('<strong class="font-semibold text-ink-900">konsumsi</strong>', $html);
+        $this->assertSame(2, substr_count(Str::after($html, 'data-belum-termasuk-aula'), '<strong class="font-semibold text-ink-900">'));
+        $this->assertStringNotContainsString('>Konsumsi</strong>', $html);
+        $this->assertStringNotContainsString('Pengeras suara', $html);
+        $this->assertStringContainsString(e(Hall::CATATAN_HARGA), strip_tags($html));
+
+        // Semua foto bisa dibuka di galeri layar penuh
+        foreach ($foto as $i => $p) {
+            $this->assertStringContainsString('Foto Aula Utama '.($i + 1), $html);
+        }
+        $this->assertSame(2, substr_count($html, 'href="'.route('aula.ajukan').'"')); // kartu harga + pita penutup
+
+        // Aula aktif kedua tampil sebagai kartu sederhana
+        Hall::create(['name' => 'Ruang Rapat Kecil', 'capacity' => 20, 'description' => 'Ruang rapat', 'is_active' => true]);
+        $this->get(route('aula'))->assertSee('data-aula-lain', false)->assertSeeInOrder(['data-aula-lain', 'Ruang Rapat Kecil', 'Hingga 20 orang', 'Ajukan sewa'], false);
+    }
+
+    /** Teks tamu yang terlihat (tanpa tag, skrip, dan gaya). */
+    private function teksTerlihat(string $html): string
+    {
+        return html_entity_decode(strip_tags(preg_replace('#<(script|style|template)\b.*?</\1>#s', '', $html)));
+    }
+
+    public function test_A15_istilah_baku_laundry_dan_aula_tanpa_dp_dan_h_1(): void
+    {
+        foreach ([route('laundry'), route('laundry.pesan'), route('aula'), route('aula.ajukan')] as $url) {
+            $teks = $this->teksTerlihat($this->get($url)->assertOk()->getContent());
+            $this->assertDoesNotMatchRegularExpression('/\bDP\b/', $teks, $url);
+            $this->assertDoesNotMatchRegularExpression('/\bH-1\b/', $teks, $url);
+            $this->assertDoesNotMatchRegularExpression('/1\s*[×x]\s*24/', $teks, $url);
+            $this->assertStringNotContainsString('tidak valid', $teks, $url);
+        }
+        // Aula: "uang muka" dan "sehari sebelum acara" di kartu harga
+        $this->get(route('aula'))->assertSee('Tanpa uang muka saat mengajukan')->assertSee('Lunas paling lambat sehari sebelum acara');
+        // Laundry: tagihan bisa digabung ke tagihan kamar, selesai dalam 24 jam
+        $this->get(route('laundry'))->assertSee('bisa digabung ke tagihan kamar')->assertSee('Selesai dalam 24 jam setelah tagihan dibayar.');
+        // Pesan galat formulir menjelaskan apa yang harus dilakukan
+        Livewire::test(PesanLaundry::class)->set('jenis', 'luar')->set('nama', 'Budi Santoso')->set('hp', '12')->call('kirim')
+            ->assertSee('Nomor WhatsApp belum benar. Gunakan format 08xxxxxxxxxx.');
+        Livewire::test(SewaAula::class)->set('hp', '12')->call('kirim')->assertSee('Nomor WhatsApp belum benar. Gunakan format 08xxxxxxxxxx.');
     }
 
     public function test_A12_catat_pemesanan_dan_detail_aula_tampil_sebagai_halaman_bukan_modal(): void
@@ -464,27 +595,27 @@ class LaundryAulaTest extends TestCase
         $b = HallBooking::sole();
 
         // Catat pemesanan: daftar disembunyikan, tanpa dialog, bisa dimuat ulang lewat ?catat=1
-        $layar = Livewire::actingAs($this->akun('fo'))->test(PemesananAula::class)->assertSee($b->booking_code)
+        $layar = Livewire::actingAs($this->akun('manager'))->test(PemesananAula::class)->assertSee($b->booking_code)
             ->call('bukaBaru')->assertSet('formBaru', true)
             ->assertSee('data-halaman-catat-aula', false)->assertSee('Kembali ke daftar pemesanan')
             ->assertDontSee('aria-modal', false)->assertDontSee('role="dialog"', false)->assertDontSee($b->booking_code);
         $layar->call('tutupBaru')->assertSet('formBaru', false)->assertSee($b->booking_code);
-        Livewire::actingAs($this->akun('fo'))->withQueryParams(['catat' => '1'])->test(PemesananAula::class)
+        Livewire::actingAs($this->akun('manager'))->withQueryParams(['catat' => '1'])->test(PemesananAula::class)
             ->assertSet('formBaru', true)->assertSet('baru.mulai', '08:00')->assertSee('data-halaman-catat-aula', false);
         // Tanpa hak mengelola, ?catat=1 diabaikan
         Livewire::actingAs($this->akun('fnb'))->withQueryParams(['catat' => '1'])->test(PemesananAula::class)
             ->assertSet('formBaru', false)->assertDontSee('data-halaman-catat-aula', false);
 
         // Simpan: kembali ke daftar tab Menunggu
-        Livewire::actingAs($this->akun('fo'))->test(PemesananAula::class)->set('tab', 'riwayat')->call('bukaBaru')
+        Livewire::actingAs($this->akun('manager'))->test(PemesananAula::class)->set('tab', 'riwayat')->call('bukaBaru')
             ->set('baru.nama', 'Budi Santoso')->set('baru.hp', '081277788899')->set('baru.tanggal', '2026-10-24')
             ->set('baru.peserta', '50')->set('baru.keperluan', 'Rapat warga')->call('simpanBaru')->assertHasNoErrors()
             ->assertSet('formBaru', false)->assertSet('tab', 'menunggu')->assertSee('Rapat warga');
 
         // Detail: halaman di tempat daftar, tanpa dialog
-        Livewire::actingAs($this->akun('fo'))->test(PemesananAula::class)
+        Livewire::actingAs($this->akun('manager'))->test(PemesananAula::class)
             ->call('open', $b->id)->assertSee('data-halaman-detail-aula', false)->assertDontSee('aria-modal', false)
-            ->assertSee('Isi harga usulan')->assertDontSee('Catat pemesanan')
-            ->call('close')->assertSet('selectedId', null)->assertSee('Catat pemesanan');
+            ->assertSee('Setujui')->assertSee('data-batas-keputusan-aula', false)->assertDontSee('Catat pengajuan')
+            ->call('close')->assertSet('selectedId', null)->assertSee('Catat pengajuan');
     }
 }

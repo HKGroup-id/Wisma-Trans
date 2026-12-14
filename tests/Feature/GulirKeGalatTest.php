@@ -32,7 +32,10 @@ class GulirKeGalatTest extends TestCase
 
     private function formulir()
     {
-        return Livewire::withQueryParams(self::CARI)->test(PesanKamar::class, ['kode' => 'dlx']);
+        $this->pastikanTamuMasuk();
+
+        // Masuk (wajib sebelum membayar); isian pemesan dikosongkan seperti formulir baru
+        return Livewire::withQueryParams(self::CARI)->test(PesanKamar::class, ['kode' => 'dlx'])->set('nama', '')->set('hp', '')->set('email', '');
     }
 
     public function test_GG01_nomor_hp_salah_menandai_isian_dan_ringkasan_di_dekat_tombol_bayar(): void
@@ -82,6 +85,7 @@ class GulirKeGalatTest extends TestCase
     public function test_GG04_galat_kamar_di_ringkasan_ditandai_data_error(): void
     {
         // 3 dewasa di Deluxe King tanpa extra bed yang tersedia: galat 'kamar' tampil di aside (bukan isian) dan ikut ringkasan
+        $this->pastikanTamuMasuk();
         Livewire::withQueryParams(['tamu' => '3-0'] + self::CARI)->test(PesanKamar::class, ['kode' => 'dlx'])
             ->set('nama', 'Rizky Pratama')->set('hp', '081299110022')->set('metode', 'bca_va')->call('pesan')
             ->assertHasErrors('kamar')

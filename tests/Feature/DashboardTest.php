@@ -127,7 +127,7 @@ class DashboardTest extends TestCase
             ->assertSee(route('staf.laporan.pendapatan', ['periode' => 'bulan-ini']), false)
             ->assertSee(route('staf.laporan.hunian', ['periode' => 'hari-ini']), false);
         $this->actingAs($this->akun('manager'))->get(route('staf.laporan.hunian', ['periode' => 'bulan-ini']))->assertSee(Format::tampil($h['okupansi'], 'persen'));
-        $this->actingAs($this->akun('manager'))->get(route('staf.dashboard'))->assertOk()->assertSee('Bulan ini')->assertSee('Piutang instansi')->assertSee('wire:poll.60s.visible', false);
+        $this->actingAs($this->akun('manager'))->get(route('staf.dashboard'))->assertOk()->assertSee('Bulan ini')->assertSee('Piutang instansi')->assertSee('wire:poll.10s', false);
     }
 
     /* ---------------- 2. Front Office ---------------- */
@@ -168,8 +168,12 @@ class DashboardTest extends TestCase
         Payment::create(['payment_code' => 'PAY-D1', 'invoice_id' => $n->id, 'transaction_type' => 'refund', 'payment_purpose' => 'service',
             'amount' => 35000, 'method' => 'cash', 'channel' => 'manual', 'status' => 'pending']);
 
+        // Pengembalian dana diproses Manager saja: butirnya di dashboard Manager, FO dan F&B tidak mendapat penanda kerja
+        $mgr = $this->butir('manager');
+        $this->assertSame([1, route('staf.keuangan.pembayaran', ['tab' => 'refund'])], [$mgr['refund']['angka'], $mgr['refund']['url']]);
+        $this->assertArrayNotHasKey('refund', $this->butir('fnb'));
         $fo = $this->butir('fo');
-        $this->assertSame([1, route('staf.keuangan.pembayaran', ['tab' => 'refund'])], [$fo['refund']['angka'], $fo['refund']['url']]);
+        $this->assertArrayNotHasKey('refund', $fo);
         $this->assertSame([1, 0, true], [$fo['kedatangan']['angka'], $fo['datang-terlambat']['angka'], $fo['datang-terlambat']['beres']]);
     }
 
@@ -271,7 +275,14 @@ class DashboardTest extends TestCase
         $pic = Customer::create(['full_name' => 'Fajar Nugroho', 'phone' => '081455500006', 'institution_id' => $i->id]);
         $layanan = app(ReservasiService::class);
         $r = $layanan->ajukanInstansi($pic, $i, CarbonImmutable::parse('2026-10-08'), CarbonImmutable::parse('2026-10-10'), 1, 'Pemeliharaan jaringan', null);
+        // Skema kredit: instansi terverifikasi dan pengajuan bersurat (Institution::bolehKredit)
+        $i->update(['verified_at' => now()]);
+        $this->picOtomatisDikonfirmasi($i);
+        $this->lampirkanSurat($r);
+        $r->load('request');
         $layanan->setujui($r, $i, [['room_id' => $this->kamar('107')->id, 'price' => 300000]], null, 'satu_nota', null, $this->akun('manager'));
+        // Semua reservasi instansi membayar uang muka setelah disetujui
+        $this->bayarUangMukaInstansi($r);
         $layanan->checkIn($r->fresh(), [], false, null, $this->akun('fo'), $r->fresh()->kodeBuktiMentah());
 
         Carbon::setTestNow('2026-10-12 10:00:00');

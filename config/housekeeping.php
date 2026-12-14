@@ -17,4 +17,9 @@ return [
     // Greedy memilih staf dengan rasio (beban + poin) / batas terkecil, bukan beban terkecil.
     // Masih menunggu konfirmasi dosen; ubah ke true bila disetujui.
     'greedy_rasio' => false,
+
+    // Prioritas dan pembagian tugas otomatis (App\Services\SmartCleaning\PembagianOtomatis): jadwal 06.00 WITA dan kamar baru
+    // kotor. Butuh penjadwal berjalan (php artisan schedule:work lokal, cron schedule:run di hosting).
+    // Dimatikan di tes (tests/TestCase.php) kecuali tes yang mengujinya.
+    'otomatis' => (bool) env('HK_PEMBAGIAN_OTOMATIS', true),
 ];

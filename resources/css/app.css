@@ -19,6 +19,11 @@
     --color-sand-300: #E4B98F;
     --color-olive-600: #6C6B50;
 
+    /* Aksen biru tua: hanya penanda "Cocok untuk susunan tamu" di katalog kamar dan garis kartunya.
+       Teks putih di atas aksen-700 (kontras > 7:1). */
+    --color-aksen-700: #1F4E8C;
+    --color-aksen-50: #EAF1FA;
+
     --color-cream-50: #FFFDF6;
     --color-cream-100: #F6F3E9;
     --color-cream-150: #F2EBDC;
@@ -407,3 +412,12 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .flatpickr-calendar .flatpickr-day.flatpickr-disabled, .flatpickr-calendar .flatpickr-day.flatpickr-disabled:hover, .flatpickr-calendar .flatpickr-day.prevMonthDay, .flatpickr-calendar .flatpickr-day.nextMonthDay { color: rgba(120, 100, 80, .35); }
 .wt-kalender-hari-ini { display: block; margin: 4px auto 2px; height: 32px; padding: 0 14px; border: 1px solid var(--color-cream-300); border-radius: 8px; background: transparent; color: var(--color-brown-800); font-size: 12px; font-weight: 600; cursor: pointer; }
 .wt-kalender-hari-ini:hover { background: var(--color-cream-200); }
+
+/*
+ * Bilah tetap di bawah layar (bar "Pilihan Anda" di /kamar dan detail tipe, bilah ringkas detail tipe di HP):
+ * ruang cadangannya di bawah footer, bukan di antara isi halaman dan footer, supaya tidak ada celah kosong
+ * sebelum footer dan baris terakhir footer tidak tertutup bilah.
+ */
+body:has([data-bar-pilihan]) > footer { padding-bottom: 9rem; }
+@media (min-width: 768px) { body:has([data-bar-pilihan]) > footer { padding-bottom: 7rem; } }
+@media (max-width: 1023.98px) { body:has([data-bilah-ringkas]) > footer { padding-bottom: 7rem; } }

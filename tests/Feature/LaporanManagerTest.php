@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Customer;
 use App\Models\Institution;
 use App\Models\Invoice;
+use App\Models\ServiceOrder;
 use App\Services\Keuangan\NotaService;
 use App\Services\Laporan\LaporanHunian;
 use App\Services\Laporan\LaporanOperasional;
@@ -200,7 +201,9 @@ class LaporanManagerTest extends TestCase
         $this->assertStringStartsWith("\xEF\xBB\xBF", $isi);
         $this->assertStringContainsString('Periode;"9 Okt – 11 Okt 2026";Pembanding;"6 Okt – 8 Okt 2026"', $isi);
         $this->assertStringContainsString('"Pendapatan diakui";2967000;', $isi);
-        $this->assertStringContainsString('Aula;2000000;', $isi);
+        // Aula tidak lagi kartu sendiri: masuk kartu Pendapatan layanan (keterangan di kolom terakhir) dan tabel per kategori
+        $this->assertStringContainsString('"Pendapatan layanan";2117000;70000;2924,3;"F&B Rp90.000 · Laundry Rp27.000 · Aula Rp2.000.000"', $isi);
+        $this->assertStringContainsString('Total;600000;90000;27000;2000000;250000;0;2967000', $isi);
         $this->assertStringContainsString('attachment; filename=Laporan-Pendapatan-20261009-20261011.csv', (string) $csv->headers->get('Content-Disposition'));
 
         $pdf = $this->actingAs($this->akun('manager'))->get(route('staf.laporan.pendapatan', [...$q, 'format' => 'pdf']));
@@ -225,7 +228,111 @@ class LaporanManagerTest extends TestCase
         $this->assertSame([2, 2, 1, 1], [$o['mntBaru'], $o['mntSelesai'], $o['jalurCepat'], $o['rutin']]);
         $this->assertEqualsWithDelta(3 * 3600, $o['mntRata'], 0.01);
         $this->actingAs($this->akun('manager'))->get(route('staf.laporan.operasional', ['periode' => 'rentang', 'dari' => '2026-10-09', 'sampai' => '2026-10-11']))
-            ->assertOk()->assertSee('3 jam')->assertSee('5 menu terlaris');
+            ->assertOk()->assertSee('3 jam')->assertSee('5 menu terlaris')
+            // Satu tugas satu staf: judul tanpa catatan "dikerjakan dua orang"
+            ->assertSee('Housekeeping per staf (0 tugas selesai)')->assertDontSee('dua orang');
+    }
+
+    public function test_LP09_grafik_pesanan_fnb_dan_laundry_per_bulan_berisi_angka(): void
+    {
+        $tamu = $this->pelanggan()->id;
+        $layanan = fn (string $kategori) => DB::table('services')->insertGetId(['code' => strtoupper($kategori).(++$this->hp), 'name' => 'Uji '.$kategori, 'category' => $kategori,
+            'department' => $kategori === 'fnb' ? 'fnb' : 'housekeeping', 'unit' => $kategori === 'fnb' ? 'porsi' : 'kg', 'price' => 10000, 'is_active' => 1]);
+        $menu = $layanan('fnb');
+        $cuci = $layanan('laundry');
+        $pesan = function (int $layanan, string $tanggal, string $status = 'delivered') use ($tamu) {
+            $id = DB::table('service_orders')->insertGetId(['order_code' => 'ORD-T'.(++$this->hp), 'customer_id' => $tamu, 'order_type' => 'outside_guest', 'serving_type' => 'take_away',
+                'payment_mode' => 'pay_now', 'order_date' => $tanggal.' 10:00:00', 'status' => $status, 'access_token' => ServiceOrder::tokenBaru()]);
+            DB::table('service_order_items')->insert(['service_order_id' => $id, 'service_id' => $layanan, 'quantity' => 2, 'unit_price' => 10000, 'subtotal' => 20000]);
+        };
+        $pesan($menu, '2026-09-05');
+        $pesan($menu, '2026-10-03');
+        $pesan($menu, '2026-10-08');
+        $pesan($menu, '2026-10-09', 'cancelled');
+        $pesan($cuci, '2026-10-04');
+
+        // Lebih dari 31 hari: dikelompokkan per bulan (kunci Y-m)
+        $p = Periode::buat('rentang', '2026-08-01', '2026-10-12');
+        $this->assertTrue($p->bulanan());
+        $g = app(LaporanOperasional::class)->dokumen($p)['grafik'][0];
+        $this->assertSame(['F&B', 'Laundry'], array_column($g['seri'], 'nama'));
+        $this->assertSame([0, 1, 2], $g['seri'][0]['nilai'], 'Pesanan F&B batal tidak dihitung');
+        $this->assertSame([0, 0, 1], $g['seri'][1]['nilai']);
+
+        $this->actingAs($this->akun('manager'))->get(route('staf.laporan.operasional', ['periode' => 'rentang', 'dari' => '2026-08-01', 'sampai' => '2026-10-12']))
+            // Grafik batang ini hanya untuk PDF; halaman web memakai grafik pertumbuhan layanan-pesanan
+            ->assertOk()->assertDontSee('Pesanan F&amp;B dan laundry per bulan', false)->assertSee('data-grafik="layanan-pesanan"', false);
+    }
+
+    public function test_LP10_biaya_maintenance_kartu_dan_per_fasilitas_ikut_pdf_dan_csv(): void
+    {
+        $unit = fn (int $fasilitas, string $label) => DB::table('facility_units')->insertGetId(['facility_id' => $fasilitas, 'room_id' => $this->kamar('101')->id,
+            'area_label' => 'Lantai 1', 'unit_label' => $label]);
+        $jadwal = DB::table('maintenance_schedules')->insertGetId(['facility_id' => 5, 'area_label' => 'Lantai 1', 'interval_months' => 6, 'next_due_date' => '2027-04-10']);
+        $mnt = fn (array $x) => DB::table('maintenance_requests')->insert([...['request_code' => 'MNT-'.str_pad((string) ++$this->hp, 4, '0', STR_PAD_LEFT),
+            'maintenance_type' => 'corrective', 'damage_description' => 'Uji', 'priority' => 'medium', 'blocks_room' => 0, 'reported_at' => '2026-10-08 08:00:00',
+            'status' => 'completed'], ...$x]);
+        $ac1 = $unit(1, 'AC 101');
+        $ac2 = $unit(1, 'AC 101 B');
+        $mnt(['facility_unit_id' => $ac1, 'completed_at' => '2026-10-10 12:00:00', 'cost' => 350000]);
+        $mnt(['facility_unit_id' => $ac2, 'completed_at' => '2026-10-11 09:00:00', 'cost' => 150000]);
+        // Rutin: fasilitas dari jadwal
+        $mnt(['maintenance_type' => 'preventive', 'maintenance_schedule_id' => $jadwal, 'completed_at' => '2026-10-10 10:00:00', 'cost' => 200000]);
+        // Tanpa unit dan jadwal: Lainnya; biaya kosong tetap dihitung sebagai pekerjaan
+        $mnt(['room_id' => $this->kamar('102')->id, 'completed_at' => '2026-10-09 15:00:00', 'cost' => 25000]);
+        $mnt(['room_id' => $this->kamar('102')->id, 'completed_at' => '2026-10-09 16:00:00', 'cost' => null]);
+        // Di luar periode atau belum selesai: tidak ikut; periode sebelumnya jadi pembanding
+        $mnt(['facility_unit_id' => $ac1, 'completed_at' => '2026-10-12 09:00:00', 'cost' => 999000]);
+        $mnt(['facility_unit_id' => $ac1, 'status' => 'in_progress', 'completed_at' => null, 'cost' => 777000]);
+        $mnt(['facility_unit_id' => $ac1, 'completed_at' => '2026-10-07 09:00:00', 'cost' => 100000]);
+
+        $q = ['periode' => 'rentang', 'dari' => '2026-10-09', 'sampai' => '2026-10-11'];
+        $d = app(LaporanOperasional::class)->dokumen(Periode::buat('rentang', '2026-10-09', '2026-10-11'));
+        $kartu = collect($d['ringkasan'])->firstWhere('label', 'Biaya maintenance');
+        $this->assertSame([725000.0, 100000.0, 'rp', 'kerusakan Rp525.000 · rutin Rp200.000 (1 perawatan rutin selesai)'], [$kartu['nilai'], $kartu['sebelum'], $kartu['format'], $kartu['ket']]);
+        $tabel = collect($d['tabel'])->firstWhere('judul', 'Biaya maintenance per fasilitas');
+        $this->assertSame([['AC', 2, 500000.0], ['Water Heater', 1, 200000.0], ['Lainnya', 2, 25000.0]], $tabel['baris']);
+
+        $this->actingAs($this->akun('manager'))->get(route('staf.laporan.operasional', $q))->assertOk()
+            ->assertSee('Biaya maintenance per fasilitas')->assertSee('kerusakan Rp525.000 · rutin Rp200.000')->assertSee('Rp725.000');
+        $csv = $this->actingAs($this->akun('manager'))->get(route('staf.laporan.operasional', [...$q, 'format' => 'csv']))->assertOk()->streamedContent();
+        $this->assertStringContainsString('"Biaya maintenance";725000;100000;', $csv);
+        $this->assertStringContainsString("\"Biaya maintenance per fasilitas\"\nFasilitas;Pekerjaan;\"Total biaya\"\nAC;2;500000\n\"Water Heater\";1;200000\nLainnya;2;25000", $csv);
+        $this->actingAs($this->akun('manager'))->get(route('staf.laporan.operasional', [...$q, 'format' => 'pdf']))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringContainsString('Biaya maintenance per fasilitas', view('pdf.laporan', ['d' => $d, 'p' => Periode::buat('rentang', '2026-10-09', '2026-10-11')])->render());
+    }
+
+    public function test_LP11_housekeeping_per_staf_total_poin_dan_rasio_beban_termasuk_multi_role(): void
+    {
+        // Rahmat (id 6) HK murni, batas 10; Anto (id 9) F&B + HK, batas multi-role 5
+        $tugas = function (int $staf, string $tanggal, float $poin, string $kamar, string $status = 'completed', ?string $selesai = null) {
+            $id = DB::table('housekeeping_tasks')->insertGetId(['room_id' => $this->kamar($kamar)->id, 'task_date' => $tanggal, 'workload_point' => $poin,
+                'status' => $status, 'started_at' => $tanggal.' 09:00:00', 'completed_at' => $status === 'cancelled' ? null : ($selesai ?? $tanggal.' 09:30:00')]);
+            DB::table('housekeeping_task_assignees')->insert(['housekeeping_task_id' => $id, 'user_id' => $staf, 'workload_share' => $poin]);
+        };
+        $tugas(6, '2026-10-09', 2, '101');
+        $tugas(6, '2026-10-09', 1, '102');
+        $tugas(6, '2026-10-10', 2, '103');
+        $tugas(9, '2026-10-09', 1, '104');
+        $tugas(9, '2026-10-10', 2, '105', 'verified');
+        // Tidak ikut: dibatalkan, dan selesai di luar periode
+        $tugas(9, '2026-10-10', 2, '106', 'cancelled');
+        $tugas(6, '2026-10-12', 2, '101', 'completed', '2026-10-12 09:30:00');
+
+        $d = app(LaporanOperasional::class)->dokumen(Periode::buat('rentang', '2026-10-09', '2026-10-11'));
+        $t = collect($d['tabel'])->firstWhere('judul', 'Housekeeping per staf (5 tugas selesai)');
+        $this->assertNotNull($t);
+        $this->assertSame(['Staf', 'Tugas selesai', 'Rata-rata durasi', 'Total poin', 'Rata-rata rasio'], array_column($t['kolom'], 0));
+        // Rahmat: (3/10 + 2/10) / 2 = 25%; Anto: (1/5 + 2/5) / 2 = 30%
+        $this->assertSame([['Rahmat Hidayat', 3, 1800.0, 5.0, 25.0], ['Anto Saputra', 2, 1800.0, 3.0, 30.0]], $t['baris']);
+        $this->assertSame('Rasio = beban terhadap batas harian staf; makin mirip antarstaf, makin merata.', $t['catatan']);
+
+        $q = ['periode' => 'rentang', 'dari' => '2026-10-09', 'sampai' => '2026-10-11'];
+        $this->actingAs($this->akun('manager'))->get(route('staf.laporan.operasional', $q))->assertOk()
+            ->assertSee('Housekeeping per staf (5 tugas selesai)')->assertDontSee('dua orang')
+            ->assertSeeInOrder(['Rahmat Hidayat', '25,0%', 'Anto Saputra', '30,0%', 'Rasio = beban terhadap batas harian staf']);
+        $csv = $this->actingAs($this->akun('manager'))->get(route('staf.laporan.operasional', [...$q, 'format' => 'csv']))->assertOk()->streamedContent();
+        $this->assertStringContainsString("\"Rahmat Hidayat\";3;30;5;25\n\"Anto Saputra\";2;30;3;30\n\"Rasio = beban terhadap batas harian staf; makin mirip antarstaf, makin merata.\"", $csv);
     }
 
     /* ---------------- 6. Hak akses ---------------- */
@@ -237,6 +344,34 @@ class LaporanManagerTest extends TestCase
                 $this->actingAs($this->akun($akun))->get(route('staf.laporan.'.$laporan))->assertForbidden();
             }
             $this->actingAs($this->akun('manager'))->get(route('staf.laporan.'.$laporan))->assertOk()->assertSee('dibanding');
+        }
+    }
+
+    public function test_LP12_kalimat_tujuan_tampil_di_bawah_judul_grafik_tabel_dan_kartu(): void
+    {
+        $q = ['periode' => 'rentang', 'dari' => '2026-10-01', 'sampai' => '2026-10-12'];
+        $harap = [
+            'pendapatan' => ['Menunjukkan sumber pendapatan terbesar: kamar, makanan, laundry, atau aula.',
+                'Membandingkan pembayaran tunai dan non-tunai untuk mencocokkan kas harian.',
+                'Membandingkan pendapatan yang dihasilkan dengan uang yang benar-benar sudah diterima; selisihnya masih berupa piutang.'],
+            'hunian' => ['Melihat seberapa penuh wisma dan hari ramai atau sepi untuk mengatur harga dan jadwal staf.',
+                'Harga rata-rata kamar yang berhasil dijual, termasuk dampak potongan harga instansi.',
+                'Pendapatan kamar dibagi semua kamar tersedia; menggabungkan tingkat hunian dan harga dalam satu angka.',
+                'Menunjukkan tipe kamar yang paling dan paling kurang laku.', 'Menunjukkan penjualan yang hilang dan penyebabnya.'],
+            'pelanggan' => ['Melihat apakah wisma berhasil menarik tamu baru dan membuat tamu kembali.',
+                'Melihat seberapa besar ketergantungan wisma pada instansi, diukur dari kamar yang benar-benar terpakai.',
+                'Pelanggan dengan nilai transaksi terbesar untuk prioritas pelayanan.',
+                'Tagihan instansi yang belum dibayar, dikelompokkan menurut lamanya.'],
+            'operasional' => ['Melihat volume kerja dapur dan laundry untuk mengatur jadwal staf.', 'Menu yang paling banyak dipesan untuk persiapan bahan.',
+                'Melihat apakah pembagian tugas otomatis (Greedy) membuat beban petugas merata.',
+                'Jumlah kerusakan, lama penanganan, dan biayanya.',
+                'Memeriksa apakah tugas pembersihan terbagi merata (hasil pembagian Greedy).'],
+        ];
+        foreach ($harap as $jenis => $kalimat) {
+            $res = $this->actingAs($this->akun('manager'))->get(route('staf.laporan.'.$jenis, $q))->assertOk()->assertSee('data-tujuan', false);
+            foreach ($kalimat as $k) {
+                $res->assertSee($k);
+            }
         }
     }
 }

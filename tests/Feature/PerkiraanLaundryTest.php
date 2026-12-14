@@ -83,7 +83,7 @@ class PerkiraanLaundryTest extends TestCase
         $layar = Livewire::test(PesanLaundry::class)
             ->assertSee('data-perkiraan-biaya', false)->assertSee('h-[60px]', false)->assertSee('Harga Rp7.000/kg · minimal 2 kg')
             ->assertSeeInOrder(['Perkiraan biaya', '–'])->assertSee('data-info-perkiraan', false)
-            ->assertSee('Hanya perkiraan; tagihan mengikuti hasil timbang.')->assertSee('harga: 7000, min: 2, maks: 50', false)
+            ->assertSee('Ini hanya perkiraan. Tagihan akhir mengikuti hasil timbang.')->assertSee('harga: 7000, min: 2, maks: 50', false)
             ->assertDontSee('Dibayar setelah ditimbang melalui tautan WhatsApp')->assertDontSee('Ditagihkan ke kamar')
             ->assertDontSee('x-collapse', false);
 
@@ -96,6 +96,7 @@ class PerkiraanLaundryTest extends TestCase
 
     public function test_PL04_validasi_berat_dan_perkiraan_di_halaman_status_sampai_ditimbang(): void
     {
+        $this->pastikanTamuMasuk();
         $isi = fn ($berat) => Livewire::test(PesanLaundry::class)->set('jenis', 'luar')->set('nama', 'Lukas Wibowo')->set('hp', '085211008899')->set('perkiraan', $berat);
 
         $isi('60')->call('kirim')->assertHasErrors('perkiraan')->assertSee(PesanLaundry::GALAT_BERAT);
@@ -126,9 +127,10 @@ class PerkiraanLaundryTest extends TestCase
         $r = app(ReservasiService::class)->buatLangsung(Customer::create(['full_name' => 'Hasan Basri', 'phone' => '081322006677']),
             CarbonImmutable::parse('2026-10-06'), CarbonImmutable::parse('2026-10-08'), [$this->kamar('104')->id], $fo);
         Carbon::setTestNow('2026-10-06 15:00:00');
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         app(ReservasiService::class)->checkIn($r, [], false, null, $fo);
         $o = app(LaundryService::class)->terima($r->customer, $r->fresh()->rooms->first(), true, 2.5, null);
 
-        $this->get($o->urlStatus())->assertOk()->assertSee('Perkiraan 2,5 kg × Rp7.000/kg')->assertSee('Rp17.500')->assertSee('Ditagihkan ke kamar');
+        $this->get($o->urlStatus())->assertOk()->assertSee('Perkiraan 2,5 kg × Rp7.000/kg')->assertSee('Rp17.500')->assertSee('Digabung ke tagihan kamar');
     }
 }

@@ -52,6 +52,8 @@ class PesananMakananTest extends TestCase
 
     private function pesan(array $items, ?string $metode = 'bca_va')
     {
+        $this->pastikanTamuMasuk();
+
         return $this->postJson(route('resto.pesan'), [
             'items' => $items, 'name' => 'Dian Permata', 'phone' => '081234567890',
             'serving_type' => 'dine_in', 'note' => 'Meja dekat jendela', 'metode' => $metode,
@@ -171,9 +173,11 @@ class PesananMakananTest extends TestCase
         $order = ServiceOrder::sole();
         $tautan = ['kode' => $order->kodeUrl(), 't' => $order->access_token];
 
+        $this->pastikanTamuMasuk();
         $this->postJson(route('pesanan.bayar', $tautan), ['metode' => 'bank-lain'])
             ->assertUnprocessable()->assertJsonValidationErrors(['metode' => PembayaranMidtrans::PESAN_NONAKTIF]);
 
+        $this->pastikanTamuMasuk();
         $this->postJson(route('pesanan.bayar', $tautan), ['metode' => 'echannel'])
             ->assertOk()
             ->assertJsonPath('tagihan.nomor', '8277000012345678')
@@ -183,6 +187,7 @@ class PesananMakananTest extends TestCase
         $this->getJson(route('pesanan.cek', $tautan))->assertOk()->assertExactJson(['dibayar' => false, 'batal' => false]);
         $order->invoice->update(['status' => 'paid']);
         $this->getJson(route('pesanan.cek', $tautan))->assertOk()->assertJsonPath('dibayar', true);
+        $this->pastikanTamuMasuk();
         $this->postJson(route('pesanan.bayar', $tautan), ['metode' => 'bca_va'])->assertStatus(409);
 
         // Tautan tanpa token akses tidak bisa dipakai
@@ -222,7 +227,7 @@ class PesananMakananTest extends TestCase
             ->assertSee('Menunggu pembayaran')
             ->assertSee('Bayar sekarang')
             ->assertDontSee('Lihat detail')
-            ->assertSee('Nasi Goreng Kampung ×2');
+            ->assertSee('Makan di tempat')->assertSee('2 item · ')->assertDontSee('Nasi Goreng Kampung ×2');
     }
 
     public function test_PM06_pesanan_saya_menampilkan_semua_keadaan_dan_penyaring(): void

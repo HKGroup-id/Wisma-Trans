@@ -130,7 +130,7 @@ class PesanWhatsappReservasiTest extends TestCase
             $this->kamar($r),
             "*PEMBAYARAN*\nTotal menginap: ".$this->rp($nota->total_amount)."\nUang muka (QRIS, 6 Okt 10.05 WITA): -{$dp}\n*Sisa di resepsionis: ".$this->rp($nota->sisa()).'*',
             "*UBAH ATAU BATAL*\nUbah tanggal atau batalkan gratis sampai Senin, 19 Okt 2026 pukul 14.00 WITA (uang muka dikembalikan 100%).",
-            "Kelola reservasi dan unduh nota:\n{$r->urlStatus()}\nNota tersedia di halaman Kelola reservasi dan terlampir di email.",
+            "Kelola reservasi dan unduh nota:\n{$r->urlStatus()}\nBuka tautan ini untuk menampilkan QR reservasi Anda.\nNota tersedia di halaman Kelola reservasi dan terlampir di email.",
             'Ada pertanyaan? Hubungi resepsionis 0822-9222-4111.',
         ] as $s) {
             $this->assertStringContainsString($s, $teks, $s);

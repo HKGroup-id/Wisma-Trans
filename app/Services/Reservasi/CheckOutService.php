@@ -36,11 +36,13 @@ class CheckOutService
     ) {}
 
     /**
-     * Opsi: keluar_awal = 'dipakai' (bawaan) atau 'pesanan'; bebas_terlambat = id baris => alasan pembebasan;
+     * Opsi: bebas_terlambat = id baris => alasan pembebasan;
      * ktp_kembali = KTP yang ditahan sudah dikembalikan.
      *
      * @param  list<int>  $kamarIds  baris reservasi yang keluar
-     * @param  array{keluar_awal?: string, bebas_terlambat?: array<int, string>, ktp_kembali?: bool}  $opsi
+     *                               Check-out sebelum tanggal keluar selalu menagih penuh sesuai malam yang dipesan; kamarnya tetap dilepas (Kosong-kotor) dan
+     *                               bisa dijual lagi untuk malam sisanya (baris yang sudah check-out tidak menahan kamar di KetersediaanKamar).
+     * @param  array{bebas_terlambat?: array<int, string>, ktp_kembali?: bool}  $opsi
      * @return array{akhir: bool, lebih: float}
      */
     public function proses(Reservation $r, array $kamarIds, array $opsi, User $oleh): array
@@ -54,10 +56,9 @@ class CheckOutService
         if ($kamarIds === []) {
             throw ValidationException::withMessages(['kamar' => 'Pilih kamar yang check-out.']);
         }
-        $dipakai = ($opsi['keluar_awal'] ?? 'dipakai') === 'dipakai';
         $bebas = collect($opsi['bebas_terlambat'] ?? [])->map(fn ($a) => trim((string) $a));
 
-        $hasil = DB::transaction(function () use ($r, $kamarIds, $opsi, $oleh, $dipakai, $bebas) {
+        $hasil = DB::transaction(function () use ($r, $kamarIds, $opsi, $oleh, $bebas) {
             $r = Reservation::whereKey($r->id)->lockForUpdate()->first();
             if ($r?->status !== 'checked_in') {
                 throw ValidationException::withMessages(['status' => 'Reservasi ini tidak sedang menginap.']);
@@ -93,15 +94,9 @@ class CheckOutService
 
             foreach ($keluar as $b) {
                 $nomor = $b->room?->room_number;
-                // Keluar lebih awal: bawaan menagih malam yang dipakai saja (minimal 1 malam)
+                // Keluar lebih awal: tetap ditagih penuh sesuai malam yang dipesan (tanggal keluar pesanan tidak diubah)
                 if ($hari->lt($b->check_out_date)) {
-                    if ($dipakai) {
-                        $baru = $hari->max($b->check_in_date->copy()->addDay());
-                        $catatan[] = "Kamar {$nomor} keluar lebih awal ({$b->check_out_date->translatedFormat('j M')}), ditagih malam yang dipakai";
-                        $b->check_out_date = $baru->toDateString();
-                    } else {
-                        $catatan[] = "Kamar {$nomor} keluar lebih awal, ditagih sesuai pesanan";
-                    }
+                    $catatan[] = "Kamar {$nomor} keluar lebih awal (dipesan sampai {$b->check_out_date->translatedFormat('j M')}), ditagih sesuai malam yang dipesan";
                 }
                 $b->status = 'checked_out';
                 $b->actual_check_out_at = $saat;
@@ -204,7 +199,7 @@ class CheckOutService
     /**
      * Nota folio yang dipakai check-out, dibuat bila belum ada. Nota menginap instansi mengikuti skema penagihan:
      * jatuh tempo setelah check-out (kredit, due_date = hari ini + due_days), tagihan bulanan (kredit, due_date kosong),
-     * atau bayar di muka (seperti tamu umum, harus lunas). Panggil di dalam transaksi.
+     * atau bayar langsung/upfront (seperti tamu umum, harus lunas). Panggil di dalam transaksi.
      *
      * @param  string  $jenis  stay | service
      */

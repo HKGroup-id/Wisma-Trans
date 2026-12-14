@@ -74,7 +74,7 @@ foreach (['admin', 'manager', 'front_office', 'fnb', 'housekeeping', 'customer']
 
 // 3. Daftar halaman
 $lewati = ['auth.google', 'auth.google.callback', 'auth.google.lengkapi', 'logout', 'nota.unduh', 'tagihan-bulanan.unduh', 'bukti-instansi.unduh',
-    'reservasi.cek', 'pesanan.cek', 'cek.perangkat.buka', 'cek.lihat', 'staf.segera', 'staf.keuangan.tagihan-bulanan.pdf', 'staf.keuangan.surat-tagihan',
+    'reservasi.cek', 'pesanan.cek', 'cek.lihat', 'staf.segera', 'staf.keuangan.tagihan-bulanan.pdf', 'staf.keuangan.surat-tagihan',
     'storage.local', 'storage.local.upload'];
 $besok = now()->addDays(7);
 $tipe = RoomType::whereHas('rooms', fn ($q) => $q->where('is_active', true))->orderBy('id')->value('code');

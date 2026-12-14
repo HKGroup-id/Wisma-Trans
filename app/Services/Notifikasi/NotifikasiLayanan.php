@@ -3,6 +3,7 @@
 namespace App\Services\Notifikasi;
 
 use App\Models\HallBooking;
+use App\Models\Payment;
 use App\Models\ServiceOrder;
 use App\Notifications\PesanReservasi;
 use App\Services\Keuangan\NotaPdf;
@@ -10,9 +11,11 @@ use App\Services\Layanan\AulaService;
 use App\Services\Layanan\JadwalResto;
 use App\Services\Layanan\LaundryService;
 use App\Services\Layanan\PesananMakananService;
+use App\Support\InfoLaundry;
 use App\Support\KirimNanti;
 use App\Support\PesanWa;
 use App\Support\TeksWa;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
@@ -30,33 +33,43 @@ class NotifikasiLayanan
 
     public function teksLaundry(ServiceOrder $o): string
     {
-        $o->loadMissing('items.service', 'invoice', 'customer', 'reservationRoom.room');
+        $o->loadMissing('items.service', 'invoice.payments', 'customer', 'reservationRoom.room');
         $nama = $o->customer?->full_name;
         $item = $o->items->first();
         $kamar = $o->reservationRoom?->room?->room_number;
+        $menginap = $o->order_type === 'in_house';
         $pesan = PesanWa::judul('Pesanan laundry', $o->order_code);
         $belumBayar = $o->payment_mode === 'pay_now' && ! $o->sudahDibayar();
+        $berat = Str::after((string) $item?->note, 'Berat ');
+        // Dipesan tamu di luar jam penerimaan (InfoLaundry::diLuarJam): kabar jemput/antar mengikuti jam buka
+        $luarJam = $o->created_by === null && InfoLaundry::diLuarJam($o->order_date);
 
-        match ($o->status) {
-            'pending' => $pesan->sapa($nama, 'pesanan laundry Anda sudah kami terima. '
-                .($kamar ? "Petugas kami menjemput cucian ke kamar {$kamar}." : 'Silakan antar cucian ke resepsionis '.config('wisma.nama').'.'))
+        match (true) {
+            $o->status === 'pending' => $pesan->sapa($nama, 'pesanan laundry Anda sudah kami terima. '.match (true) {
+                $luarJam => InfoLaundry::teksLuarJam($menginap, $kamar),
+                (bool) $kamar => "Petugas kami menjemput cucian ke kamar {$kamar}.",
+                default => 'Silakan antar cucian ke resepsionis '.config('wisma.nama').'.',
+            })
                 ->bagian('Rincian', [
                     'Tarif' => PesanWa::rp($item?->unit_price).'/kg, minimal '.LaundryService::kg(LaundryService::MIN_KG),
                     'Tagihan' => 'dihitung setelah cucian ditimbang',
                 ]),
-            'in_progress' => $pesan->sapa($nama, 'cucian Anda sudah ditimbang.')
+            // Bayar sekarang: cucian baru dikerjakan setelah dibayar
+            LaundryService::menungguBayar($o) => $pesan->sapa($nama, "cucian Anda {$berat}, tagihan ".PesanWa::rp($o->invoice?->total_amount)
+                .'. Mohon dibayar agar cucian segera kami kerjakan. Bayar online lewat tautan di bawah, atau tunai/QRIS di resepsionis.'),
+            $o->status === 'in_progress' => $pesan->sapa($nama, 'cucian Anda sudah ditimbang.')
                 ->bagian('Rincian', [
-                    'Berat' => Str::after((string) $item?->note, 'Berat '),
+                    'Berat' => $berat,
                     'Tagihan' => PesanWa::rp($item?->subtotal).match (true) {
                         $o->payment_mode === 'charge_to_room' => ' (ditagihkan ke kamar'.($kamar ? " {$kamar}" : '').')',
-                        $o->sudahDibayar() => ' (sudah dibayar)',
-                        default => ' (bayar online lewat tautan di bawah, atau tunai saat mengambil)',
+                        default => ' (sudah dibayar)',
                     },
-                    'Perkiraan selesai' => PesanWa::waktu($o->updated_at?->copy()->addDay()),
+                    'Perkiraan selesai' => PesanWa::waktu(LaundryService::perkiraanSelesai($o)),
                 ]),
-            'ready' => $pesan->sapa($nama, 'cucian Anda sudah selesai. '
-                .($o->order_type === 'in_house' ? "Petugas kami mengantarnya ke kamar {$kamar}." : 'Silakan ambil di resepsionis '.config('wisma.nama').'.'))
-                ->bagian('Rincian', ['Tagihan' => $belumBayar ? PesanWa::rp($o->invoice?->total_amount).' (dibayar saat mengambil)' : null]),
+            $o->status === 'ready' => $pesan->sapa($nama, 'cucian Anda sudah selesai. '
+                .($menginap ? "Petugas kami mengantarnya ke kamar {$kamar}." : 'Silakan ambil di resepsionis '.config('wisma.nama').'.'))
+                ->bagian('Rincian', ['Tagihan' => $belumBayar ? PesanWa::rp($o->invoice?->total_amount).' (dibayar saat mengambil)' : null])
+                ->paragraf($menginap ? null : InfoLaundry::BATAS_SIMPAN),
             default => $pesan->sapa($nama, 'status pesanan laundry Anda: '.Str::lcfirst($o->keadaanTamu()[1] ?? $o->status).'.'),
         };
 
@@ -67,6 +80,63 @@ class NotifikasiLayanan
     public function laundry(ServiceOrder $o): void
     {
         $this->kirim($o->customer?->phone, $this->teksLaundry($o), $o->order_code);
+    }
+
+    /** Setelah laundry bayar sekarang lunas: "Pembayaran diterima, cucian sedang kami kerjakan. Perkiraan selesai …". */
+    public function teksLaundryDibayar(ServiceOrder $o): string
+    {
+        $o->loadMissing('invoice.payments', 'customer');
+
+        return PesanWa::judul('Pesanan laundry', $o->order_code)
+            ->sapa($o->customer?->full_name, 'pembayaran diterima, cucian sedang kami kerjakan. Perkiraan selesai '.PesanWa::waktu(LaundryService::perkiraanSelesai($o)).'.')
+            ->tautan('Pantau pesanan', $o->urlStatus())
+            ->penutupTamu()->teks();
+    }
+
+    /**
+     * Nota laundry bayar sekarang baru lunas (tunai di laundry, Nota, atau Midtrans): kabar ke tamu, sekali per pesanan
+     * (penanda cache). Hanya cucian yang masih dikerjakan (in_progress).
+     */
+    public static function laundryDibayar(int $notaId): void
+    {
+        $o = ServiceOrder::with('items.service', 'invoice.payments', 'customer')->where('invoice_id', $notaId)->first();
+        if (! $o || $o->jenisLayanan() !== 'laundry' || $o->payment_mode !== 'pay_now' || $o->status !== 'in_progress' || ! $o->sudahDibayar()) {
+            return;
+        }
+        if (Cache::add('terkirim:laundry-bayar:'.$o->id, true, now()->addDays(30))) {
+            $self = app(self::class);
+            $self->kirim($o->customer?->phone, $self->teksLaundryDibayar($o), $o->order_code);
+        }
+    }
+
+    /** Pesanan tamu luar dibatalkan otomatis karena cucian tidak diantar (LaundryService::batalkanTidakDiantar). */
+    public function teksLaundryTidakDiantar(ServiceOrder $o): string
+    {
+        return PesanWa::judul('Pesanan laundry dibatalkan', $o->order_code)
+            ->sapa($o->customer?->full_name, "pesanan laundry {$o->order_code} kami batalkan karena cucian belum diantar dalam "
+                .LaundryService::JAM_BATAL_TIDAK_DIANTAR.' jam. Silakan pesan lagi bila masih membutuhkan.')
+            ->tautan('Pesan laundry', route('laundry.pesan', ['jenis' => 'luar']))
+            ->penutupTamu()->teks();
+    }
+
+    public function laundryTidakDiantar(ServiceOrder $o): void
+    {
+        $this->kirim($o->customer?->phone, $this->teksLaundryTidakDiantar($o), $o->order_code);
+    }
+
+    /** Pengingat ambil cucian tamu luar (LaundryService::perluDiingatkanAmbil). */
+    public function teksIngatkanAmbil(ServiceOrder $o): string
+    {
+        return PesanWa::judul('Pesanan laundry', $o->order_code)
+            ->sapa($o->customer?->full_name, 'cucian Anda sudah selesai sejak '.PesanWa::tanggal($o->updated_at)
+                .' dan masih kami simpan di resepsionis. '.InfoLaundry::BATAS_SIMPAN)
+            ->tautan('Pantau pesanan', $o->urlStatus())
+            ->penutupTamu()->teks();
+    }
+
+    public function ingatkanAmbil(ServiceOrder $o): void
+    {
+        $this->kirim($o->customer?->phone, $this->teksIngatkanAmbil($o), $o->order_code);
     }
 
     /* ---------------- Makanan dan minuman ---------------- */
@@ -186,7 +256,7 @@ class NotifikasiLayanan
             KirimNanti::jalankan(function () use ($o, $email, $teks) {
                 try {
                     Notification::route('mail', $email)->notify(new PesanReservasi('Pembayaran pesanan '.$o->order_code.' diterima',
-                        'Halo, '.Str::before((string) $o->customer->full_name, ' ').'.', PesanWa::barisEmail($teks), 'Pantau pesanan', $o->urlStatus()));
+                        'Halo '.Str::before((string) $o->customer->full_name, ' ').',', PesanWa::barisEmail($teks), 'Pantau pesanan', $o->urlStatus()));
                 } catch (Throwable $e) {
                     Log::warning('Email pembayaran pesanan gagal', ['kode' => $o->order_code, 'pesan' => $e->getMessage()]);
                 }
@@ -217,7 +287,7 @@ class NotifikasiLayanan
             KirimNanti::jalankan(function () use ($o, $email, $teks) {
                 try {
                     Notification::route('mail', $email)->notify(new PesanReservasi('Pesanan '.$o->order_code.' dibatalkan, dana dikembalikan',
-                        'Halo, '.Str::before((string) $o->customer->full_name, ' ').'.', PesanWa::barisEmail($teks), 'Lihat pesanan', $o->urlStatus()));
+                        'Halo '.Str::before((string) $o->customer->full_name, ' ').',', PesanWa::barisEmail($teks), 'Lihat pesanan', $o->urlStatus()));
                 } catch (Throwable $e) {
                     Log::warning('Email pembayaran terlambat gagal', ['kode' => $o->order_code, 'pesan' => $e->getMessage()]);
                 }
@@ -232,50 +302,120 @@ class NotifikasiLayanan
     {
         return [
             'Aula' => $b->hall?->name,
-            'Jadwal' => PesanWa::rentangWaktu($b->start_at, $b->end_at),
+            'Jadwal' => $b->jadwal().' WITA',
             'Peserta' => $b->participant_count ? $b->participant_count.' orang' : null,
             'Keperluan' => TeksWa::aman($b->purpose) ?: null,
         ];
     }
 
-    public function teksAula(HallBooking $b): string
+    /**
+     * Pesan sewa aula menurut status, atau $peristiwa 'dp' (uang muka diterima) / 'lunas' (pembayaran lunas). Setiap
+     * pesan memuat tautan halaman pemesanan (HallBooking::urlPesanan) untuk melihat status dan membayar.
+     */
+    public function teksAula(HallBooking $b, ?string $peristiwa = null): string
     {
-        $b->loadMissing('hall', 'customer', 'invoice');
+        $b->loadMissing('hall', 'customer', 'invoice', 'reservation');
         $nama = $b->customer?->full_name;
+        $aula = $b->hall?->name ?? 'Aula';
+        $jadwal = $b->jadwal().' WITA';
+        $rp = fn ($n) => PesanWa::rp($n);
         $pesan = PesanWa::judul('Sewa aula', $b->booking_code);
+        $j = $b->status === 'confirmed' ? AulaService::jadwalBayar($b) : null;
 
-        match ($b->status) {
-            'pending' => $pesan->sapa($nama, 'pengajuan sewa aula Anda sudah kami terima.')
+        match (true) {
+            $peristiwa === 'dp' && $j !== null => $pesan->sapa($nama, 'uang muka '.$rp($j['dibayar']).' untuk sewa '.$aula.' pada '.$jadwal.' sudah kami terima.')
+                ->paragraf('Sisanya '.$rp($j['sisa']).' paling lambat '.PesanWa::waktu($j['batas_lunas']).'.'),
+            $peristiwa === 'lunas' => $pesan->sapa($nama, 'pembayaran sewa '.$aula.' untuk '.$jadwal.' sudah lunas ('.$rp($b->rental_price).'). Sampai jumpa di hari acara.'),
+            $b->status === 'pending' => $pesan->sapa($nama, 'pengajuan sewa '.$aula.' untuk '.$jadwal.' sudah kami terima. Manager kami akan menghubungi Anda paling lambat '
+                .PesanWa::waktu(AulaService::batasKeputusan($b)).' untuk menyepakati harga.')
+                ->bagian('Rincian', self::rincianAula($b)),
+            $b->status === 'confirmed' => $pesan->sapa($nama, 'sewa '.$aula.' untuk '.$jadwal.' sudah disetujui dengan harga '.$rp($b->rental_price).'.')
                 ->bagian('Rincian', self::rincianAula($b))
-                ->paragraf('Staf kami menghubungi Anda untuk membicarakan kebutuhan acara dan harga sewa.'),
-            'confirmed' => $pesan->sapa($nama, 'sewa aula Anda terkonfirmasi.')
-                ->bagian('Rincian', [...self::rincianAula($b), 'Harga sewa' => PesanWa::rp($b->rental_price)])
-                ->paragraf($b->invoice ? AulaService::teksLunas($b) : 'Tagihan dikirim ke instansi bersama tagihan bulanannya.')
-                ->tautan($b->invoice ? "Nota {$b->invoice->invoice_number} (PDF)" : '', $b->invoice ? $this->notaPdf->tautan($b->invoice) : null),
-            'rejected' => $pesan->sapa($nama, 'mohon maaf, pengajuan sewa aula Anda belum dapat kami terima.')
+                ->paragraf(match ($j['tahap']) {
+                    'reservasi' => 'Biaya sewa masuk tagihan reservasi '.$b->reservation?->reservation_code.'.',
+                    'lunas' => 'Pembayaran '.$rp($j['dibayar']).' sudah kami terima. Sewa sudah lunas.',
+                    'dp' => 'Mohon bayar uang muka '.$rp($j['nominal']).' paling lambat '.PesanWa::waktu($j['batas_uang_muka']).'. Sisanya '
+                        .$rp($j['total'] - $j['uang_muka']).' paling lambat '.PesanWa::waktu($j['batas_lunas']).'.',
+                    default => ($j['dibayar'] > 0 ? 'Pembayaran '.$rp($j['dibayar']).' sudah kami terima. Mohon lunasi sisanya '.$rp($j['sisa'])
+                        : 'Mohon lunasi '.$rp($j['sisa'])).' paling lambat '.PesanWa::waktu($j['batas_lunas']).'.',
+                })
+                ->paragraf(in_array($j['tahap'], ['dp', 'pelunasan'], true) ? 'Anda bisa membayar online lewat tautan di bawah, atau langsung di resepsionis '.config('wisma.nama').'.' : null),
+            $b->status === 'rejected' => $pesan->sapa($nama, 'mohon maaf, pengajuan sewa '.$aula.' untuk '.$jadwal.' belum dapat kami terima.')
                 ->bagian('Rincian', self::rincianAula($b))
                 ->bagian('Alasan', [preg_match('/Ditolak: (.+)$/m', (string) $b->note, $m) ? TeksWa::aman($m[1]) : null]),
-            'cancelled' => $pesan->sapa($nama, 'sewa aula Anda dibatalkan.')
-                ->bagian('Rincian', self::rincianAula($b)),
-            default => $pesan->sapa($nama, 'terima kasih sudah memakai '.$b->hall->name.' '.config('wisma.nama').'.'),
+            $b->status === 'cancelled' => $pesan->sapa($nama, 'sewa '.$aula.' untuk '.$jadwal.' dibatalkan.')
+                ->bagian('Rincian', self::rincianAula($b))
+                ->bagian('Alasan', [TeksWa::aman($b->alasanAkhir()) ?: null])
+                ->paragraf(self::teksDanaBatal($b)),
+            default => $pesan->sapa($nama, 'terima kasih sudah memakai '.$aula.' '.config('wisma.nama').'.'),
         };
+        if (! in_array($b->status, ['rejected', 'completed'], true) || $peristiwa !== null) {
+            $pesan->tautan($b->status === 'confirmed' && in_array($j['tahap'] ?? '', ['dp', 'pelunasan'], true) ? 'Bayar online' : 'Lihat pemesanan', $b->id ? $b->urlPesanan() : null);
+        }
 
         return $pesan->penutupTamu()->teks();
     }
 
-    public function aula(HallBooking $b): void
+    /** Uang yang dikembalikan atau hangus setelah pembatalan (dari nota aula). */
+    private static function teksDanaBatal(HallBooking $b): ?string
     {
-        $this->kirim($b->customer?->phone, $this->teksAula($b), $b->booking_code);
+        $nota = $b->invoice;
+        if (! $nota || $b->reservation_id) {
+            return null;
+        }
+        $kembali = (float) Payment::where('invoice_id', $nota->id)->where('transaction_type', 'refund')->whereIn('status', ['pending', 'success'])->sum('amount');
+        $hangus = $nota->status !== 'cancelled' ? (float) $nota->total_amount : 0.0;
+
+        return trim(($hangus > 0 ? 'Uang muka '.PesanWa::rp($hangus).' tidak dikembalikan. ' : '')
+            .($kembali > 0 ? PesanWa::rp($kembali).' kami kembalikan kepada Anda. Staf kami akan menghubungi Anda bila perlu data rekening.' : '')) ?: null;
     }
 
-    /** Pemesanan aula perorangan dibatalkan otomatis karena belum lunas sampai batas H-1 (AulaService::batalkanBelumLunas). */
+    /** WhatsApp (dan email bila ada) sewa aula. */
+    public function aula(HallBooking $b, ?string $peristiwa = null): void
+    {
+        $teks = $this->teksAula($b, $peristiwa);
+        $this->kirim($b->customer?->phone, $teks, $b->booking_code);
+        if ($email = $b->customer?->email) {
+            $url = $b->urlPesanan();
+            KirimNanti::jalankan(function () use ($b, $email, $teks, $url) {
+                try {
+                    Notification::route('mail', $email)->notify(new PesanReservasi('Sewa aula '.$b->booking_code.' · '.$b->label(),
+                        'Halo '.Str::before((string) $b->customer->full_name, ' ').',', PesanWa::barisEmail($teks), 'Lihat pemesanan', $url));
+                } catch (Throwable $e) {
+                    Log::warning('Email aula gagal', ['kode' => $b->booking_code, 'pesan' => $e->getMessage()]);
+                }
+            });
+        }
+    }
+
+    /**
+     * Setelah nota aula dibayar (manual atau Midtrans): "uang muka diterima" atau "lunas", sekali per tahap
+     * (penanda cache, sama dengan pemberitahuan lunas pesanan).
+     */
+    public static function aulaDibayar(int $notaId): void
+    {
+        $b = HallBooking::with('invoice', 'hall', 'customer')->where('invoice_id', $notaId)->first();
+        if (! $b || $b->status !== 'confirmed' || ! $b->invoice) {
+            return;
+        }
+        $peristiwa = $b->invoice->status === 'paid' ? 'lunas' : 'dp';
+        if ($peristiwa === 'dp' && AulaService::jadwalBayar($b)['tahap'] === 'dp') {
+            return; // belum mencapai uang muka
+        }
+        if (Cache::add('terkirim:aula-bayar:'.$b->id.':'.$peristiwa, true, now()->addDays(60))) {
+            app(self::class)->aula($b, $peristiwa);
+        }
+    }
+
+    /** Pemesanan aula dibatalkan otomatis karena uang muka atau pelunasan lewat batas (AulaService::batalkanBelumLunas). */
     public function teksAulaBelumLunas(HallBooking $b): string
     {
-        $b->loadMissing('hall', 'customer');
+        $b->loadMissing('hall', 'customer', 'invoice');
 
         return PesanWa::judul('Sewa aula dibatalkan', $b->booking_code)
-            ->sapa($b->customer?->full_name, 'pemesanan aula Anda dibatalkan karena belum dilunasi sampai '.PesanWa::waktu(AulaService::batasLunas($b)).'.')
-            ->bagian('Rincian', self::rincianAula($b))
+            ->sapa($b->customer?->full_name, 'sewa '.($b->hall?->name ?? 'aula').' untuk '.$b->jadwal().' WITA dibatalkan.')
+            ->bagian('Alasan', [TeksWa::aman($b->alasanAkhir()) ?: null])
+            ->paragraf($b->id ? self::teksDanaBatal($b) : null)
             ->tautan('Pesan aula lagi', route('aula'))
             ->penutupTamu()->teks();
     }
@@ -288,7 +428,7 @@ class NotifikasiLayanan
             KirimNanti::jalankan(function () use ($b, $email, $teks) {
                 try {
                     Notification::route('mail', $email)->notify(new PesanReservasi('Pemesanan aula '.$b->booking_code.' dibatalkan',
-                        'Halo, '.Str::before((string) $b->customer->full_name, ' ').'.', PesanWa::barisEmail($teks), 'Pesan aula lagi', route('aula')));
+                        'Halo '.Str::before((string) $b->customer->full_name, ' ').',', PesanWa::barisEmail($teks), 'Pesan aula lagi', route('aula')));
                 } catch (Throwable $e) {
                     Log::warning('Email pembatalan aula gagal', ['kode' => $b->booking_code, 'pesan' => $e->getMessage()]);
                 }

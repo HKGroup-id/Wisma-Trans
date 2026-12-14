@@ -2,9 +2,12 @@
 
 namespace Tests\Concerns;
 
+use App\Models\Reservation;
 use App\Models\Room;
 use App\Models\RoomType;
 use App\Models\User;
+use App\Services\Reservasi\AksesReservasi;
+use App\Services\Reservasi\ReservasiService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -64,6 +67,13 @@ trait DataContohWisma
             ['id' => 3, 'name' => 'TV', 'category' => 'room', 'is_maintainable' => 0],
             ['id' => 4, 'name' => 'WiFi', 'category' => 'public', 'is_maintainable' => 1],
             ['id' => 5, 'name' => 'Water Heater', 'category' => 'room', 'is_maintainable' => 1],
+            // Fasilitas lengkap semua tipe (database/sql/struktur-dan-data-tetap.sql)
+            ['id' => 6, 'name' => 'Shower', 'category' => 'room', 'is_maintainable' => 1],
+            ['id' => 7, 'name' => 'Perlengkapan mandi', 'category' => 'room', 'is_maintainable' => 0],
+            ['id' => 8, 'name' => 'Handuk', 'category' => 'room', 'is_maintainable' => 0],
+            ['id' => 9, 'name' => 'Ketel, kopi dan teh', 'category' => 'room', 'is_maintainable' => 1],
+            ['id' => 10, 'name' => 'Kulkas mini', 'category' => 'room', 'is_maintainable' => 1],
+            ['id' => 11, 'name' => 'Meja kerja', 'category' => 'room', 'is_maintainable' => 0],
         ]);
 
         DB::table('room_types')->insert([
@@ -72,7 +82,8 @@ trait DataContohWisma
             ['id' => 3, 'code' => 'FAM', 'name' => 'Family Room', 'description' => 'Kamar luas untuk keluarga atau rombongan kecil, dengan pilihan kasur yang fleksibel. Semua bisa beristirahat dengan nyaman di satu kamar.', 'base_price' => 550000, 'max_capacity' => 4, 'photos' => '["fam-1.jpg","fam-2.jpg"]'],
             ['id' => 4, 'code' => 'VIP', 'name' => 'VIP Room / Suite', 'description' => 'Suite paling lapang dengan King Bed dan ruang duduk terpisah. Pengalaman menginap terbaik di Wisma Trans.', 'base_price' => 650000, 'max_capacity' => 2, 'photos' => '["vip-1.jpg","vip-2.jpg"]'],
         ]);
-        foreach ([1 => [1, 2, 3, 4], 2 => [1, 2, 3, 4, 5], 3 => [1, 2, 3, 4, 5], 4 => [1, 2, 3, 4, 5]] as $tipe => $fasilitas) {
+        // Semua tipe punya fasilitas 1–11; Standard ikut mendapat Water Heater (berkas SQL 2026-12-07)
+        foreach ([1 => range(1, 11), 2 => range(1, 11), 3 => range(1, 11), 4 => range(1, 11)] as $tipe => $fasilitas) {
             foreach ($fasilitas as $f) {
                 DB::table('room_type_facilities')->insert(['room_type_id' => $tipe, 'facility_id' => $f]);
             }
@@ -119,12 +130,12 @@ trait DataContohWisma
         $this->siapkanSettingHousekeeping();
     }
 
-    /** Batas beban otomatis Housekeeping, sama dengan database/sql/2026-10-13-batas-beban-hk.sql. */
+    /** Batas beban otomatis Housekeeping, sama dengan database/sql/struktur-dan-data-tetap.sql. */
     protected function siapkanSettingHousekeeping(): void
     {
         DB::table('settings')->insert([
-            ['setting_key' => 'hk_max_workload', 'value' => '4', 'type' => 'decimal', 'description' => 'Batas beban staf HK murni'],
-            ['setting_key' => 'hk_max_workload_multirole', 'value' => '2', 'type' => 'decimal', 'description' => 'Batas beban staf multi-role'],
+            ['setting_key' => 'hk_max_workload', 'value' => '10', 'type' => 'decimal', 'description' => 'Batas beban staf HK murni'],
+            ['setting_key' => 'hk_max_workload_multirole', 'value' => '5', 'type' => 'decimal', 'description' => 'Batas beban staf multi-role'],
         ]);
         Cache::forget('settings.all');
     }
@@ -144,8 +155,8 @@ trait DataContohWisma
                 'description' => 'Menit sejak kamar menjadi kotor (rooms.dirty_since)', 'is_active' => 1],
         ]);
         DB::table('ahp_sessions')->insert([
-            'id' => 1, 'session_name' => 'Bobot dari penelitian terdahulu', 'calculated_at' => '2026-09-01 08:00:00', 'lambda_max' => 3.003697,
-            'consistency_index' => 0.001848, 'random_index' => 0.58, 'consistency_ratio' => 0.003187, 'is_active' => 1,
+            'id' => 1, 'session_name' => 'Bobot dari penelitian terdahulu', 'calculated_at' => '2026-09-01 08:00:00', 'lambda_max' => 3.005395,
+            'consistency_index' => 0.002697, 'random_index' => 0.58, 'consistency_ratio' => 0.004650, 'is_active' => 1,
         ]);
         DB::table('ahp_comparisons')->insert([
             ['ahp_session_id' => 1, 'criteria_row_id' => 1, 'criteria_column_id' => 2, 'comparison_value' => 3],
@@ -160,7 +171,7 @@ trait DataContohWisma
     }
 
     /**
-     * Pengaturan tagihan instansi, termasuk rekening tujuan dari database/sql/2026-10-12-rekening-tagihan.sql,
+     * Pengaturan tagihan instansi, termasuk rekening tujuan dari database/sql/struktur-dan-data-tetap.sql,
      * supaya tes PDF tidak bergantung pada file SQL yang dijalankan manual.
      */
     protected function siapkanSettingTagihan(): void
@@ -189,5 +200,32 @@ trait DataContohWisma
     protected function tipe(string $kode): RoomType
     {
         return RoomType::where('code', $kode)->firstOrFail();
+    }
+
+    /** Lepas login staf (actingAs) sebelum membuka halaman tamu: URL bertoken yang dibuka staf dialihkan ke panel staf. */
+    protected function sebagaiTamu(): static
+    {
+        $this->app['auth']->forgetGuards();
+
+        return $this;
+    }
+
+    /**
+     * Walk-in perorangan melunasi biaya kamar di meja sebelum check-in (Reservation::wajibLunasSebelumCheckIn), lewat
+     * ReservasiService::lunasiBiayaKamar (PembayaranService::catatManual). Tidak berpengaruh bila aturan tidak berlaku.
+     */
+    protected function lunasiWalkIn(Reservation $r, string $metode = 'cash'): Reservation
+    {
+        app(ReservasiService::class)->lunasiBiayaKamar($r->fresh(), $metode, $this->akun('fo'));
+
+        return $r->fresh();
+    }
+
+    /** Pemegang token sudah mengonfirmasi nomor WhatsApp pemesan reservasi ini (AksesReservasi::verifikasiHp). */
+    protected function konfirmasiHp(Reservation|int $r): void
+    {
+        $id = $r instanceof Reservation ? $r->id : $r;
+        session()->put(AksesReservasi::SESI_HP,
+            array_values(array_unique([...array_map('intval', (array) session(AksesReservasi::SESI_HP, [])), $id])));
     }
 }

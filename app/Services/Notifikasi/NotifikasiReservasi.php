@@ -17,12 +17,15 @@ use App\Services\Reservasi\EmailRingkasan;
 use App\Services\Reservasi\FolioService;
 use App\Services\Reservasi\PesanBagikan;
 use App\Services\Reservasi\ReservasiService;
+use App\Support\KetentuanReservasi;
 use App\Support\KirimNanti;
 use App\Support\KontakWisma;
 use App\Support\KunciAksi;
 use App\Support\Pelanggan;
 use App\Support\PesanWa;
+use App\Support\QrReservasi;
 use App\Support\TeksWa;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
@@ -46,18 +49,60 @@ class NotifikasiReservasi
     public function teksDibuat(Reservation $r): string
     {
         $r->loadMissing('rooms.roomType', 'rooms.room', 'stayInvoice', 'customer');
-        $nama = TeksWa::aman(Str::before($r->customer->full_name, ' '));
 
         return match ($r->status) {
-            'pending_payment' => $this->teksMenungguBayar($r),
+            'pending_payment' => $r->loadMissing('request')->request ? $this->teksMenungguUangMukaInstansi($r) : $this->teksMenungguBayar($r),
             // Belum disetujui: token belum ditampilkan (Reservation::tokenBolehTampil); tautan bertoken tetap berfungsi
-            'waiting_approval' => "Halo {$nama}, pengajuan reservasi instansi {$r->reservation_code} sudah kami terima. "
-                ."Manager kami memeriksa ketersediaan dan menghubungi Anda.\n\nCek status: {$r->urlStatus()}\nKode {$r->reservation_code}\n".EmailRingkasan::TEKS_AKSES_NANTI,
-            default => "Halo {$nama}, reservasi Wisma Trans {$r->reservation_code}: {$r->label()}.\n"
-                .($r->masuk() ? $r->masuk()->translatedFormat('j M Y').' – '.$r->keluar()->translatedFormat('j M Y')."\n" : '')
-                ."\nCek pesanan: {$r->urlStatus()}\n"
-                .($r->tokenBolehTampil() ? "Kode {$r->reservation_code}, token {$r->token()}\n".EmailRingkasan::TEKS_AKSES : "Kode {$r->reservation_code}\n".EmailRingkasan::TEKS_AKSES_NANTI),
+            'waiting_approval' => $r->loadMissing('request')->request ? $this->teksPengajuanDiterima($r) : $this->teksStatusReservasi($r),
+            default => $this->teksStatusReservasi($r),
         };
+    }
+
+    /**
+     * Pengajuan instansi diterima (belum disetujui):
+     *
+     *   *PENGAJUAN RESERVASI · RSV-0287*
+     *   Halo Andi, pengajuan reservasi atas nama PT Maju Jaya sudah kami terima.
+     *
+     *   *RINCIAN*
+     *   Tanggal: Sen, 1 Des 2026 – Rab, 3 Des 2026 (2 malam)
+     *   Jumlah kamar: 3
+     *
+     * lalu keterangan pemeriksaan Manager, tautan pantau pengajuan, dan keterangan token yang dikirim setelah disetujui.
+     */
+    private function teksPengajuanDiterima(Reservation $r): string
+    {
+        $d = EmailRingkasan::rincianPengajuan($r);
+
+        return PesanWa::judul('Pengajuan reservasi', $r->reservation_code)
+            ->sapa($d['depan'], 'pengajuan reservasi'.($d['instansi'] ? ' atas nama '.TeksWa::aman($d['instansi']) : '').' sudah kami terima.')
+            ->bagian('Rincian', [
+                'Tanggal' => $d['menginap'],
+                'Jumlah kamar' => (string) $d['kamar'],
+                'Jumlah tamu' => $d['tamu'] ? $d['tamu'].' orang' : null,
+            ])
+            ->paragraf('Manager kami akan memeriksa ketersediaan kamar dan menghubungi Anda melalui WhatsApp atau email.')
+            ->paragraf(ReservasiService::teksBelumMenahanKamar())
+            ->tautan('Pantau pengajuan', $r->urlStatus())
+            ->paragraf(EmailRingkasan::TEKS_AKSES_NANTI)
+            ->penutupTamu()->teks();
+    }
+
+    /** Status reservasi umum (kirim ulang manual dari panel staf): status, tanggal, tautan, dan akses cek pesanan. */
+    private function teksStatusReservasi(Reservation $r): string
+    {
+        $pesan = PesanWa::judul('Reservasi', $r->reservation_code)
+            ->sapa($r->customer?->full_name, 'berikut status reservasi Anda di '.config('wisma.nama').'.')
+            ->bagian('Rincian', [
+                'Status' => $r->label(),
+                'Tanggal' => $r->masuk() ? ReservasiService::rentang($r->masuk(), $r->keluar()) : null,
+            ])
+            ->tautan('Lihat reservasi', $r->urlStatus());
+        $r->tokenBolehTampil()
+            ? self::tambahAkses($pesan, $r)
+            : $pesan->bagian('Akses cek pesanan', ['Kode' => $r->reservation_code])->paragraf(EmailRingkasan::TEKS_AKSES_NANTI);
+
+        return $pesan->penutupTamu()->teks();
     }
 
     /**
@@ -74,7 +119,7 @@ class NotifikasiReservasi
             'Halo '.Str::before($r->customer->full_name, ' ').', reservasi '.$b($r->reservation_code).' sudah kami terima.',
             '',
             $b('SELESAIKAN PEMBAYARAN UANG MUKA'),
-            'Uang muka '.ReservasiService::persenUangMuka().'%: '.$b(self::rp($dp)),
+            ReservasiService::labelUangMuka($r).': '.$b(self::rp($dp)),
             'Bayar sebelum '.$b(ReservasiService::teksWaktu($r->dp_due_at)),
             'Bila lewat batas, reservasi dibatalkan otomatis.',
             '',
@@ -132,10 +177,29 @@ class NotifikasiReservasi
         $nama = TeksWa::aman(Str::before((string) $r->customer?->full_name, ' '));
         $opsi = self::opsiResto($r) + ['akses' => self::barisAkses($r)];
         if ($r->request !== null) {
+            $dpInstansi = $r->dpDibayar();
+            if ($dpInstansi <= 0) {
+                return $opsi + [
+                    'pembuka' => "Halo {$nama}, pengajuan reservasi *{$r->reservation_code}* disetujui. Reservasi Anda *terkonfirmasi*.",
+                    'pembayaran' => ['Tagihan mengikuti skema '.($r->institution?->ringkasSkema() ?? 'instansi')],
+                    'labelUrl' => 'Kelola reservasi:',
+                    'setelahUrl' => [QrReservasi::TEKS_WA],
+                ];
+            }
+            // Uang muka instansi diterima: sisa dilunasi saat check-out (bayar langsung) atau ditagihkan ke instansi (kredit)
+            $sisa = max(0, (float) $r->stayInvoice?->total_amount - $dpInstansi);
+
             return $opsi + [
-                'pembuka' => "Halo {$nama}, pengajuan reservasi *{$r->reservation_code}* disetujui. Reservasi Anda *terkonfirmasi*.",
-                'pembayaran' => ['Tagihan mengikuti skema '.($r->institution?->ringkasSkema() ?? 'instansi')],
+                'pembuka' => "Halo {$nama}, uang muka *".self::rp($dpInstansi)."* sudah kami terima. Reservasi *{$r->reservation_code}* *terkonfirmasi*.",
+                'pembayaran' => [
+                    'Total menginap: '.self::rp($r->stayInvoice?->total_amount),
+                    'Uang muka: -'.self::rp($dpInstansi),
+                    FolioService::terminMenginap($r) === 'credit'
+                        ? '*Sisa '.self::rp($sisa).' ditagihkan ke instansi* ('.($r->institution?->ringkasSkema() ?? 'skema instansi').')'
+                        : '*Sisa di resepsionis: '.self::rp($sisa).'*',
+                ],
                 'labelUrl' => 'Kelola reservasi:',
+                'setelahUrl' => [QrReservasi::TEKS_WA],
             ];
         }
         $dp = $r->dpDibayar();
@@ -157,7 +221,7 @@ Batas kedatangan: '.$r->teksBatasNoShow(' pukul ').'. Reservasi otomatis batal b
                 : '')),
             'labelUrl' => 'Kelola reservasi dan unduh nota:',
             // Tautan nota PDF (bertanda tangan, panjang) tidak dikirim: nota diunduh dari Kelola reservasi dan terlampir di email
-            'setelahUrl' => [$r->customer?->email
+            'setelahUrl' => [QrReservasi::TEKS_WA, $r->customer?->email
                 ? 'Nota tersedia di halaman Kelola reservasi dan terlampir di email.'
                 : 'Nota tersedia di halaman Kelola reservasi.'],
         ];
@@ -196,9 +260,36 @@ Batas kedatangan: '.$r->teksBatasNoShow(' pukul ').'. Reservasi otomatis batal b
         return PesanBagikan::teks($r, $r->urlStatus(), true, $this->opsiPemesan($r));
     }
 
-    /** Uang muka diterima: WhatsApp dan email ringkasan reservasi (nota PDF terlampir). Gagal kirim hanya dicatat di log. */
+    /**
+     * Setelah uang muka diterima (Midtrans, QRIS meja, atau Catat pembayaran): pesan konfirmasi dikirim tepat sekali per
+     * reservasi (penanda cache 30 hari) setelah respons, hanya bila reservasinya sudah terkonfirmasi.
+     */
+    public static function setelahUangMuka(int $id): void
+    {
+        if (Reservation::whereKey($id)->value('status') !== 'confirmed' || ! Cache::add('terkirim:uang-muka:'.$id, true, now()->addDays(30))) {
+            return;
+        }
+        // static: hanya membawa id, sehingga bisa dijalankan di proses latar (KirimLatar)
+        KirimNanti::jalankan(static fn () => app(NotifikasiReservasi::class)->uangMukaDiterima(Reservation::findOrFail($id)), 'uang-muka-'.$id);
+    }
+
+    /**
+     * Uang muka diterima: WhatsApp dan email ringkasan reservasi (nota PDF terlampir). Reservasi instansi: pesan disetujui
+     * dengan token akses dan kode bukti check-in (baru dikirim setelah uang muka dibayar). Gagal kirim hanya dicatat di log.
+     */
     public function uangMukaDiterima(Reservation $r): void
     {
+        if ($r->loadMissing('request')->request !== null) {
+            $this->disetujui($r);
+
+            return;
+        }
+        // Reservasi Langsung untuk tanggal lain: uang muka dibayar di kasir, pesan reservasi langsung (QR, sisa saat check-in)
+        if ($r->wajibLunasSebelumCheckIn()) {
+            $this->reservasiLangsung($r);
+
+            return;
+        }
         $this->kirimWa($r, $this->teksUangMukaDiterima($r));
         $nota = $r->stayInvoice;
         $this->kirimRingkasan($r, $nota ? fn () => [$this->notaPdf->isi($nota), $this->notaPdf->namaBerkas($nota)] : null);
@@ -223,6 +314,7 @@ Batas kedatangan: '.$r->teksBatasNoShow(' pukul ').'. Reservasi otomatis batal b
                     $jenis === 'konfirmasi reservasi' => RingkasanReservasi::menungguBayar($r),
                     $jenis === 'pengajuan disetujui' => RingkasanReservasi::disetujui($r, $berkas),
                     $jenis === 'pengajuan ditolak' => RingkasanReservasi::ditolak($r, (string) $alasan),
+                    $jenis === 'reservasi langsung' => RingkasanReservasi::langsung($r),
                     default => RingkasanReservasi::uangMuka($r, $berkas),
                 });
                 self::catatTerkirim($jenis, $r, $email);
@@ -234,66 +326,223 @@ Batas kedatangan: '.$r->teksBatasNoShow(' pukul ').'. Reservasi otomatis batal b
 
     /**
      * Teks WhatsApp setelah reservasi diubah tamu (tanggal, tipe kamar, jenis kasur, jumlah tamu). $rincian dari
-     * ReservasiService::ubahReservasi, misalnya "tanggal 4–6 Nov 2026 → 4–7 Nov 2026".
+     * ReservasiService::ubahReservasi, misalnya "tanggal 4–6 Nov 2026 → 4–7 Nov 2026":
+     *
+     *   *RESERVASI DIUBAH · RSV-0287*
+     *   Halo Rachel, perubahan reservasi Anda sudah kami simpan.
+     *
+     *   *PERUBAHAN*
+     *   - Tanggal 4–6 Nov 2026 → 4–7 Nov 2026
+     *
+     * lalu *MENGINAP*, *PEMBAYARAN* (total baru, uang muka, sisa di resepsionis), batas pembatalan, dan tautan reservasi.
      */
     public function teksReservasiDiubah(Reservation $r, array $rincian): string
     {
         $r->loadMissing('customer', 'stayInvoice', 'rooms.roomType', 'rooms.room');
-        $nama = TeksWa::aman(Str::before($r->customer->full_name, ' '));
-        $nota = $r->stayInvoice;
+        $pesan = PesanWa::judul('Reservasi diubah', $r->reservation_code)
+            ->sapa($r->customer->full_name, 'perubahan reservasi Anda sudah kami simpan.')
+            ->bagian('Perubahan', collect($rincian)->map(fn ($x) => '- '.Str::ucfirst(TeksWa::aman($x)))->all());
+        // Instansi aturan baru: yang bertambah dibayar sebelum check-in, yang berkurang ditahan untuk tagihan
+        if (ReservasiService::aturanInstansiBaru($r)) {
+            if (($kurang = ReservasiService::kekuranganUangMuka($r)) > 0) {
+                $pesan->paragraf('*'.KetentuanReservasi::kekuranganPic($kurang).'*');
+            } elseif (($saldo = ReservasiService::saldoDitahan($r)) > 0) {
+                $pesan->paragraf(KetentuanReservasi::saldoPic($saldo));
+            }
+            $pesan->tautan('Ketentuan reservasi', KetentuanReservasi::url());
+        }
 
-        return "Halo {$nama}, reservasi {$r->reservation_code} sudah diubah.\n\n"
-            .collect($rincian)->map(fn ($x) => '• '.Str::ucfirst($x))->join("\n")."\n\n"
-            .'Menginap '.ReservasiService::rentang($r->masuk(), $r->keluar()).' · '.(int) $r->masuk()->diffInDays($r->keluar())." malam\n"
-            .self::daftarKamar($r)."\n"
-            .($nota ? 'Total '.self::rp($nota->total_amount).($nota->paid_amount > 0 ? ' · uang muka dibayar '.self::rp($nota->paid_amount) : '')."\n"
-                .'Sisa '.self::rp($nota->sisa())." dilunasi di resepsionis.\n" : '')
-            .($r->dpDibayar() > 0 ? 'Uang muka '.ReservasiService::teksKembali().' bila dibatalkan paling lambat '
-                .ReservasiService::teksWaktu(ReservasiService::batasPembatalan($r)).".\n" : '')
-            ."\nCek pesanan: {$r->urlStatus()}";
+        return $this->bagianSetelahUbah($pesan, $r)->teks();
+    }
+
+    /** Tiga poin ketentuan instansi (uang muka, batal, perubahan) untuk pesan persetujuan, dari KetentuanReservasi. */
+    private static function poinKetentuanInstansi(): array
+    {
+        return collect(KetentuanReservasi::poinInstansi(['uang-muka', 'batal', 'perubahan']))
+            ->map(fn ($p) => '- '.$p['judul'].': '.$p['teks'])->all();
+    }
+
+    /** Tanggal menginap diubah: tanggal lama dan baru, harga per malam tetap, lalu pembayaran dan batas pembatalan baru. */
+    public function teksTanggalDiubah(Reservation $r, string $lama): string
+    {
+        $r->loadMissing('customer', 'stayInvoice', 'rooms.roomType', 'rooms.room');
+        $pesan = PesanWa::judul('Reservasi diubah', $r->reservation_code)
+            ->sapa($r->customer->full_name, 'perubahan tanggal menginap Anda sudah kami simpan.')
+            ->bagian('Perubahan', ['- Tanggal: '.$lama.' menjadi '.ReservasiService::rentang($r->masuk(), $r->keluar())])
+            ->paragraf('Harga per malam tetap sama.');
+
+        return $this->bagianSetelahUbah($pesan, $r)->teks();
+    }
+
+    /** Bagian bersama pesan perubahan reservasi: *MENGINAP*, *PEMBAYARAN*, batas pembatalan, tautan, dan kontak. */
+    private function bagianSetelahUbah(PesanWa $pesan, Reservation $r): PesanWa
+    {
+        $nota = $r->stayInvoice;
+        $pesan->bagian('Menginap', [
+            'Tanggal' => ReservasiService::rentang($r->masuk(), $r->keluar()).' ('.(int) $r->masuk()->diffInDays($r->keluar()).' malam)',
+            'Kamar' => self::daftarKamar($r),
+        ]);
+        if ($nota) {
+            $pesan->bagian('Pembayaran', [
+                'Total baru' => self::rp($nota->total_amount),
+                'Uang muka dibayar' => $nota->paid_amount > 0 ? self::rp($nota->paid_amount) : null,
+                'Sisa pembayaran' => self::rp($nota->sisa()).', dibayar di resepsionis',
+            ]);
+        }
+        if ($r->dpDibayar() > 0) {
+            $pesan->paragraf(ReservasiService::aturanInstansiBaru($r) ? ReservasiService::teksBatalInstansi($r)
+                : 'Uang muka '.ReservasiService::teksKembali($r).' bila dibatalkan paling lambat '.ReservasiService::teksWaktu(ReservasiService::batasPembatalan($r)).'.');
+        }
+
+        return $pesan->tautan('Lihat reservasi', $r->urlStatus())->penutupTamu();
     }
 
     public function reservasiDiubah(Reservation $r, array $rincian): void
     {
-        $this->kirimWa($r, $this->teksReservasiDiubah($r, $rincian));
-
-        $nota = $r->stayInvoice;
-        $this->kirimEmail($r, 'Reservasi '.$r->reservation_code.' diubah', [
-            'Reservasi '.$r->reservation_code.' sudah diubah: '.collect($rincian)->join('; ').'.',
-            'Menginap '.ReservasiService::rentang($r->masuk(), $r->keluar()).': '.self::daftarKamar($r).'.',
-            $nota ? 'Total '.self::rp($nota->total_amount).($nota->paid_amount > 0 ? ', uang muka dibayar '.self::rp($nota->paid_amount) : '')
-                .'. Sisa '.self::rp($nota->sisa()).' dilunasi di resepsionis.' : '',
-            $r->dpDibayar() > 0 ? 'Uang muka '.ReservasiService::teksKembali().' bila dibatalkan paling lambat '
-                .ReservasiService::teksWaktu(ReservasiService::batasPembatalan($r)).'.' : '',
-        ], 'Lihat reservasi');
+        $teks = $this->teksReservasiDiubah($r, $rincian);
+        $this->kirimWa($r, $teks);
+        $this->kirimEmail($r, 'Reservasi '.$r->reservation_code.' diubah', PesanWa::barisEmail($teks), 'Lihat reservasi', jenis: 'reservasi diubah');
     }
 
-    /** Tanggal menginap diubah: tanggal lama dan baru, total baru, sisa pembayaran, dan batas pembatalan yang baru. */
+    /** Tanggal menginap diubah: WhatsApp dan email dengan isi yang sama. */
     public function tanggalDiubah(Reservation $r, string $lama): void
     {
-        $this->kirimWa($r, $this->teksTanggalDiubah($r, $lama));
-
-        $nota = $r->stayInvoice;
-        $this->kirimEmail($r, 'Tanggal reservasi '.$r->reservation_code.' diubah', [
-            'Tanggal menginap reservasi '.$r->reservation_code.' diubah dari '.$lama.' menjadi '.ReservasiService::rentang($r->masuk(), $r->keluar())
-                .' ('.(int) $r->masuk()->diffInDays($r->keluar()).' malam). Harga per malam tetap sama.',
-            $nota ? 'Total '.self::rp($nota->total_amount).($nota->paid_amount > 0 ? ', sudah dibayar '.self::rp($nota->paid_amount) : '')
-                .'. Sisa '.self::rp($nota->sisa()).' dilunasi di resepsionis.' : '',
-            $r->dpDibayar() > 0 ? 'Uang muka '.ReservasiService::teksKembali().' bila dibatalkan paling lambat '
-                .ReservasiService::teksWaktu(ReservasiService::batasPembatalan($r)).'.' : '',
-        ], 'Lihat reservasi');
+        $teks = $this->teksTanggalDiubah($r, $lama);
+        $this->kirimWa($r, $teks);
+        $this->kirimEmail($r, 'Tanggal reservasi '.$r->reservation_code.' diubah', PesanWa::barisEmail($teks), 'Lihat reservasi', jenis: 'tanggal diubah');
     }
 
+    /**
+     * Reservasi dibatalkan otomatis karena uang muka tidak dibayar sampai batas waktu:
+     *
+     *   *RESERVASI DIBATALKAN · RSV-0287*
+     *   Halo Rachel, reservasi Anda dibatalkan secara otomatis karena uang muka belum kami terima hingga batas waktu pembayaran.
+     *
+     *   *RINCIAN*
+     *   Tanggal: 4–6 Nov 2026
+     *   Kamar: 2 Deluxe Room
+     *
+     * lalu tautan pemesanan ulang. Token tidak dicantumkan karena reservasi ini tidak pernah terkonfirmasi.
+     */
+    public function teksDibatalkanOtomatis(Reservation $r): string
+    {
+        $r->loadMissing('customer', 'rooms.roomType', 'rooms.room', 'request', 'institution');
+        if ($r->request !== null) {
+            return PesanWa::judul('Reservasi dibatalkan', $r->reservation_code)
+                ->sapa($r->customer?->full_name, self::teksBatalUangMuka($r))
+                ->bagian('Rincian', [
+                    'Instansi' => $r->institution ? TeksWa::aman($r->institution->name) : null,
+                    'Tanggal' => $r->masuk() ? ReservasiService::rentang($r->masuk(), $r->keluar()) : null,
+                    'Kamar' => self::daftarKamarBatal($r),
+                ])
+                ->tautan('Bila masih memerlukan kamar, silakan mengajukan kembali', route('instansi'))
+                ->penutupTamu()->teks();
+        }
+
+        return PesanWa::judul('Reservasi dibatalkan', $r->reservation_code)
+            ->sapa($r->customer?->full_name, 'reservasi Anda dibatalkan secara otomatis karena uang muka belum kami terima hingga batas waktu pembayaran.')
+            ->bagian('Rincian', [
+                'Tanggal' => $r->masuk() ? ReservasiService::rentang($r->masuk(), $r->keluar()) : null,
+                'Kamar' => self::daftarKamarBatal($r),
+                'Batas pembayaran' => $r->dp_due_at ? ReservasiService::teksWaktu($r->dp_due_at) : null,
+            ])
+            ->tautan('Bila masih ingin menginap, silakan melakukan pemesanan ulang', route('kamar'))
+            ->penutupTamu()->teks();
+    }
+
+    /** Kamar pada reservasi yang sudah batal (semua baris berstatus batal), digabung per tipe: "2 Deluxe Room". */
+    private static function daftarKamarBatal(Reservation $r): string
+    {
+        return $r->rooms->where('status', '!=', 'moved')
+            ->countBy(fn ($k) => $k->roomType?->name)
+            ->filter(fn ($n, $t) => $t !== '')
+            ->map(fn ($n, $t) => "{$n} {$t}")->values()->join(', ');
+    }
+
+    /** "Uang muka tidak dibayar sampai Selasa, 6 Okt 2026 pukul 14.00 WITA, reservasi dibatalkan dan kamar dilepas." */
+    public static function teksBatalUangMuka(Reservation $r): string
+    {
+        return 'uang muka tidak dibayar sampai '.($r->dp_due_at ? ReservasiService::teksWaktu($r->dp_due_at) : 'batas waktu').', reservasi dibatalkan dan kamar dilepas.';
+    }
+
+    /**
+     * Pembatalan otomatis: WhatsApp dan email (bila pemesan punya email). Reservasi instansi: Manager juga diberi tahu.
+     * Gagal kirim hanya dicatat di log.
+     */
     public function dibatalkanOtomatis(Reservation $r): void
     {
-        $nama = TeksWa::aman(Str::before($r->customer->full_name, ' '));
-        $this->kirimWa($r, "Halo {$nama}, reservasi {$r->reservation_code} dibatalkan otomatis karena uang muka tidak dibayar sampai batas waktu. "
-            .'Silakan pesan ulang bila masih ingin menginap: '.route('kamar'));
+        $teks = $this->teksDibatalkanOtomatis($r);
+        $instansi = $r->loadMissing('request')->request !== null;
+        $this->kirimWa($r, $teks);
+        $this->kirimEmail($r, 'Reservasi '.$r->reservation_code.' dibatalkan otomatis', [
+            ...PesanWa::barisEmail($teks),
+            $instansi ? null : 'Bila masih ingin menginap, silakan melakukan pemesanan ulang di '.route('kamar').'.',
+        ], 'Lihat reservasi', jenis: 'pembatalan otomatis');
+        if ($instansi) {
+            app(NotifikasiManager::class)->instansiBatalUangMuka($r);
+        }
+    }
+
+    /**
+     * Pengajuan instansi disetujui, menunggu uang muka (token akses dan kode bukti belum dikirim):
+     *
+     *   *PENGAJUAN DISETUJUI · RSV-0287*
+     *   Halo Andi, pengajuan reservasi atas nama PT Maju Jaya disetujui.
+     *
+     *   *MENGINAP*  tanggal dan kamar
+     *   *PEMBAYARAN*  total menginap, uang muka, sisa (dilunasi saat check-out atau ditagihkan ke instansi)
+     *
+     * lalu "Bayar uang muka Rp X paling lambat …", tautan halaman reservasi untuk membayar, dan keterangan kode bukti.
+     */
+    public function teksMenungguUangMukaInstansi(Reservation $r): string
+    {
+        $r->loadMissing('customer', 'institution', 'request', 'stayInvoice', 'rooms.roomType', 'rooms.room');
+        $total = (float) $r->stayInvoice?->total_amount;
+        $dp = (float) $r->dp_amount_required;
+        $kredit = FolioService::terminMenginap($r) === 'credit';
+
+        return PesanWa::judul('Pengajuan disetujui', $r->reservation_code)
+            ->sapa($r->customer?->full_name, 'pengajuan reservasi'.($r->institution ? ' atas nama '.TeksWa::aman($r->institution->name) : '').' disetujui.')
+            ->bagian('Menginap', [
+                'Tanggal' => ReservasiService::rentang($r->masuk(), $r->keluar()).' ('.(int) $r->masuk()?->diffInDays($r->keluar()).' malam)',
+                'Kamar' => self::daftarKamar($r),
+            ])
+            ->bagian('Pembayaran', [
+                'Total menginap' => self::rp($total),
+                ReservasiService::labelUangMuka($r) => self::rp($dp),
+                // Lunas di muka: tidak ada sisa
+                $kredit ? 'Sisa ditagihkan ke instansi' : 'Sisa di resepsionis' => $total - $dp > 0 ? self::rp($total - $dp) : null,
+            ])
+            ->paragraf(collect([ReservasiService::keteranganUangMukaInstansi($r), ReservasiService::aturanInstansiBaru($r) ? ReservasiService::teksBatalInstansi($r) : null])
+                ->filter()->map(fn ($t) => rtrim($t, '.').'.')->join(' '))
+            ->paragraf('*Bayar uang muka '.self::rp($dp).' paling lambat '.ReservasiService::teksWaktu($r->dp_due_at).'.* '
+                .'Bila lewat batas, reservasi dibatalkan otomatis dan kamar dilepas.')
+            ->tautan('Bayar uang muka', $r->urlStatus())
+            ->paragraf(self::TEKS_BUKTI_NANTI)
+            ->bagian('Ketentuan', self::poinKetentuanInstansi())
+            ->tautan('Ketentuan lengkap', KetentuanReservasi::url())
+            ->penutupTamu()->teks();
+    }
+
+    public const TEKS_BUKTI_NANTI = 'Kode bukti check-in dan token akses kami kirim setelah uang muka diterima.';
+
+    /** Pengajuan instansi disetujui dan menunggu uang muka: WhatsApp dan email berisi tautan bayar ke PIC. */
+    public function menungguUangMukaInstansi(Reservation $r): void
+    {
+        $teks = $this->teksMenungguUangMukaInstansi($r);
+        $this->kirimWa($r, $teks);
+        $this->kirimEmail($r, 'Pengajuan '.$r->reservation_code.' disetujui, bayar uang muka', PesanWa::barisEmail($teks), 'Bayar uang muka', jenis: 'menunggu uang muka instansi');
     }
 
     /** Disetujui: bukti pemesanan (kode bukti) dikirim ke PIC. Ditolak: alasan dikirim lewat WhatsApp dan email. */
     public function keputusanInstansi(Reservation $r, ?string $alasan = null): void
     {
+        // Disetujui dan menunggu uang muka: tautan bayar; kode bukti baru dikirim setelah uang muka dibayar (uangMukaDiterima)
+        if ($r->status === 'pending_payment') {
+            $this->menungguUangMukaInstansi($r);
+
+            return;
+        }
         if ($r->status === 'confirmed') {
             $this->disetujui($r);
 
@@ -352,18 +601,23 @@ Batas kedatangan: '.$r->teksBatasNoShow(' pukul ').'. Reservasi otomatis batal b
     public function teksBukti(Reservation $r, bool $disetujui = false): string
     {
         $r->loadMissing('rooms.roomType', 'customer', 'institution', 'request');
-        $nama = TeksWa::aman(Str::before($r->customer->full_name, ' '));
+        $pesan = PesanWa::judul('Bukti pemesanan', $r->reservation_code)
+            ->sapa($r->customer->full_name, $disetujui ? 'pengajuan reservasi Anda disetujui.' : 'berikut bukti pemesanan dengan data terbaru.')
+            ->bagian('Menginap', [
+                'Instansi' => $r->institution ? TeksWa::aman($r->institution->name) : null,
+                'Kamar' => BuktiInstansi::ringkasKamar($r),
+                'Tanggal' => ReservasiService::rentang($r->masuk(), $r->keluar()),
+                'Check-in' => 'mulai pukul '.ReservasiService::jamCheckIn().' WITA. '.ReservasiService::teksEarlyCheckIn(),
+            ])
+            ->paragraf("*KODE BUKTI: {$r->kodeBukti()}*\n".BuktiInstansi::TEKS_TERUSKAN)
+            ->tautan('Bukti pemesanan (PDF)', $this->bukti->tautan($r))
+            ->tautan('Lihat reservasi', $r->urlStatus());
+        self::tambahAkses($pesan, $r);
+        if ($url = $r->urlResto()) {
+            $pesan->tautan('Pesan makanan', $url)->paragraf($r->status === 'confirmed' ? self::TEKS_LAUNDRY_NANTI : null);
+        }
 
-        return "Halo {$nama}, ".($disetujui ? "pengajuan reservasi {$r->reservation_code} disetujui." : "berikut bukti pemesanan {$r->reservation_code} dengan data terbaru.")."\n\n"
-            .($r->institution ? "{$r->institution->name}\n" : '')
-            .BuktiInstansi::ringkasKamar($r).', '.ReservasiService::rentang($r->masuk(), $r->keluar())."\n"
-            .'Check-in mulai pukul '.ReservasiService::jamCheckIn().' WITA. '.ReservasiService::teksEarlyCheckIn()."\n\n"
-            ."Kode bukti: {$r->kodeBukti()}\n"
-            ."Bukti pemesanan (PDF): {$this->bukti->tautan($r)}\n"
-            ."Lihat reservasi: {$r->urlStatus()}\n"
-            .(($akses = self::barisAkses($r)) ? str_replace('*', '', implode("\n", $akses))."\n" : '')
-            .(($url = $r->urlResto()) ? "Pesan makanan: {$url}\n".($r->status === 'confirmed' ? self::TEKS_LAUNDRY_NANTI."\n" : '') : '')
-            ."\n".BuktiInstansi::TEKS_TERUSKAN;
+        return $pesan->penutupTamu()->teks();
     }
 
     /** Kirim bukti ke PIC: WhatsApp berisi tautan PDF, email dengan PDF terlampir. PDF selalu dibuat dari data terbaru. */
@@ -393,19 +647,52 @@ Batas kedatangan: '.$r->teksBatasNoShow(' pukul ').'. Reservasi otomatis batal b
             return;
         }
         $this->kirimWa($r, $this->teksReservasiLangsung($r));
+        // Bukti reservasi dengan QR ke email pemesan (bila ada)
+        $this->kirimRingkasan($r, null, 'reservasi langsung');
     }
 
+    /**
+     * Reservasi Langsung yang belum check-in. Pesanan untuk tanggal lain yang sudah membayar di kasir:
+     *
+     *   *RESERVASI TERCATAT · RSV-0301*
+     *   Halo Budi, reservasi RSV-0301 untuk Sel, 20 Okt 2026 – Kam, 22 Okt 2026 sudah tercatat. Uang muka Rp300.000 sudah
+     *   kami terima. Sisa Rp300.000 dibayar saat check-in.
+     *
+     *   Tunjukkan QR reservasi ini saat datang:
+     *   https://…
+     */
     public function teksReservasiLangsung(Reservation $r): string
     {
-        $r->loadMissing('rooms.roomType', 'rooms.room', 'customer');
+        $r->loadMissing('rooms.roomType', 'rooms.room', 'customer', 'stayInvoice');
         $keluar = $r->keluar();
+        $nota = $r->stayInvoice;
+        $dibayar = $r->status === 'confirmed' && $nota ? round((float) $nota->paid_amount) : 0.0;
+        if ($dibayar > 0) {
+            $sisa = max(0.0, round((float) $nota->total_amount) - $dibayar);
+            $pesan = PesanWa::judul('Reservasi tercatat', $r->reservation_code)
+                ->sapa((string) $r->customer?->full_name, "reservasi {$r->reservation_code} untuk ".PesanWa::tanggal($r->masuk()).' – '.PesanWa::tanggal($keluar).' sudah tercatat. '
+                    .($sisa > 0 ? 'Uang muka '.PesanWa::rp($dibayar).' sudah kami terima. Sisa '.PesanWa::rp($sisa).' dibayar saat check-in.'
+                        : 'Pembayaran '.PesanWa::rp($dibayar).' sudah kami terima. Biaya kamar sudah lunas.'))
+                ->bagian('Menginap', [
+                    'Check-in' => $r->masuk() ? PesanWa::tanggal($r->masuk()).', mulai pukul '.ReservasiService::jamCheckIn().' WITA' : null,
+                    'Check-out' => $keluar ? PesanWa::tanggal($keluar).', paling lambat pukul '.DetailMenginap::jamKeluar().' WITA' : null,
+                ])
+                ->tautan('Tunjukkan QR reservasi ini saat datang', $r->urlStatus());
+            self::tambahAkses($pesan, $r);
+            if ($url = $r->urlResto()) {
+                $pesan->tautan('Pesan makanan', $url)->paragraf(self::TEKS_LAUNDRY_NANTI);
+            }
+
+            return $pesan->penutupTamu()->teks();
+        }
         $pesan = PesanWa::judul('Reservasi terkonfirmasi', $r->reservation_code)
             ->sapa((string) $r->customer?->full_name, 'reservasi Anda di '.config('wisma.nama').' sudah terkonfirmasi.')
             ->bagian('Menginap', [
                 'Check-in' => $r->masuk() ? PesanWa::tanggal($r->masuk()).', mulai pukul '.ReservasiService::jamCheckIn().' WITA' : null,
                 'Check-out' => $keluar ? PesanWa::tanggal($keluar).', paling lambat pukul '.DetailMenginap::jamKeluar().' WITA' : null,
             ])
-            ->tautan('Halaman reservasi', $r->urlStatus());
+            ->tautan('Halaman reservasi', $r->urlStatus())
+            ->paragraf(QrReservasi::TEKS_WA);
         self::tambahAkses($pesan, $r);
         if ($url = $r->urlResto()) {
             $pesan->tautan('Pesan makanan', $url)->paragraf(self::TEKS_LAUNDRY_NANTI);
@@ -485,16 +772,23 @@ Batas kedatangan: '.$r->teksBatasNoShow(' pukul ').'. Reservasi otomatis batal b
         $r->loadMissing('customer', 'institution');
         $folio = app(FolioService::class);
         $nota = collect([$folio->notaMenginap($r), $folio->notaLayanan($r)])->filter()->values();
-        $nama = TeksWa::aman(Str::before((string) $r->customer?->full_name, ' '));
-        $tautan = $nota->map(fn ($n) => 'Nota '.$n->invoice_number.': '.$this->notaPdf->tautan($n))->join("\n");
-        $kredit = $nota->contains('payment_term', 'credit') && $r->institution ? "\nTagihan dikirim ke {$r->institution->name}." : '';
+        $kredit = $nota->contains('payment_term', 'credit') && $r->institution
+            ? 'Tagihan akan dikirimkan kepada '.TeksWa::aman($r->institution->name).'.' : null;
 
-        $this->kirimWa($r, "Terima kasih telah menginap di Wisma Trans, {$nama}. Check-out {$r->reservation_code} sudah selesai.{$kredit}\n\n{$tautan}\n\nSampai jumpa kembali.");
+        $pesan = PesanWa::judul('Terima kasih', $r->reservation_code)
+            ->sapa($r->customer?->full_name, 'terima kasih telah menginap di '.config('wisma.nama').'. Proses check-out Anda sudah selesai.')
+            ->paragraf($kredit);
+        foreach ($nota as $n) {
+            $pesan->tautan('Unduh nota '.$n->invoice_number, $this->notaPdf->tautan($n));
+        }
+        $this->kirimWa($r, $pesan->paragraf('Kami menantikan kunjungan Anda berikutnya.')->penutupTamu()->teks());
+
         $utama = $nota->first();
         $this->kirimEmail($r, 'Terima kasih telah menginap, '.$r->reservation_code.' Wisma Trans', [
-            'Check-out '.$r->reservation_code.' sudah selesai. Terima kasih telah menginap di Wisma Trans.',
+            'Terima kasih telah menginap di '.config('wisma.nama').'. Proses check-out '.$r->reservation_code.' sudah selesai.',
             $utama ? 'Nota '.$utama->invoice_number.' kami lampirkan dalam bentuk PDF.' : null,
-            $kredit !== '' ? trim($kredit) : null,
+            $kredit,
+            'Kami menantikan kunjungan Anda berikutnya.',
         ], 'Lihat reservasi', $utama ? fn () => [$this->notaPdf->isi($utama), $this->notaPdf->namaBerkas($utama)] : null);
     }
 
@@ -541,7 +835,7 @@ Batas kedatangan: '.$r->teksBatasNoShow(' pukul ').'. Reservasi otomatis batal b
             $email = $c?->email;
             $tembusan = [];
             $sapaWa = 'Halo '.Str::before((string) $c?->full_name, ' ');
-            $sapaEmail = 'Halo, '.Str::before((string) $c?->full_name, ' ').'.';
+            $sapaEmail = 'Halo '.Str::before((string) $c?->full_name, ' ').',';
             $atasNama = '';
             $labelEmail = 'email';
             $labelWa = 'WhatsApp';
@@ -549,8 +843,10 @@ Batas kedatangan: '.$r->teksBatasNoShow(' pukul ').'. Reservasi otomatis batal b
         }
 
         $kanal = [];
-        $teks = $sapaWa.', berikut nota '.$nota->invoice_number.' Wisma Trans'.$atasNama.' senilai '
-            .self::rp($nota->total_amount).".\n\nUnduh nota: ".$this->notaPdf->tautan($nota);
+        $teks = PesanWa::judul('Nota', $nota->invoice_number)
+            ->pembuka(TeksWa::aman($sapaWa).', berikut nota '.config('wisma.nama').TeksWa::aman($atasNama).' senilai '.self::rp($nota->total_amount).'.')
+            ->tautan('Unduh nota', $this->notaPdf->tautan($nota))
+            ->penutupTamu()->teks();
         if ($hp) {
             try {
                 if ($this->wa->kirim($hp, $teks)) {
@@ -585,17 +881,35 @@ Batas kedatangan: '.$r->teksBatasNoShow(' pukul ').'. Reservasi otomatis batal b
         return ['kanal' => $kanal, 'tujuan' => $rincian ? $nama.' ('.implode($inst ? '; ' : ' dan ', $rincian).')' : $nama];
     }
 
-    /** "Halo Rizky, pengembalian dana reservasi RSV-0012 sebesar Rp180.000 sudah kami transfer ke BCA ****4321 pada 8 Nov 2026." */
+    /**
+     * Pengembalian dana sudah ditransfer:
+     *
+     *   *PENGEMBALIAN DANA · RSV-0012*
+     *   Halo Rizky, pengembalian dana reservasi Anda sudah kami transfer.
+     *
+     *   *RINCIAN*
+     *   Jumlah: Rp180.000
+     *   Tujuan: BCA ****4321 a.n. Rizky Pratama
+     *   Tanggal: Sab, 8 Nov 2026
+     *   Nomor bukti transfer: TRX-889
+     */
     public function teksDanaDikembalikan(Reservation $r, Payment $refund): string
     {
         $r->loadMissing('customer');
         $rek = PengembalianDana::rekening($refund);
         $bukti = preg_match('/Bukti transfer: ([^·|]+)/u', (string) $refund->note, $m) ? trim($m[1]) : null;
 
-        return 'Halo '.Str::before((string) $r->customer?->full_name, ' ').", pengembalian dana reservasi {$r->reservation_code} sebesar "
-            .self::rp($refund->amount).' sudah kami transfer'.($rek ? " ke {$rek['bank']} {$rek['samar']} a.n. {$rek['nama']}" : ' lewat '.$refund->labelMetode())
-            .' pada '.$refund->paid_at?->translatedFormat('j M Y').'.'.($bukti ? " Nomor bukti transfer: {$bukti}." : '')
-            ."\n\nRincian: {$r->urlStatus()}";
+        return PesanWa::judul('Pengembalian dana', $r->reservation_code)
+            ->sapa($r->customer?->full_name, 'pengembalian dana reservasi Anda sudah kami transfer.')
+            ->bagian('Rincian', [
+                'Jumlah' => self::rp($refund->amount),
+                'Tujuan' => $rek ? "{$rek['bank']} {$rek['samar']} a.n. ".TeksWa::aman($rek['nama']) : null,
+                'Metode' => $rek ? null : $refund->labelMetode(),
+                'Tanggal' => $refund->paid_at ? PesanWa::tanggal($refund->paid_at) : null,
+                'Nomor bukti transfer' => $bukti ? TeksWa::aman($bukti) : null,
+            ])
+            ->tautan('Lihat reservasi', $r->urlStatus())
+            ->penutupTamu()->teks();
     }
 
     /** Staf menandai pengembalian sudah ditransfer: WhatsApp dan email ke pemesan. Gagal kirim hanya dicatat di log. */
@@ -603,7 +917,7 @@ Batas kedatangan: '.$r->teksBatasNoShow(' pukul ').'. Reservasi otomatis batal b
     {
         $teks = $this->teksDanaDikembalikan($r, $refund);
         $this->kirimWa($r, $teks);
-        $this->kirimEmail($r, "Pengembalian dana {$r->reservation_code}", [Str::before($teks, "\n\n")], 'Lihat reservasi', jenis: 'pengembalian dana');
+        $this->kirimEmail($r, "Pengembalian dana {$r->reservation_code}", PesanWa::barisEmail($teks), 'Lihat reservasi', jenis: 'pengembalian dana');
     }
 
     /** WhatsApp ke pemesan, dikirim setelah respons (KirimNanti). */
@@ -638,7 +952,7 @@ Batas kedatangan: '.$r->teksBatasNoShow(' pukul ').'. Reservasi otomatis batal b
         KirimNanti::jalankan(function () use ($r, $email, $subjek, $baris, $tombol, $lampiran, $jenis) {
             try {
                 Notification::route('mail', $email)->notify(new PesanReservasi(
-                    $subjek, 'Halo, '.Str::before($r->customer->full_name, ' ').'.', array_values(array_filter($baris)), $tombol, $r->urlStatus(),
+                    $subjek, 'Halo '.Str::before($r->customer->full_name, ' ').',', array_values(array_filter($baris)), $tombol, $r->urlStatus(),
                     $lampiran ? $lampiran() : null,
                 ));
                 self::catatTerkirim($jenis ?? $subjek, $r, $email);

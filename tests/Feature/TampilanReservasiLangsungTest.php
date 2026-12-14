@@ -11,7 +11,6 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\Concerns\DataContohWisma;
 use Tests\TestCase;
@@ -53,18 +52,20 @@ class TampilanReservasiLangsungTest extends TestCase
         $lw->assertSeeHtmlInOrder(['value="2026-10-06"', 'value="06/10/2026"', 'data-hari-tampil>Selasa</span>', 'value="2026-10-07"', 'value="07/10/2026"', 'data-hari-tampil>Rabu</span>'])
             ->assertSee('1 malam')->assertDontSee('data-stepper', false)->assertDontSee('Jumlah tamu tidak disimpan');
 
-        // Legenda: empat status dengan warna dari RoomStatus::gaya()
-        $legenda = Str::before(Str::after($html, 'data-legenda'), '</ul>');
-        foreach (['available' => 'Siap', 'occupied_clean' => 'Tamu check-out hari ini', 'vacant_dirty' => 'Kotor', 'cleaning' => 'Sedang dibersihkan'] as $s => $teks) {
-            $this->assertStringContainsString('style="'.RoomStatus::from($s)->gaya().'"><span class="wt-st-titik h-2.5 w-2.5 rounded-full" aria-hidden="true"></span>'.$teks.'</li>', $legenda);
-        }
+        // Tanpa legenda dan label status kamar (hanya di Papan Status Kamar dan Housekeeping)
+        $lw->assertDontSee('data-legenda', false)->assertDontSee('data-status-ubin', false)->assertDontSee('wt-st-titik', false);
 
-        // Per tipe: lencana "n tersedia"; ubin memakai garis kiri warna status dan label status
-        $lw->assertSeeHtmlInOrder(['Standard Room', 'tersedia</span>', 'data-ubin-kamar'])->assertSee('data-tersedia', false);
-        $ubin105 = Str::before(Str::after($html, 'value="'.$this->id('105').'"'), '</label>');
-        $this->assertStringContainsString('data-status-ubin>Kotor</span>', $ubin105);
-        $this->assertMatchesRegularExpression('/style="'.preg_quote(RoomStatus::VacantDirty->gaya(), '/').'"[^>]*data-ubin-kamar[^>]*border-l-4/', $html);
-        $this->assertStringContainsString('data-status-ubin>Dibersihkan</span>', $html);
+        // Check-in sekarang (bawaan, tanggal hari ini): hanya kamar Siap; kamar Kotor (105) dan Dibersihkan tidak ditampilkan
+        $lw->assertSeeHtmlInOrder(['Standard Room', 'tersedia</span>', 'data-ubin-kamar'])->assertSee('data-tersedia', false)
+            ->assertSee('data-hanya-siap', false)->assertDontSee('data-kamar-bebas="105"', false);
+        $this->assertSame(RoomStatus::VacantDirty, $this->kamar('105')->status);
+        $this->assertStringContainsString('data-kamar-bebas="101"', $html);
+        // Kamar Kotor yang dikirim paksa ditolak server
+        $lw->set('kamar', [$this->id('105')])->set('nama', 'Dian Permata')->set('hp', '081388776655')->call('simpan')->assertHasErrors('kamar');
+
+        // Tanpa check-in sekarang (tanggal mendatang): semua kamar yang tersedia pada tanggal itu, tetap tanpa label status
+        $lw->set('masuk', '2026-10-10')->set('keluar', '2026-10-11')
+            ->assertSee('data-kamar-bebas="105"', false)->assertDontSee('data-hanya-siap', false)->assertDontSee('data-status-ubin', false);
     }
 
     public function test_RL02_ringkasan_kamar_terpilih_dan_hapus(): void
@@ -83,7 +84,7 @@ class TampilanReservasiLangsungTest extends TestCase
     {
         $lw = $this->halaman();
         $lw->assertSee('Belum ada kamar dipilih.')->assertSee('data-rentang>6–7 Okt 2026 · 1 malam', false)
-            ->assertSeeHtml('data-alasan-nonaktif>Pilih minimal satu kamar</p>')->assertSee('Simpan dan check-in');
+            ->assertSeeHtml('data-alasan-nonaktif>Pilih minimal satu kamar</p>')->assertSee('Simpan, bayar, dan check-in');
         $this->assertMatchesRegularExpression('/<button type="submit"[^>]*\sdisabled[\s>][^>]*data-tombol-simpan/', $lw->html());
 
         $lw->set('kamar', [$this->id('101')])->assertSeeHtml('data-alasan-nonaktif>Lengkapi nama dan nomor HP</p>')
@@ -91,11 +92,14 @@ class TampilanReservasiLangsungTest extends TestCase
             ->set('nama', 'Agus Salim')->set('hp', '081277003344')->assertSeeHtml('data-alasan-nonaktif></p>');
         $this->assertDoesNotMatchRegularExpression('/<button type="submit"[^>]*\sdisabled[\s>][^>]*data-tombol-simpan/', $lw->html());
 
-        $lw->set('langsungCheckIn', false)->assertSee('Simpan reservasi')->assertDontSee('Simpan dan check-in');
+        // Tidak check-in sekarang: uang muka wajib dibayar di kasir
+        $lw->set('langsungCheckIn', false)->assertSee('Terima uang muka dan simpan')->assertDontSee('Simpan dan check-in')
+            ->assertSee('data-info-uang-muka', false)->assertSeeHtml('data-uang-muka>Rp180.000<')
+            ->set('bayarDiMuka', 'lunas')->assertSee('Terima pembayaran dan simpan')->set('bayarDiMuka', 'dp');
 
         // Tanggal lain (bukan hari ini): tidak ada pilihan langsung check-in
         $lw->set('masuk', '2026-10-10')->set('keluar', '2026-10-12')->set('kamar', [$this->id('101')])->set('langsungCheckIn', true)
-            ->assertSee('data-rentang>10–12 Okt 2026 · 2 malam', false)->assertSee('Simpan reservasi')->assertDontSee('Langsung check-in');
+            ->assertSee('data-rentang>10–12 Okt 2026 · 2 malam', false)->assertSee('Terima uang muka dan simpan')->assertDontSee('Langsung check-in');
     }
 
     public function test_RL04_tamu_lama_ditemukan_dari_nomor_hp(): void
@@ -114,7 +118,7 @@ class TampilanReservasiLangsungTest extends TestCase
         // pilihan nyala/mati (bukan stepper), harga di bawah kontrol, tanpa "Maks 1 per kamar"
         $lw = $this->halaman()->set('kamar', [(string) $a, (string) $b])
             ->assertSeeHtmlInOrder(['Standard Room', 'data-ubin-kamar', 'data-panel-tambahan', 'data-baris-tambahan="'.$a.'"', 'Kamar 104', 'Extra bed', 'data-toggle-extra',
-                'Tambah extra bed', 'Rp100.000/malam', 'Sarapan tambahan', 'Rp80.000/orang', 'Termasuk 2 orang', 'data-batal-kamar', 'data-baris-tambahan="'.$b.'"', 'Kamar 101', 'Deluxe Room'])
+                'Tambah extra bed', 'Rp100.000/malam', 'Sarapan tambahan', 'Rp80.000/orang', 'Paling banyak 1 orang · isi jumlah tamu untuk hitungan tepat', 'data-batal-kamar', 'data-baris-tambahan="'.$b.'"', 'Kamar 101', 'Deluxe Room'])
             ->assertDontSee('Maks 1 per kamar')->assertDontSee('data-stepper-extra', false)->assertDontSee('aria-label="Kurangi extra bed', false)
             // Jumlah tamu tidak diisi: kamar dianggap penuh (2 dewasa + 1 anak, termasuk 2), jadi sarapan tambahan maks 1
             ->assertSeeHtml('data-maks-sarapan="1"');
@@ -139,6 +143,17 @@ class TampilanReservasiLangsungTest extends TestCase
         Cache::forget('settings.all');
         $html = $this->halaman()->set('kamar', [(string) $a])->assertSee('Extra bed habis untuk tanggal ini')->html();
         $this->assertMatchesRegularExpression('/aria-pressed="false"\s+disabled\s+data-nilai-extra="0"/', $html);
+    }
+
+    public function test_RL07_tanda_wajib_hanya_pada_isian_yang_diwajibkan(): void
+    {
+        $html = $this->halaman()->html();
+
+        $this->assertMatchesRegularExpression('/Nomor HP \/ WhatsApp(?:\s|<!--.*?-->)*<span class="ml-0\.5 text-status-dirty" aria-hidden="true">\*<\/span><span class="sr-only">\(wajib\)<\/span>/s', $html);
+        $this->assertMatchesRegularExpression('/Nama lengkap(?:\s|<!--.*?-->)*<span class="ml-0\.5 text-status-dirty" aria-hidden="true">\*<\/span><span class="sr-only">\(wajib\)<\/span>/s', $html);
+        $this->assertMatchesRegularExpression('/Email \(opsional\)(?:\s|<!--.*?-->)*<\/span>/s', $html);
+        $this->assertSame(0, preg_match('/Email \(opsional\)(?:(?!<\/span>).)*class="ml-0\.5 text-status-dirty"/s', $html));
+        $this->assertStringContainsString('aria-required="true"', $html);
     }
 
     public function test_RL06_extra_bed_lebih_dari_satu_memakai_stepper(): void

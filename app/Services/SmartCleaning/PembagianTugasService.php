@@ -102,6 +102,44 @@ class PembagianTugasService
     }
 
     /**
+     * Peringkat setiap kamar di batch prioritas TERBARU hari itu (cleaning_priority_batches + items). Dipakai urutan Tugas
+     * Saya dan Pembagian Tugas, supaya tugas dari batch pagi, batch siang, dan Papan Status diurutkan dengan peringkat yang
+     * sama (bukan peringkat dari batch saat tugas dibuat).
+     *
+     * @return array<int, int> id kamar => peringkat
+     */
+    public function peringkatTerbaru(Carbon $tanggal): array
+    {
+        $batch = CleaningPriorityBatch::terbaru($tanggal);
+
+        return $batch ? CleaningPriorityItem::where('cleaning_priority_batch_id', $batch->id)->pluck('priority_rank', 'room_id')
+            ->map(fn ($r) => (int) $r)->all() : [];
+    }
+
+    /**
+     * Urutan tugas yang sama untuk staf (Tugas Saya) dan Manager (Pembagian Tugas): 1) sedang dikerjakan, 2) terbuka menurut
+     * peringkat terbaru kamarnya, 3) terbuka tanpa peringkat di batch terbaru (urut waktu dibuat), 4) selesai.
+     *
+     * @param  Collection<int, HousekeepingTask>  $tugas
+     * @param  array<int, int>  $peringkat  peringkatTerbaru()
+     * @return Collection<int, HousekeepingTask>
+     */
+    public static function urutkan(Collection $tugas, array $peringkat): Collection
+    {
+        return $tugas->sortBy(function (HousekeepingTask $t) use ($peringkat) {
+            $rank = $peringkat[$t->room_id] ?? null;
+            $kelompok = match (true) {
+                $t->status === 'in_progress' => 0,
+                in_array($t->status, ['completed', 'verified'], true) => 3,
+                $rank !== null => 1,
+                default => 2,
+            };
+
+            return [$kelompok, $kelompok === 1 ? $rank : 0, $t->created_at?->getTimestamp() ?? 0, $t->id];
+        })->values();
+    }
+
+    /**
      * Pratinjau pembagian (belum disimpan): kamar dari batch terbaru yang masih kotor dan belum punya tugas terbuka.
      *
      * @return array{batch: ?CleaningPriorityBatch, penugasan: array<int, list<array>>, beban: array<int, float>, belum: list<array>, staf: Collection}
@@ -162,11 +200,12 @@ class PembagianTugasService
      * Simpan pembagian: usulan dihitung ulang di dalam transaksi (kamar dikunci), jadi kamar yang sejak pratinjau
      * sudah tidak kotor atau sudah dapat tugas dilewati.
      *
+     * @param  string|null  $catatan  catatan tugas baru; pembagian otomatis menandainya "Dibuat otomatis: ..."
      * @return array{dibuat: int, belum: list<array>}
      */
-    public function simpan(User $oleh, Carbon $tanggal): array
+    public function simpan(User $oleh, Carbon $tanggal, ?string $catatan = null): array
     {
-        return DB::transaction(function () use ($oleh, $tanggal) {
+        return DB::transaction(function () use ($oleh, $tanggal, $catatan) {
             $this->kunciKamar();
             $u = $this->susun($tanggal);
             if (! $u['batch']) {
@@ -184,6 +223,7 @@ class PembagianTugasService
                         'assignment_method' => 'greedy',
                         'status' => 'assigned',
                         'assigned_by' => $oleh->id,
+                        'note' => $catatan,
                     ]);
                     $tugas->assignees()->create(['user_id' => $userId, 'workload_share' => $t['poin']]);
                     $dibuat++;
@@ -311,6 +351,56 @@ class PembagianTugasService
 
             return $s && $s['beban'] > $s['batas'] + 1e-9
                 ? "Beban {$ke->name} menjadi ".self::angka($s['beban']).' dari batas '.self::angka($s['batas']).'.'
+                : null;
+        });
+    }
+
+    /**
+     * Tugaskan manual satu kamar "Belum terbagi" ke staf Housekeeping yang hadir (Manager). Kamar dikunci seperti simpan();
+     * ditolak bila kamar sudah tidak kotor atau sudah punya tugas terbuka hari itu. Boleh melebihi batas beban.
+     *
+     * @return ?string peringatan bila beban staf tujuan melebihi batasnya (sama dengan pindahkan())
+     */
+    public function tugaskanManual(Room $room, User $ke, User $oleh, Carbon $tanggal): ?string
+    {
+        if (! $ke->is_active || ! $ke->loadMissing('roles')->hasRole('housekeeping')) {
+            throw ValidationException::withMessages(['manual' => 'Pilih staf Housekeeping yang aktif.']);
+        }
+
+        return DB::transaction(function () use ($room, $ke, $oleh, $tanggal) {
+            $this->kunciKamar();
+            $room = Room::with('roomType')->whereKey($room->id)->lockForUpdate()->firstOrFail();
+            $hari = $tanggal->toDateString();
+            if (! $room->is_active || ! $room->status->isDirty()) {
+                throw ValidationException::withMessages(['manual' => "Kamar {$room->room_number} sudah tidak kotor."]);
+            }
+            if (HousekeepingTask::where('room_id', $room->id)->whereDate('task_date', $hari)->whereIn('status', HousekeepingTask::TERBUKA)->exists()) {
+                throw ValidationException::withMessages(['manual' => "Kamar {$room->room_number} sudah punya tugas."]);
+            }
+            $s = $this->staf($tanggal)->firstWhere('id', $ke->id);
+            if (! $s || ! $s['hadir']) {
+                throw ValidationException::withMessages(['manual' => "{$ke->name} tidak hadir hari ini."]);
+            }
+
+            $batch = CleaningPriorityBatch::terbaru($tanggal);
+            $itemId = $batch ? CleaningPriorityItem::where('cleaning_priority_batch_id', $batch->id)->where('room_id', $room->id)->value('id') : null;
+            $poin = self::poin($room->status);
+            $tugas = HousekeepingTask::create([
+                'room_id' => $room->id,
+                'task_date' => $hari,
+                'cleaning_priority_item_id' => $itemId,
+                'workload_point' => $poin,
+                'assignment_method' => 'manual',
+                'status' => 'assigned',
+                'assigned_by' => $oleh->id,
+                'note' => "Ditugaskan manual oleh {$oleh->name}",
+            ]);
+            $tugas->assignees()->create(['user_id' => $ke->id, 'workload_share' => $poin]);
+
+            $beban = $s['beban'] + $poin;
+
+            return $beban > $s['batas'] + 1e-9
+                ? "Beban {$ke->name} menjadi ".self::angka($beban).' dari batas '.self::angka($s['batas']).'.'
                 : null;
         });
     }

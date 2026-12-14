@@ -117,8 +117,9 @@ class BagikanEmailTest extends TestCase
 
     public function test_BE03_menunggu_persetujuan_tidak_bisa_mengirim_email(): void
     {
+        $this->masukSebagaiPic();
         $this->post(route('instansi.store'), [
-            'instansi' => 'PT Baru Sekali', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
+            'instansi' => 'PT Baru Sekali', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
             'masuk' => '2026-10-12', 'keluar' => '2026-10-15', 'jumlah' => 2, 'peserta' => 4,
         ])->assertRedirect();
         $aju = Reservation::where('status', 'waiting_approval')->sole();

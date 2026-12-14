@@ -70,8 +70,9 @@ class TampilanPengaturanTest extends TestCase
 
     public function test_TP02_simpan_memberi_pesan_berlaku_dan_riwayat_pengubah(): void
     {
-        // Baris contoh memakai waktu basis data; simpan sesudahnya supaya baris ini yang terakhir diubah
-        Carbon::setTestNow('2026-12-01 09:00:00');
+        // Baris contoh memakai waktu basis data (CURRENT_TIMESTAMP, jam nyata); simpan sesudah baris terbaru supaya baris ini
+        // yang terakhir diubah, berapa pun tanggal tes dijalankan
+        Carbon::setTestNow(Carbon::parse(Setting::max('updated_at'))->addMinute());
         $isi = Setting::all()->pluck('value', 'setting_key')->merge(['late_checkout_fee' => '300000', 'cancellation_min_days' => '2'])->all();
         $this->actingAs($this->akun('admin'))->putJson(route('staf.pengaturan.update'), $isi)->assertOk()
             ->assertJsonPath('pesan', 'Pengaturan disimpan dan langsung berlaku.')->assertSessionHas('status', 'Pengaturan disimpan dan langsung berlaku.');

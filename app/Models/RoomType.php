@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 
 class RoomType extends Model
@@ -13,7 +14,7 @@ class RoomType extends Model
     /**
      * Foto standar kamar di storage/app/public/kamar (dipakai bersama semua tipe, tidak ikut terhapus saat dibuang dari galeri):
      * ruangan/{jenis kasur}.png (tampak dari pintu), kasur/{jenis kasur}.png, fasilitas/*.png, dan condiment/condiment_{kapasitas}.png.
-     * Galeri tiap tipe diisi dari database/sql/2026-10-23-foto-kamar.sql.
+     * Galeri tiap tipe diisi dari database/sql/struktur-dan-data-tetap.sql.
      */
     public const FOLDER_FOTO_STANDAR = 'kamar';
 
@@ -34,6 +35,37 @@ class RoomType extends Model
             'base_price' => 'decimal:2',
             'photos' => 'array',
         ];
+    }
+
+    /** Kamar aktif berluas (area_m2) tipe ini, dihitung sekali per objek; memakai relasi rooms bila sudah dimuat. */
+    private ?Collection $kamarBerluas = null;
+
+    private function kamarBerluas(): Collection
+    {
+        return $this->kamarBerluas ??= ($this->relationLoaded('rooms') ? $this->rooms : $this->rooms()->get(['id', 'room_type_id', 'bed_type', 'area_m2', 'is_active']))
+            ->filter(fn ($r) => $r->is_active && $r->area_m2 !== null)->values();
+    }
+
+    /** Rentang luas kamar aktif tipe ini: "18–20 m²", "36 m²" bila sama, null bila belum ada data. */
+    public function luasTeks(): ?string
+    {
+        return self::teksLuas($this->kamarBerluas());
+    }
+
+    /** Luas kamar aktif tipe ini untuk satu jenis kasur, aturan sama dengan luasTeks(). */
+    public function luasKasur(string $bed): ?string
+    {
+        return self::teksLuas($this->kamarBerluas()->where('bed_type', $bed));
+    }
+
+    private static function teksLuas(Collection $kamar): ?string
+    {
+        if ($kamar->isEmpty()) {
+            return null;
+        }
+        [$min, $maks] = [(float) $kamar->min('area_m2'), (float) $kamar->max('area_m2')];
+
+        return ($min === $maks ? Room::formatLuas($min) : Room::formatLuas($min).'–'.Room::formatLuas($maks)).' m²';
     }
 
     public function rooms(): HasMany
@@ -70,7 +102,7 @@ class RoomType extends Model
 
     /**
      * Paragraf deskripsi, dipisah baris kosong. Paragraf pertama = deskripsi singkat untuk kartu di luar halaman detail;
-     * semua paragraf tampil di "Tentang kamar".
+     * semua paragraf tampil di bawah judul halaman detail.
      *
      * @return list<string>
      */
@@ -93,25 +125,14 @@ class RoomType extends Model
         return self::KEUNGGULAN[strtoupper((string) $this->code)] ?? [];
     }
 
-    /** Badge karakter per kode tipe di atas nama tipe pada kartu /kamar; tipe tanpa entri tidak menampilkannya. */
-    public const BADGE = [
-        'STD' => 'Paling hemat',
-        'DLX' => 'Lebih lega',
-        'FAM' => 'Pilihan keluarga',
-        'VIP' => 'Terbaik kami',
-    ];
-
-    public function badge(): ?string
-    {
-        return self::BADGE[strtoupper((string) $this->code)] ?? null;
-    }
-
     /**
-     * Aturan kapasitas per kode tipe, satu-satunya tempat aturan ini ditulis. Dewasa = kapasitas jenis kasur
-     * (Room::BED_KAPASITAS) dibatasi 'dewasa' (Family: King 2, Twin Queen 4, Triple Single 3). Anak (di bawah 8 tahun)
-     * tidak dihitung ke kapasitas dewasa, hanya dibatasi 'anak'. Extra bed menambah 1 dewasa per unit; batas anak tetap.
-     * 'sarapan' = sarapan yang termasuk per kamar, tetap per tipe. Tipe tanpa entri: dewasa = kapasitas kasur dibatasi
-     * max_capacity, tanpa anak, sarapan sebanyak dewasa.
+     * Aturan kapasitas per kode tipe, satu-satunya tempat aturan ini ditulis (dipakai lewat kapasitasKasur()).
+     * Daya tampung dihitung dari TOTAL orang per kamar: dewasa maks = kapasitas jenis kasur (Room::BED_KAPASITAS) dibatasi
+     * 'dewasa'; total = dewasa maks + batas anak kasur (Room::BED_ANAK bila ada, dibatasi 'anak'). Slot dewasa boleh diisi
+     * anak, slot anak tidak boleh diisi dewasa, dan tiap kamar minimal 1 dewasa, jadi anak maks = total - 1. Extra bed
+     * menambah 1 slot dewasa sekaligus 1 total per unit. 'sarapan' hanya untuk teks umum tipe; sarapan termasuk per kamar
+     * mengikuti jenis kasurnya (sarapan($kasur) = dewasa maks kasur itu). Tipe tanpa entri: dewasa = kapasitas kasur
+     * dibatasi max_capacity, tanpa slot anak tambahan.
      */
     public const ATURAN_KAPASITAS = [
         'STD' => ['dewasa' => 2, 'anak' => 1, 'sarapan' => 2],
@@ -130,15 +151,48 @@ class RoomType extends Model
     public const URUT_KECOCOKAN = [self::MUAT => 0, self::MUAT_EXTRA => 1, self::TIDAK_MUAT => 2];
 
     /**
-     * Kapasitas satu jenis kasur di tipe ini menurut ATURAN_KAPASITAS.
+     * Kapasitas satu jenis kasur di tipe ini menurut ATURAN_KAPASITAS. Satu-satunya sumber kapasitas kasur; pemakai lain
+     * memanggil fungsi ini.
+     * - dewasa = min(Room::BED_KAPASITAS, batas dewasa tipe)
+     * - total = dewasa + min(Room::BED_ANAK bila ada, batas anak tipe)
+     * - anak = total - 1 (slot dewasa boleh diisi anak, minimal 1 dewasa per kamar)
+     * Contoh: Standard/Deluxe/VIP semua kasur 3 orang (dewasa maks 2, anak maks 2); Family King 3 (2/2), Triple Single 3 (3/2),
+     * Twin Queen 6 (4/5).
      *
-     * @return array{dewasa: int, anak: int}
+     * @return array{dewasa: int, anak: int, total: int}
      */
     public function kapasitasKasur(string $bed): array
     {
         $aturan = $this->aturanKapasitas();
+        $dewasa = min(Room::BED_KAPASITAS[$bed] ?? $aturan['dewasa'], $aturan['dewasa']);
+        $total = $dewasa + min(Room::BED_ANAK[$bed] ?? $aturan['anak'], $aturan['anak']);
 
-        return ['dewasa' => min(Room::BED_KAPASITAS[$bed] ?? $aturan['dewasa'], $aturan['dewasa']), 'anak' => $aturan['anak']];
+        return ['dewasa' => $dewasa, 'anak' => max(0, $total - 1), 'total' => $total];
+    }
+
+    /**
+     * Apakah dewasa dan anak muat di kapasitas $k (hasil kapasitasKasur): minimal 1 dewasa, dewasa tidak melebihi dewasa maks,
+     * dan jumlah orang tidak melebihi total. Tiap extra bed menambah 1 slot dewasa dan 1 total.
+     *
+     * @param  array{dewasa: int, total?: int, anak?: int}  $k
+     */
+    public static function muatBatas(array $k, int $dewasa, int $anak, int $extraBed = 0): bool
+    {
+        $extraBed = max(0, $extraBed);
+
+        return $dewasa >= 1 && $dewasa <= $k['dewasa'] + $extraBed && $dewasa + $anak <= self::totalBatas($k) + $extraBed;
+    }
+
+    /** Extra bed paling sedikit agar tamu muat di kapasitas $k (0 bila sudah muat); null tanpa dewasa. */
+    public static function extraPerluBatas(array $k, int $dewasa, int $anak): ?int
+    {
+        return $dewasa < 1 ? null : max(0, $dewasa - $k['dewasa'], $dewasa + $anak - self::totalBatas($k));
+    }
+
+    /** Total orang kapasitas $k; array lama tanpa 'total' dihitung dari anak maks (total = anak + 1, minimal dewasa). */
+    public static function totalBatas(array $k): int
+    {
+        return (int) ($k['total'] ?? max($k['dewasa'], ($k['anak'] ?? 0) + 1));
     }
 
     /** @return array{dewasa: int, anak: int, sarapan: int} */
@@ -148,10 +202,13 @@ class RoomType extends Model
             ?? ['dewasa' => (int) $this->max_capacity, 'anak' => 0, 'sarapan' => (int) $this->max_capacity];
     }
 
-    /** Sarapan yang termasuk per kamar tipe ini (Standard/Deluxe/VIP 2 orang, Family 4 orang). */
-    public function sarapan(): int
+    /**
+     * Sarapan yang termasuk per kamar. Dengan jenis kasur = dewasa maks kasur itu (Family King 2, Triple Single 3,
+     * Twin Queen 4; Standard/Deluxe/VIP 2). Tanpa kasur = aturan tipe (Family 4), hanya untuk teks umum.
+     */
+    public function sarapan(?string $kasur = null): int
     {
-        return $this->aturanKapasitas()['sarapan'];
+        return $kasur ? $this->kapasitasKasur($kasur)['dewasa'] : $this->aturanKapasitas()['sarapan'];
     }
 
     /** MUAT tanpa extra bed, MUAT_EXTRA bila cukup ditambah extra bed yang tersedia, atau TIDAK_MUAT. */
@@ -166,69 +223,85 @@ class RoomType extends Model
         };
     }
 
-    /** Apakah dewasa dan anak muat di jenis kasur ini; tiap extra bed menambah 1 dewasa. */
+    /**
+     * Apakah dewasa dan anak muat di jenis kasur ini (muatBatas): minimal 1 dewasa, dewasa <= dewasa maks + extra bed,
+     * dewasa + anak <= total + extra bed.
+     */
     public function muatKasur(string $bed, int $dewasa, int $anak, int $extraBed = 0): bool
     {
-        $k = $this->kapasitasKasur($bed);
-
-        return $dewasa <= $k['dewasa'] + max(0, $extraBed) && $anak <= $k['anak'];
+        return self::muatBatas($this->kapasitasKasur($bed), $dewasa, $anak, $extraBed);
     }
 
-    /** Extra bed paling sedikit agar tamu muat di jenis kasur ini (0 bila sudah muat); null bila anaknya melebihi batas anak. */
+    /** Extra bed paling sedikit agar tamu muat: max(0, dewasa - dewasa maks, dewasa + anak - total); null tanpa dewasa. */
     public function extraPerlu(string $bed, int $dewasa, int $anak): ?int
     {
-        $k = $this->kapasitasKasur($bed);
-
-        return $anak > $k['anak'] ? null : max(0, $dewasa - $k['dewasa']);
+        return self::extraPerluBatas($this->kapasitasKasur($bed), $dewasa, $anak);
     }
 
     /**
-     * Apakah jenis kasur ini (di tipe ini) menampung lebih sedikit dewasa atau anak daripada kapasitas pesanan.
+     * Apakah jenis kasur ini (di tipe ini) menampung lebih sedikit orang (total) atau dewasa daripada kapasitas pesanan.
      * Jumlah tamu tidak disimpan, jadi Check-in dan pindah kamar membandingkan dengan kapasitas kasur yang dipesan.
      *
-     * @param  array{dewasa: int, anak: int}  $pesanan
+     * @param  array{dewasa: int, anak?: int, total?: int}  $pesanan
      */
     public function kurangDari(string $bed, array $pesanan): bool
     {
         $k = $this->kapasitasKasur($bed);
 
-        return $k['dewasa'] < $pesanan['dewasa'] || $k['anak'] < $pesanan['anak'];
+        return $k['dewasa'] < $pesanan['dewasa'] || $k['total'] < self::totalBatas($pesanan);
     }
 
-    /** "2 dewasa + 1 anak" (tanpa anak bila batasnya 0) untuk pesan kepada tamu dan staf. */
+    /** "3 orang (dewasa maks. 2)" untuk pesan kepada tamu dan staf; dipakai dengan awalan "Maks." atau "hanya muat". */
     public function teksKapasitas(string $bed): string
     {
         return self::teksBatas($this->kapasitasKasur($bed));
     }
 
-    /** @param  array{dewasa: int, anak: int}  $k */
+    /** Teks kapasitas: "3 orang (dewasa maks. 2)", "6 orang (dewasa maks. 4)". @param  array{dewasa: int, total?: int, anak?: int}  $k */
     public static function teksBatas(array $k): string
     {
-        return $k['dewasa'].' dewasa'.($k['anak'] > 0 ? ' + '.$k['anak'].' anak' : '');
+        return self::totalBatas($k).' orang (dewasa maks. '.$k['dewasa'].')';
+    }
+
+    /** Susunan tamu: "2 dewasa + 1 anak" (tanpa anak bila 0), misalnya "Tidak muat untuk 4 dewasa + 2 anak". */
+    public static function teksSusunan(array $s): string
+    {
+        return $s['dewasa'].' dewasa'.(($s['anak'] ?? 0) > 0 ? ' + '.$s['anak'].' anak' : '');
     }
 
     /**
-     * Dewasa dan anak terbesar dari jenis kasur yang dimiliki tipe ini, misalnya Family 4 dewasa + 2 anak.
+     * Dewasa maks, anak maks, dan total terbesar dari jenis kasur yang dimiliki tipe ini, misalnya Family 6 orang (dewasa maks 4).
      * Jenis kasur dari atribut kodeKasur (diisi pencarian kamar) atau dari kamar aktifnya.
      *
      * @param  list<string>|null  $kasur
-     * @return array{dewasa: int, anak: int}
+     * @return array{dewasa: int, anak: int, total: int}
      */
     public function kapasitasTerbesar(?array $kasur = null): array
     {
         $kasur ??= $this->getAttribute('kodeKasur') ?? $this->rooms()->where('is_active', true)->distinct()->pluck('bed_type')->all();
         if ($kasur === []) {
-            return array_intersect_key($this->aturanKapasitas(), ['dewasa' => 0, 'anak' => 0]);
+            $a = $this->aturanKapasitas();
+            $total = $a['dewasa'] + $a['anak'];
+
+            return ['dewasa' => $a['dewasa'], 'anak' => max(0, $total - 1), 'total' => $total];
         }
         $kap = array_map(fn ($b) => $this->kapasitasKasur($b), $kasur);
 
-        return ['dewasa' => max(array_column($kap, 'dewasa')), 'anak' => max(array_column($kap, 'anak'))];
+        return ['dewasa' => max(array_column($kap, 'dewasa')), 'anak' => max(array_column($kap, 'anak')), 'total' => max(array_column($kap, 'total'))];
     }
 
-    /** Batas per kamar di panel pencarian tamu: dewasa dan anak terbesar dari semua tipe di ATURAN_KAPASITAS. */
+    /** Batas tamu per kamar di panel pencarian tamu (keputusan pemilik): paling banyak 4 dewasa dan 2 anak. */
+    public const BATAS_CARI_DEWASA = 4;
+
+    public const BATAS_CARI_ANAK = 2;
+
+    /**
+     * Batas per kamar di panel pencarian tamu (stepper beranda, daftar kamar, detail kamar, dan Cek Ketersediaan lewat
+     * PencarianInap::susunan dengan batas): 4 dewasa, 2 anak. Muat tidaknya di tipe/kasur tertentu tetap dihitung kapasitasKasur.
+     */
     public static function batasPencarian(): array
     {
-        return ['dewasa' => max(array_column(self::ATURAN_KAPASITAS, 'dewasa')), 'anak' => max(array_column(self::ATURAN_KAPASITAS, 'anak'))];
+        return ['dewasa' => self::BATAS_CARI_DEWASA, 'anak' => self::BATAS_CARI_ANAK];
     }
 
     /**

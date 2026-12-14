@@ -11,6 +11,7 @@
 @endphp
 
 <div>
+    <div class="mb-2 flex justify-end"><x-staf.pantau :jalan="$pantauJalan" class="text-[12px] text-ink-500" /></div>
     {{-- Tugas yang dimulai hari sebelumnya tetapi belum selesai: perlu ditindaklanjuti Manager --}}
     @if ($belumSelesaiKemarin->isNotEmpty())
         <div class="wt-card mb-4 border-l-4 border-l-status-dirty p-4">
@@ -30,8 +31,9 @@
     @endif
 
     @if (! $usulan['batch'])
-        <div class="wt-card px-6 py-12 text-center text-sm text-ink-500">
-            Hitung prioritas dulu. <a href="{{ route('staf.housekeeping.prioritas') }}" class="font-semibold">Buka Prioritas Pembersihan</a>
+        <div class="wt-card px-6 py-12 text-center text-sm text-ink-500" data-belum-dibagi>
+            Tugas dibagi otomatis setiap hari pukul 06.00 WITA dan saat ada kamar perlu dibersihkan. Belum ada kamar yang dihitung hari ini.
+            <a href="{{ route('staf.housekeeping.prioritas') }}" class="font-semibold">Buka Prioritas Pembersihan</a>
         </div>
     @else
         <div class="mb-4 flex flex-wrap items-center gap-3">
@@ -44,8 +46,13 @@
                 <button type="button" wire:click="batalUsulan" class="wt-btn-sm h-10">Batal</button>
             @endif
             <button type="button" wire:click="bagiUlang" wire:confirm="Tugas yang belum dimulai dilepas lalu dibagi lagi. Lanjutkan?" class="wt-btn-sm h-10">Bagi ulang</button>
-            <span class="text-[13px] text-ink-500">Prioritas dihitung {{ $usulan['batch']->generated_at->translatedFormat('H.i') }} WITA ·
-                <a href="{{ route('staf.housekeeping.prioritas') }}">lihat prioritas</a></span>
+            <span class="text-[13px] text-ink-500" data-diperbarui>
+                @if ($sumber)
+                    Diperbarui otomatis pukul {{ $usulan['batch']->generated_at->format('H.i') }} WITA ({{ $sumber }})
+                @else
+                    Prioritas dihitung ulang {{ $usulan['batch']->generated_at->format('H.i') }} WITA
+                @endif
+                · <a href="{{ route('staf.housekeeping.prioritas') }}">lihat prioritas</a></span>
         </div>
 
         @foreach (['pembagian', 'ke', 'status'] as $f)
@@ -59,14 +66,58 @@
         @endif
 
         {{-- Kartu per staf --}}
-        <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <p class="mb-2 text-[12px] text-ink-500">Seret tugas berstatus <strong>Belum dimulai</strong> ke kartu staf lain untuk memindahkan.</p>
+        <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3"
+             x-data="{
+                seretId: null,
+                asalId: null,
+                targetId: null,
+                mulai(e, id, stafId) {
+                    this.seretId = id;
+                    this.asalId = stafId;
+                    if (e.dataTransfer) {
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', String(id));
+                    }
+                },
+                atas(e, stafId) {
+                    if (!this.seretId || this.asalId === stafId) return;
+                    e.preventDefault();
+                    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+                    this.targetId = stafId;
+                },
+                keluar(e, el, stafId) {
+                    if (this.targetId === stafId && !el.contains(e.relatedTarget)) {
+                        this.targetId = null;
+                    }
+                },
+                jatuhkan(e, stafId) {
+                    const id = this.seretId || Number(e.dataTransfer?.getData('text/plain'));
+                    const asal = this.asalId;
+                    this.selesai();
+                    if (!id || asal === stafId) return;
+                    $wire.pindahkan(id, stafId);
+                },
+                selesai() {
+                    this.seretId = null;
+                    this.asalId = null;
+                    this.targetId = null;
+                },
+             }">
             @foreach ($staf as $s)
                 @php
                     $usul = $pratinjau ? ($usulan['penugasan'][$s['id']] ?? []) : [];
                     $bebanTampil = $pratinjau ? ($usulan['beban'][$s['id']] ?? $s['beban']) : $s['beban'];
                     $milik = $tugasPerStaf[$s['id']] ?? collect();
                 @endphp
-                <div wire:key="staf-{{ $s['id'] }}" @class(['wt-card flex flex-col p-4', 'opacity-60' => ! $s['hadir']])>
+                <div wire:key="staf-{{ $s['id'] }}"
+                     data-staf-kartu="{{ $s['id'] }}"
+                     @dragover="atas($event, {{ $s['id'] }})"
+                     @dragenter.prevent="atas($event, {{ $s['id'] }})"
+                     @dragleave="keluar($event, $el, {{ $s['id'] }})"
+                     @drop.prevent="jatuhkan($event, {{ $s['id'] }})"
+                     :class="seretId && targetId === {{ $s['id'] }} && asalId !== {{ $s['id'] }} ? 'ring-2 ring-clay-500' : ''"
+                     @class(['wt-card flex flex-col p-4 transition-shadow', 'opacity-60' => ! $s['hadir']])>
                     <div class="flex items-start justify-between gap-3">
                         <div class="min-w-0">
                             <div class="truncate font-semibold">{{ $s['nama'] }}</div>
@@ -87,30 +138,34 @@
 
                     <ul class="m-0 mt-3 flex list-none flex-col gap-1.5 p-0 text-[13px]">
                         @foreach ($milik as $t)
-                            <li wire:key="tugas-{{ $t->id }}" class="flex flex-wrap items-center gap-2 border-t border-cream-300 pt-1.5">
+                            @php $bisaSeret = $t->status === 'assigned'; @endphp
+                            <li wire:key="tugas-{{ $t->id }}"
+                                data-tugas-id="{{ $t->id }}"
+                                @if ($bisaSeret)
+                                    draggable="true"
+                                    @dragstart="mulai($event, {{ $t->id }}, {{ $s['id'] }})"
+                                    @dragend="selesai()"
+                                    :class="seretId === {{ $t->id }} && 'opacity-45'"
+                                    title="Seret ke kartu staf lain untuk memindahkan"
+                                @endif
+                                @class([
+                                    'flex flex-wrap items-center gap-2 border-t border-cream-300 pt-1.5',
+                                    'cursor-grab active:cursor-grabbing select-none rounded-sm hover:bg-cream-100' => $bisaSeret,
+                                ])>
+                                @if ($bisaSeret)
+                                    <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" class="flex-none text-ink-500/70" aria-hidden="true">
+                                        <circle cx="5" cy="3" r="1.2"/><circle cx="11" cy="3" r="1.2"/>
+                                        <circle cx="5" cy="8" r="1.2"/><circle cx="11" cy="8" r="1.2"/>
+                                        <circle cx="5" cy="13" r="1.2"/><circle cx="11" cy="13" r="1.2"/>
+                                    </svg>
+                                @endif
                                 <span class="font-display font-extrabold tabular-nums">{{ $t->room->room_number }}</span>
                                 <span class="text-[11px] text-ink-500">{{ $angka($t->workload_point) }} poin @if ($t->item) · #{{ $t->item->priority_rank }}@endif</span>
                                 <span class="wt-lencana {{ $gayaStatus[$t->status] ?? 'wt-lencana-netral' }}">{{ $t->label() }}</span>
-                                <span class="ml-auto flex gap-1.5">
-                                    @if ($t->status === 'assigned')
-                                        <button type="button" wire:click="mulaiPindah({{ $t->id }})" class="wt-btn-sm h-7 px-2 text-[12px]">Pindahkan</button>
-                                    @elseif ($t->status === 'completed')
+                                @if ($t->status === 'completed')
+                                    <span class="ml-auto flex gap-1.5">
                                         <button type="button" wire:click="verifikasi({{ $t->id }})" class="wt-btn-sm h-7 px-2 text-[12px]">Verifikasi</button>
-                                    @endif
-                                </span>
-                                @if ($pindahId === $t->id)
-                                    <form wire:submit="pindahkan" class="flex w-full flex-wrap items-end gap-2 pt-1" novalidate>
-                                        <x-staf.isian nama="pindahKe" label="Pindahkan ke" class="min-w-[180px] flex-1">
-                                            <select wire:model="pindahKe" @class(['wt-input h-9', 'is-invalid' => $errors->has('pindahKe')])>
-                                                <option value="">Pilih staf</option>
-                                                @foreach ($pilihanStaf as $p)
-                                                    @if ($p->id !== $s['id'])<option value="{{ $p->id }}">{{ $p->name }}</option>@endif
-                                                @endforeach
-                                            </select>
-                                        </x-staf.isian>
-                                        <button type="submit" class="h-9 rounded border-0 bg-brown-800 px-3 text-[12px] font-semibold text-cream-50">Pindahkan</button>
-                                        <button type="button" wire:click="batalPindah" class="wt-btn-sm h-9">Batal</button>
-                                    </form>
+                                    </span>
                                 @endif
                             </li>
                         @endforeach
@@ -136,15 +191,38 @@
             @if ($belum->isEmpty())
                 <p class="mb-0 mt-2 text-[13px] text-ink-500">Semua kamar kotor pada perhitungan terakhir sudah punya tugas.</p>
             @else
-                @if ($pratinjau)
-                    <p class="mb-0 mt-1 text-xs text-ink-500">Tidak muat di batas beban staf mana pun. Naikkan batas di Ketersediaan Staf, atau pindahkan tugas secara manual.</p>
+                @if ($pratinjau || $belum->contains(fn ($t) => in_array($t['room_id'], $tidakMuat, true)))
+                    <p class="mb-0 mt-1 text-xs text-ink-500" data-belum-terbagi-arahan>Tidak muat di batas beban staf mana pun. Tugaskan manual ke staf yang hadir (boleh melebihi batas), atau ubah batas di Pengaturan.</p>
                 @endif
-                <div class="mt-3 flex flex-wrap gap-2">
+                @if (! $pratinjau && $peringatanManual)
+                    <p class="mb-0 mt-2 rounded bg-[rgba(232,172,69,.14)] px-3 py-2 text-[13px] text-[#7A520C]" role="status" data-peringatan-manual>{{ $peringatanManual }}</p>
+                @endif
+                @error('manual')<p class="mb-0 mt-2 text-[13px] text-status-dirty" role="alert" data-error>{{ $message }}</p>@enderror
+                @php
+                    // Pilihan staf: hanya yang hadir hari ini, dengan beban saat ini
+                    $pilihanStaf = ['' => 'Pilih staf'] + $staf->where('hadir', true)
+                        ->mapWithKeys(fn ($s) => [(string) $s['id'] => $s['nama'].' · '.$angka($s['beban']).'/'.$angka($s['batas']).' poin'])->all();
+                @endphp
+                <div @class(['mt-3', 'flex flex-wrap gap-2' => $pratinjau || ! $bolehManual, 'grid gap-2 sm:grid-cols-2 xl:grid-cols-3' => ! $pratinjau && $bolehManual])>
                     @foreach ($belum as $t)
-                        <span wire:key="belum-{{ $t['room_id'] }}" class="inline-flex items-center gap-2 rounded-md border border-cream-300 bg-cream-100 px-3 py-1.5 text-[13px]">
-                            <span class="font-display font-extrabold tabular-nums">{{ $t['nomor'] }}</span>
-                            <span class="text-[11px] text-ink-500">#{{ $t['peringkat'] ?? '—' }} · {{ $t['status'] }} · {{ $angka($t['poin']) }} poin</span>
-                        </span>
+                        @if (! $pratinjau && $bolehManual)
+                            <div wire:key="belum-{{ $t['room_id'] }}" x-data="{ ke: '' }" class="flex flex-col gap-2 rounded-md border border-cream-300 bg-cream-100 px-3 py-2.5 text-[13px]" data-belum-terbagi="{{ $t['nomor'] }}">
+                                <div class="flex items-baseline gap-2">
+                                    <span class="font-display font-extrabold tabular-nums">{{ $t['nomor'] }}</span>
+                                    <span class="text-[11px] text-ink-500">#{{ $t['peringkat'] ?? '—' }} · {{ $t['status'] }} · {{ $angka($t['poin']) }} poin</span>
+                                </div>
+                                <div class="flex gap-2">
+                                    <x-staf.pilih model="ke" label="Staf untuk kamar {{ $t['nomor'] }}" :pilihan="$pilihanStaf" class="min-w-0 flex-1" />
+                                    <button type="button" @click="$wire.tugaskanManual({{ $t['room_id'] }}, Number(ke) || 0)" wire:loading.attr="disabled" wire:target="tugaskanManual"
+                                            class="h-10 flex-none rounded border-0 bg-brown-800 px-3 text-xs font-bold text-cream-50 hover:bg-brown-900 disabled:opacity-60" data-tugaskan-manual>Tugaskan</button>
+                                </div>
+                            </div>
+                        @else
+                            <span wire:key="belum-{{ $t['room_id'] }}" class="inline-flex items-center gap-2 rounded-md border border-cream-300 bg-cream-100 px-3 py-1.5 text-[13px]">
+                                <span class="font-display font-extrabold tabular-nums">{{ $t['nomor'] }}</span>
+                                <span class="text-[11px] text-ink-500">#{{ $t['peringkat'] ?? '—' }} · {{ $t['status'] }} · {{ $angka($t['poin']) }} poin</span>
+                            </span>
+                        @endif
                     @endforeach
                 </div>
             @endif

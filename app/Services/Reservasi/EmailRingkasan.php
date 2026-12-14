@@ -10,6 +10,7 @@ use App\Models\Service;
 use App\Services\Layanan\JadwalResto;
 use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Support\KontakWisma;
+use App\Support\QrReservasi;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
 
@@ -39,6 +40,12 @@ final class EmailRingkasan
 
     /** Tautan kelola dikirim ulang atas permintaan tamu dari halaman lihat saja (CekPesananLihatController::kirimUlang). */
     public const TAUTAN_KELOLA = 'tautan_kelola';
+
+    /** Reservasi langsung (FO) tersimpan dan terkonfirmasi: bukti reservasi ke pemesan. */
+    public const LANGSUNG = 'langsung';
+
+    /** Email bukti yang memuat QR reservasi (PNG inline): DP lunas, instansi disetujui, reservasi langsung. */
+    public const DENGAN_QR = [self::UANG_MUKA, self::DISETUJUI, self::LANGSUNG];
 
     public const TEKS_KELOLA_AMAN = 'Abaikan email ini bila Anda tidak memintanya. Jangan bagikan tautan ini kepada orang lain.';
 
@@ -82,9 +89,12 @@ final class EmailRingkasan
 
         return [
             'jenis' => $jenis,
+            // QR reservasi (PNG, disematkan sebagai lampiran inline/CID di template); hanya setelah terkonfirmasi
+            'qr' => in_array($jenis, self::DENGAN_QR, true) && QrReservasi::boleh($r)
+                ? ['png' => QrReservasi::png($r), 'url' => QrReservasi::url($r), 'teks' => QrReservasi::KETERANGAN] : null,
             'label' => [
                 self::MENUNGGU_BAYAR => 'Menunggu pembayaran', self::PENGAJUAN_DITERIMA => 'Pengajuan diterima',
-                self::UANG_MUKA => 'Reservasi terkonfirmasi', self::DISETUJUI => 'Pengajuan disetujui', self::TAUTAN_KELOLA => 'Tautan kelola reservasi',
+                self::UANG_MUKA => 'Reservasi terkonfirmasi', self::LANGSUNG => 'Reservasi terkonfirmasi', self::DISETUJUI => 'Pengajuan disetujui', self::TAUTAN_KELOLA => 'Tautan kelola reservasi',
             ][$jenis] ?? 'Ringkasan reservasi',
             'preheader' => match ($jenis) {
                 self::MENUNGGU_BAYAR => 'Bayar '.self::rp($r->dp_amount_required).' sebelum '.$batasBayar?->translatedFormat('j M Y, H.i').' WITA',
@@ -103,9 +113,10 @@ final class EmailRingkasan
             },
             'pembuka' => match ($jenis) {
                 self::MENUNGGU_BAYAR => "Reservasi {$r->reservation_code} sudah kami terima dan kamar kami tahan untuk Anda. Selesaikan pembayaran uang muka agar reservasi terkonfirmasi.",
-                self::PENGAJUAN_DITERIMA => "Halo {$depan}, pengajuan reservasi {$r->reservation_code} sudah kami terima. Manager kami memeriksa ketersediaan kamar dan akan menghubungi narahubung lewat WhatsApp atau email.",
+                self::PENGAJUAN_DITERIMA => "Halo {$depan}, pengajuan reservasi {$r->reservation_code} sudah kami terima. Manager kami memeriksa ketersediaan kamar dan akan menghubungi narahubung lewat WhatsApp atau email. ".ReservasiService::teksBelumMenahanKamar(),
                 self::UANG_MUKA => "Halo {$depan}, uang muka ".self::rp($r->dpDibayar()).' sudah kami terima. Simpan email ini sebagai bukti pemesanan.',
                 self::TAUTAN_KELOLA => "Halo {$depan}, ini tautan untuk mengelola reservasi {$r->reservation_code} (ubah tanggal atau batalkan).",
+                self::LANGSUNG => "Halo {$depan}, reservasi {$r->reservation_code} sudah terkonfirmasi. Simpan email ini sebagai bukti reservasi.",
                 self::DISETUJUI => "Halo {$depan}, pengajuan ".($r->institution?->name ?? $r->instansiTulis() ?? 'instansi').' sudah disetujui. Simpan email ini sebagai bukti pemesanan.',
                 default => 'Berikut ringkasan reservasi di '.config('wisma.nama').'. Sebutkan kode reservasi di resepsionis saat tiba.',
             },
@@ -113,7 +124,7 @@ final class EmailRingkasan
             // Kotak kode reservasi di bawah judul; email yang belum terkonfirmasi memakai kotak Akses cek pesanan
             'kodeAtas' => ! $belumTerkonfirmasi,
             'uangMuka' => $jenis === self::MENUNGGU_BAYAR ? [
-                'label' => 'Uang muka '.ReservasiService::persenUangMuka().'%',
+                'label' => ReservasiService::labelUangMuka($r),
                 'nominal' => self::rp($r->dp_amount_required),
                 'tanggal' => $batasBayar?->translatedFormat('l, j M Y'),
                 'jam' => $batasBayar?->format('H.i').' WITA',
@@ -132,7 +143,7 @@ final class EmailRingkasan
                 ? ['waktu' => $r->teksBatasNoShow(), 'teks' => Reservation::KETERANGAN_NO_SHOW]
                 : null,
             // Kartu Pesan makanan: hanya untuk pemegang token (pemesan/PIC) pada email terkonfirmasi, selama belum check-out
-            'resto' => in_array($jenis, [self::UANG_MUKA, self::DISETUJUI], true) && ($urlResto = $r->urlResto()) ? [
+            'resto' => in_array($jenis, self::DENGAN_QR, true) && ($urlResto = $r->urlResto()) ? [
                 'teks' => self::TEKS_RESTO,
                 'tombol' => 'Lihat menu dan pesan',
                 'url' => $urlResto,
@@ -153,7 +164,7 @@ final class EmailRingkasan
             // Akses cek pesanan: belum terkonfirmasi hanya kode reservasi; setelah terkonfirmasi (bukti ke pemesan/PIC) kode dan token
             'akses' => match (true) {
                 $belumTerkonfirmasi => ['kode' => $r->reservation_code, 'token' => null, 'teks' => self::TEKS_AKSES_NANTI],
-                in_array($jenis, [self::UANG_MUKA, self::DISETUJUI], true) && filled($r->access_token) && $r->tokenBolehTampil() => ['kode' => $r->reservation_code, 'token' => $r->token(), 'teks' => self::TEKS_AKSES],
+                in_array($jenis, self::DENGAN_QR, true) && filled($r->access_token) && $r->tokenBolehTampil() => ['kode' => $r->reservation_code, 'token' => $r->token(), 'teks' => self::TEKS_AKSES],
                 default => null,
             },
             'peringatan' => match ($jenis) {
@@ -295,7 +306,7 @@ final class EmailRingkasan
 
     /**
      * Baris kamar email menunggu bayar: "Kamar 101 · Standard Room · Twin Single", "2 dewasa · sarapan untuk 3 orang"
-     * (sarapan termasuk tipe + sarapan tambahan), dan label per tambahan ("Extra bed × 1", "Sarapan tambahan 1 orang").
+     * (sarapan termasuk kasur kamar + 1 per extra bed + sarapan tambahan), dan label per tambahan ("Extra bed × 1", "Sarapan tambahan 1 orang").
      *
      * @return list<array{judul: string, keterangan: string, harga: ?string, label: list<string>}>
      */
@@ -314,7 +325,7 @@ final class EmailRingkasan
                     ->filter()->join(' · '),
                 'keterangan' => collect([
                     isset($tamu[$n]) ? PesanBagikan::teksTamu($tamu[$n]['dewasa'], $tamu[$n]['anak']) : null,
-                    'sarapan untuk '.($k->roomType->sarapan() + $sarapanTambahan).' orang',
+                    'sarapan untuk '.TambahanKamar::jumlahSarapan($k->roomType, (int) $items->sum('quantity') - $sarapanTambahan, $sarapanTambahan, $k->room?->bed_type).' orang',
                 ])->filter()->join(' · '),
                 'harga' => $denganHarga ? self::rp($k->biaya() + (float) $items->sum('subtotal')) : null,
                 'label' => $items->map(fn ($i) => $i->service?->code === Service::SARAPAN_TAMBAHAN

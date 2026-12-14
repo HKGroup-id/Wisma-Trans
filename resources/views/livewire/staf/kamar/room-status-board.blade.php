@@ -44,12 +44,8 @@
                        'bg-brown-800 text-cream-50 hover:text-cream-50' => $view === $v, 'text-ink-500 hover:text-ink-900' => $view !== $v])>{{ $l }}</a>
             @endforeach
         </nav>
-        {{-- Muat ulang otomatis tiap 30 detik; elemen polling dilepas selama detail kamar terbuka --}}
-        @if ($selected)
-            <span wire:key="poll-jeda" class="ml-auto">Diperbarui {{ now()->format('H.i') }} WITA · jeda</span>
-        @else
-            <span wire:key="poll-jalan" wire:poll.30s class="ml-auto">Diperbarui {{ now()->format('H.i') }} WITA</span>
-        @endif
+        {{-- Muat ulang otomatis (IntervalPantau); elemen polling dilepas selama detail kamar terbuka --}}
+        <x-staf.pantau :jalan="$pantauJalan" class="ml-auto" />
     </div>
 
     @if ($view === 'kalender')
@@ -472,13 +468,23 @@
                           class="relative flex w-[440px] max-w-full animate-wt-fade flex-col gap-4 rounded-md border border-cream-300 bg-cream-50 p-6 shadow-wt-lg">
                         <div>
                             <div id="jalur-cepat-judul" class="font-display text-[15px] font-extrabold uppercase tracking-[.04em]">Buka Kamar {{ $selected->room_number }}</div>
-                            <p class="mb-0 mt-1 text-[13px] text-ink-500">Laporan berikut ditutup atas persetujuan Manager, lalu kamar menjadi Siap. Biaya dan pengerja dilengkapi Manager nanti.</p>
+                            <p class="mb-0 mt-1 text-[13px] text-ink-500">Laporan berikut ditutup atas persetujuan Manager, lalu kamar dibuka dengan status yang dipilih. Biaya dan pengerja dilengkapi Manager nanti.</p>
                         </div>
                         <ul class="m-0 flex list-none flex-col gap-1.5 rounded-md bg-cream-100 p-3 text-[13px]">
                             @foreach ($penahan as $p)
                                 <li wire:key="penahan-{{ $p['kode'] }}"><span class="font-semibold tabular-nums">{{ $p['kode'] }}</span> <span class="text-ink-500">· {{ $p['deskripsi'] }}</span></li>
                             @endforeach
                         </ul>
+                        <x-staf.isian nama="statusJalurCepat" label="Status kamar setelah dibuka" tag="div" bantuan="Lihat kondisi kamar dulu sebelum memilih.">
+                            <div class="grid gap-2" role="radiogroup" aria-label="Status kamar setelah dibuka">
+                                @foreach (\App\Services\Maintenance\MaintenanceService::PILIHAN_STATUS_KAMAR as $v => $l)
+                                    <label wire:key="status-jalur-{{ $v }}" class="flex cursor-pointer items-start gap-2.5 rounded-md border border-cream-300 bg-cream-50 p-3 has-[:checked]:border-clay-500 has-[:checked]:bg-[rgba(181,113,74,.06)]" data-status-jalur-cepat="{{ $v }}">
+                                        <input type="radio" wire:model="statusJalurCepat" value="{{ $v }}" class="mt-0.5 accent-clay-500">
+                                        <span class="text-[13px] font-semibold">{{ $l }}</span>
+                                    </label>
+                                @endforeach
+                            </div>
+                        </x-staf.isian>
                         <x-staf.isian nama="emailManager" label="Email Manager">
                             <input type="email" wire:model="emailManager" autocomplete="off" placeholder="manager@wismatrans.id" @class(['wt-input', 'is-invalid' => $errors->has('emailManager')])>
                         </x-staf.isian>

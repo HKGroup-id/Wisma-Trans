@@ -51,6 +51,7 @@
                     <th class="wt-th">Tipe</th>
                     <th class="wt-th">Lantai</th>
                     <th class="wt-th">Jenis kasur</th>
+                    <th class="wt-th text-right">Luas</th>
                     <th class="wt-th">Status kamar</th>
                     <th class="wt-th">Aktif</th>
                     <th class="wt-th"></th>
@@ -63,6 +64,7 @@
                         <td class="wt-td">{{ $k->roomType?->name }} <span class="text-ink-500">({{ $k->roomType?->code }})</span></td>
                         <td class="wt-td tabular-nums">{{ $k->floor }}</td>
                         <td class="wt-td">{{ $k->bedTypeLabel() }}</td>
+                        <td class="wt-td whitespace-nowrap text-right tabular-nums" data-luas>{{ $k->area_m2 !== null ? \App\Models\Room::formatLuas($k->area_m2).' m²' : '—' }}</td>
                         <td class="wt-td">
                             <span class="inline-flex items-center gap-2 whitespace-nowrap">
                                 <span class="h-2.5 w-2.5 flex-none rounded-full" style="background-color: {{ $k->status->color() }}"></span>{{ $k->status->label() }}
@@ -72,7 +74,7 @@
                         <td class="wt-td"><x-staf.aksi :i="$i" :url-ubah="route('staf.kamar.edit', $k)" /></td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="wt-td py-10 text-center text-sm text-ink-500">Tidak ada kamar yang cocok dengan saringan.</td></tr>
+                    <tr><td colspan="8" class="wt-td py-10 text-center text-sm text-ink-500">Tidak ada kamar yang cocok dengan saringan.</td></tr>
                 @endforelse
             </tbody>
         </table>

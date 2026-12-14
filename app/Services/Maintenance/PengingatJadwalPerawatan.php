@@ -4,19 +4,17 @@ namespace App\Services\Maintenance;
 
 use App\Models\MaintenanceSchedule;
 use App\Models\User;
-use App\Notifications\PesanReservasi;
 use App\Services\Notifikasi\WhatsAppService;
 use App\Support\PesanWa;
 use App\Support\TeksWa;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 use Throwable;
 
 /**
  * Pengingat harian perawatan rutin untuk Manager: jadwal aktif yang perawatannya terlambat atau harus dilakukan
- * dalam MaintenanceSchedule::HARI_SEGERA hari. Dikirim lewat WhatsApp dan email, paling banyak sekali sehari,
+ * dalam MaintenanceSchedule::HARI_SEGERA hari. Dikirim lewat WhatsApp saja (pengingat rutin harian), paling banyak sekali sehari,
  * dan terus dikirim tiap hari sampai perawatannya dicatat (tanggal berikutnya maju) atau jadwal dinonaktifkan.
  */
 class PengingatJadwalPerawatan
@@ -98,17 +96,6 @@ class PengingatJadwalPerawatan
                 $this->wa->kirim($manager->phone, $teks);
             } catch (Throwable $e) {
                 Log::warning('Pengingat jadwal perawatan via WhatsApp gagal', ['user' => $manager->id, 'pesan' => $e->getMessage()]);
-            }
-            try {
-                $manager->notify(new PesanReservasi(
-                    'Pengingat perawatan rutin: '.$daftar->count().' jadwal perlu dirawat',
-                    'Halo '.Str::before($manager->name, ' ').',',
-                    PesanWa::barisEmail($teks),
-                    'Buka Jadwal Rutin',
-                    route('staf.maintenance.jadwal'),
-                ));
-            } catch (Throwable $e) {
-                Log::warning('Pengingat jadwal perawatan via email gagal', ['user' => $manager->id, 'pesan' => $e->getMessage()]);
             }
         }
 

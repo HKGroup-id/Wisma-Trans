@@ -47,6 +47,16 @@ trait DengarDenyut
         $this->perluSegar = false;
     }
 
+    /**
+     * $pantauJalan untuk tampilan: wire:poll (x-staf.pantau) hanya dipasang bila tidak ada panel atau formulir terbuka.
+     * Hook "rendering" Livewire (tidak bisa dipanggil langsung dari browser); komponen pemakai trait ini tidak boleh
+     * mendefinisikan rendering() sendiri.
+     */
+    public function rendering($view, $data = []): void
+    {
+        $view->with('pantauJalan', ! $this->sedangSibuk());
+    }
+
     /** Aksi lain (menutup modal, menyimpan) selalu me-render dengan data terbaru; tanda perluSegar ikut dibersihkan. */
     public function dehydrateDengarDenyut(): void
     {

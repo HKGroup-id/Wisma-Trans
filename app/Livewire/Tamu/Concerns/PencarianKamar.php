@@ -40,7 +40,7 @@ trait PencarianKamar
     {
         $this->masuk = $masuk;
         $this->keluar = $keluar;
-        $this->tamu = PencarianInap::teks(PencarianInap::susunan($tamu));
+        $this->tamu = PencarianInap::teks(PencarianInap::susunan($tamu, $this->batasTamuCari()));
         if (method_exists($this, 'setelahCek')) {
             $this->setelahCek();
         }
@@ -52,15 +52,25 @@ trait PencarianKamar
     }
 
     /**
+     * Batas dewasa dan anak per kamar saat tamu menekan Cek Ketersediaan (cek): null di halaman pemesan. Daftar kamar dan
+     * detail kamar menimpanya dengan RoomType::batasPencarian (4 dewasa, 2 anak per kamar), sama dengan stepper panel.
+     * Alamat yang dibuka langsung tidak dipangkas, supaya tautan lama berformat total ("20-0") tetap benar.
+     */
+    protected function batasTamuCari(): ?array
+    {
+        return null;
+    }
+
+    /**
      * Tipe yang punya kamar aktif, dari harga termurah. Jenis kasur diambil dari kamar-kamar aktifnya, urut Room::BED_TYPES:
      * kodeKasur = kode (twin_single, double), kasur = label (Twin Single, Double Bed),
-     * kapasitas = dewasa dan anak terbesar dari jenis kasurnya (RoomType::kapasitasTerbesar), misalnya Family 4 dewasa + 2 anak.
+     * kapasitas = dewasa maks, anak maks, dan total terbesar dari jenis kasurnya (RoomType::kapasitasTerbesar), misalnya Family 6 orang (dewasa maks. 4).
      */
     protected function tipeKamar(): Collection
     {
         return $this->memoTipe ??= RoomType::query()
             ->whereHas('rooms', fn ($q) => $q->where('is_active', true))
-            ->with(['facilities' => fn ($q) => $q->orderBy('facilities.id'), 'rooms' => fn ($q) => $q->where('is_active', true)->select('id', 'room_type_id', 'bed_type')])
+            ->with(['facilities' => fn ($q) => $q->orderBy('facilities.id'), 'rooms' => fn ($q) => $q->where('is_active', true)->select('id', 'room_type_id', 'bed_type', 'area_m2', 'is_active')])
             ->orderBy('base_price')->orderBy('id')
             ->get()
             ->each(function (RoomType $t) {
@@ -100,7 +110,10 @@ trait PencarianKamar
             ->sortBy(fn ($c) => RoomType::URUT_KECOCOKAN[$c])->first() ?? RoomType::TIDAK_MUAT;
     }
 
-    /** Kecocokan satu tipe: yang terbaik dari jenis kasurnya (cocokKasur). */
+    /**
+     * Kecocokan satu tipe: yang terbaik dari jenis kasurnya (cocokKasur). Hanya data (dibaca tes); tidak mengubah tampilan
+     * atau urutan kartu, karena tipe yang tidak muat dalam 1 kamar tetap bisa dipesan beberapa kamar.
+     */
     protected function cocokTipe(RoomType $tipe): string
     {
         return collect($tipe->kodeKasur)->map(fn ($b) => $this->cocokKasur($tipe, $b))
@@ -109,7 +122,7 @@ trait PencarianKamar
 
     /**
      * Kalimat saran bila ada kamar di pencarian yang hanya muat di sebagian tipe (kamar dengan penghuni terbanyak dulu):
-     * "Untuk 4 dewasa + 2 anak dalam satu kamar, pilih Family Room. Atau tambah jumlah kamar." Null bila semua tipe muat.
+     * "Untuk 4 dewasa + 2 anak dalam satu kamar, pilih Family Room. Atau pesan lebih dari 1 kamar." Null bila semua tipe muat.
      */
     protected function saranTipe(): ?string
     {
@@ -117,12 +130,12 @@ trait PencarianKamar
         foreach (collect($this->susunanTamu())->sortByDesc(fn ($s) => [$s['dewasa'], $s['anak']]) as $s) {
             $muat = $tipe->filter(fn ($t) => collect($t->kodeKasur)
                 ->contains(fn ($b) => $t->kecocokan($b, $s['dewasa'], $s['anak'], $this->extraTersedia()) !== RoomType::TIDAK_MUAT));
-            $teks = RoomType::teksBatas($s).' dalam satu kamar';
+            $teks = RoomType::teksSusunan($s).' dalam satu kamar';
             if ($muat->isEmpty()) {
-                return "Belum ada kamar yang muat untuk {$teks}. Silakan tambah jumlah kamar.";
+                return "Belum ada kamar yang muat untuk {$teks}. Silakan pesan lebih dari 1 kamar.";
             }
             if ($muat->count() < $tipe->count()) {
-                return "Untuk {$teks}, pilih ".$muat->pluck('name')->join(', ', ' atau ').'. Atau tambah jumlah kamar.';
+                return "Untuk {$teks}, pilih ".$muat->pluck('name')->join(', ', ' atau ').'. Atau pesan lebih dari 1 kamar.';
             }
         }
 

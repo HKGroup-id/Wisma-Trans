@@ -115,12 +115,14 @@ class KeuanganTest extends TestCase
     {
         $fo = $this->akun('fo');
         $r = app(ReservasiService::class)->buatLangsung($this->pelanggan('Yohanes Lado'), CarbonImmutable::parse('2026-10-06'), CarbonImmutable::parse('2026-10-07'), [$this->kamar('107')->id], $fo);
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         app(ReservasiService::class)->checkIn($r, [], false, null, $fo);
         $r = $r->fresh();
         $o = app(PesananMakananService::class)->buatDariKasir([['id' => $this->nasi->id, 'qty' => 2]], $r->rooms->first()->load('reservation'), null, 'room_service', true, null, null, $this->akun('fnb'));
         Carbon::setTestNow('2026-10-07 10:00:00');
         $nota = $r->stayInvoice;
-        app(PembayaranService::class)->catatManual($nota, 430000, 'cash', 'settlement', $fo);
+        // Biaya kamar Rp360.000 sudah lunas di muka (walk-in); sisa makanan Rp70.000 dilunasi saat check-out
+        app(PembayaranService::class)->catatManual($nota, 70000, 'cash', 'settlement', $fo);
         app(CheckOutService::class)->proses($r, [$r->rooms->first()->id], [], $fo);
 
         return [$r->fresh(), $o->fresh(), $nota->fresh()];
@@ -256,13 +258,16 @@ class KeuanganTest extends TestCase
         // Nota menginap reservasi yang masih check-in: hanya bisa dibayar
         $fo = $this->akun('fo');
         $r = app(ReservasiService::class)->buatLangsung($this->pelanggan('Yohanes Lado'), CarbonImmutable::parse('2026-10-06'), CarbonImmutable::parse('2026-10-08'), [$this->kamar('107')->id], $fo);
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         app(ReservasiService::class)->checkIn($r, [], false, null, $fo);
+        // Biaya kamar lunas di muka; makanan ditagihkan ke kamar membuat sisa yang masih bisa dibayar
+        app(PesananMakananService::class)->buatDariKasir([['id' => $this->nasi->id, 'qty' => 2]], $r->fresh()->rooms->first()->load('reservation'), null, 'room_service', true, null, null, $this->akun('fnb'));
         $menginap = $r->fresh()->stayInvoice;
         $this->layarNota('manager')->call('open', $menginap->id)->assertSee('Tamu masih menginap')
             ->set('diskonNilai', '10')->set('alasan', 'Coba')->call('simpanDiskon')->assertHasErrors('nota');
         $this->layarNota('fo')->call('open', $menginap->id)->assertSee('Catat pembayaran')
-            ->call('mulai', 'bayar')->set('jumlah', '100000')->set('diterima', '100000')->call('bayar')->assertHasNoErrors();
-        $this->assertSame(100000.0, (float) $menginap->fresh()->paid_amount);
+            ->call('mulai', 'bayar')->set('jumlah', '50000')->set('diterima', '50000')->call('bayar')->assertHasNoErrors();
+        $this->assertSame(770000.0, (float) $menginap->fresh()->paid_amount); // 720.000 di muka + 50.000
     }
 
     /* ---------------- 5. Reservasi batal ---------------- */
@@ -285,12 +290,16 @@ class KeuanganTest extends TestCase
         $this->assertStringContainsString('uang muka dikembalikan penuh', $refund->note);
         $this->assertSame([500000.0, 'cancelled'], [(float) $nota->fresh()->paid_amount, $nota->fresh()->status]);
 
-        $layar = Livewire::actingAs($this->akun('fo'))->test(Pembayaran::class)->set('tab', 'refund')
+        $layar = Livewire::actingAs($this->akun('manager'))->test(Pembayaran::class)->set('tab', 'refund')
             ->assertSee($nota->invoice_number)->assertSee('Rp500.000')->assertSee('PAY-0901');
-        $layar->call('mulai', $refund->id, 'selesai')->set('metodeRefund', 'bank_transfer')->set('catatan', 'Transfer ke BCA')->call('selesaikan')->assertHasNoErrors()
+        // Tamu belum mengisi rekening: tidak otomatis Tunai; transfer bank meminta rekening yang diisi Manager
+        $layar->call('mulai', $refund->id, 'selesai')->assertSet('metodeRefund', '')->set('metodeRefund', 'bank_transfer')->assertSee('Nama pemilik rekening')
+            ->call('selesaikan')->assertHasErrors(['bank', 'nomorRekening', 'namaRekening'])
+            ->set('bank', 'BCA')->set('nomorRekening', '1234 5678 90')->set('namaRekening', 'Rizky Pratama')
+            ->set('catatan', 'Transfer ke BCA')->call('selesaikan')->assertHasNoErrors()
             ->assertSee('Tidak ada dana yang perlu dikembalikan.');
         $refund->refresh();
-        $this->assertSame(['success', 'bank_transfer', 3], [$refund->status, $refund->method, (int) $refund->received_by]);
+        $this->assertSame(['success', 'bank_transfer', $this->akun('manager')->id], [$refund->status, $refund->method, (int) $refund->received_by]);
         $this->assertNotNull($refund->paid_at);
         $this->assertSame([0.0, 'cancelled'], [(float) $nota->fresh()->paid_amount, $nota->fresh()->status]);
         $this->assertSame($dp->id, Payment::where('payment_code', $refund->kodeAsal())->value('id'));
@@ -330,14 +339,18 @@ class KeuanganTest extends TestCase
         $this->actingAs($this->akun('manager'))->get(route('staf.dashboard'))->assertSeeInOrder(['Perlu pengembalian dana', '1']);
         $this->assertSame(1, PembayaranMidtrans::jumlahPerluRefund());
 
-        Livewire::actingAs($this->akun('fo'))->test(Pembayaran::class)->set('tab', 'refund')->assertDontSee('>Hanguskan<', false)
+        Livewire::actingAs($this->akun('fo'))->test(Pembayaran::class)->set('tab', 'refund')
+            ->assertDontSeeHtml('data-tandai-tidak-diambil')->assertDontSee('Tandai sudah ditransfer')->assertSee('Diproses Manager')
             ->call('mulai', $refund->id, 'hangus')->assertForbidden();
+        // Manager memproses semua aksi pengembalian dana
         $layar = Livewire::actingAs($this->akun('manager'))->test(Pembayaran::class)->set('tab', 'refund')
-            ->call('mulai', $refund->id, 'hangus')->set('catatan', '')->call('hanguskan')->assertHasErrors('catatan');
+            ->assertSeeHtml('data-tandai-tidak-diambil')->assertSee('Dana tidak dikembalikan')->assertSee('Tandai sudah ditransfer')
+            ->assertDontSee('Diproses Manager')->assertDontSee('Transfer dicatat FO')->assertDontSee('Hanguskan')
+            ->call('mulai', $refund->id, 'hangus')->assertSee('Alasan dana tidak dikembalikan')->set('catatan', '')->call('hanguskan')->assertHasErrors('catatan');
         $layar->set('catatan', 'Tamu tidak bisa dihubungi 30 hari')->call('hanguskan')->assertHasNoErrors();
         $refund->refresh();
         $this->assertSame('expired', $refund->status);
-        $this->assertStringContainsString('Dihanguskan Lina Hartono', $refund->note);
+        $this->assertStringContainsString('Dana tidak dikembalikan, ditandai Lina Hartono', $refund->note);
         $this->assertSame([100000.0, 0], [(float) $n->fresh()->paid_amount, PembayaranMidtrans::jumlahPerluRefund()]);
     }
 

@@ -5,185 +5,233 @@
     $kg = fn ($n) => rtrim(rtrim(number_format((float) $n, 1, ',', '.'), '0'), ',').' kg';
     $tanyaWa = 'https://wa.me/'.($wisma['whatsapp'] ?? '').'?text='.rawurlencode('Halo Wisma Trans, saya ingin bertanya tentang layanan laundry.');
     $harga = (float) ($layanan?->price ?? 0);
+    $alis = 'wt-eyebrow flex items-center gap-3';
 @endphp
 
-{{-- Informasi laundry. Formulir pemesanan ada di halaman sendiri (laundry.pesan), dibuka lewat tombol.
-     Teks langkah, jenis cucian, jam layanan, dan tanya jawab ada di App\Support\InfoLaundry. --}}
+{{-- Informasi laundry (acuan tata letak docs/mockup/laundry-final.png). Formulir pemesanan ada di halaman sendiri
+     (laundry.pesan), dibuka lewat tombol. Teks jalur pesan, jenis cucian, jam layanan, dan tanya jawab ada di
+     App\Support\InfoLaundry; harga dari layanan laundry dan berat minimal LaundryService::MIN_KG. --}}
 <x-layouts.guest title="Laundry">
 <div class="animate-wt-masuk">
-    <x-tamu.kepala-halaman judul="Laundry" gambar="ds/img/laundry.jpg" teks="Cuci dan setrika kiloan, selesai dalam 1×24 jam. Tamu menginap cukup pesan dari kamar; tamu luar bisa mengantar cucian ke resepsionis.">
-        <a href="{{ route('laundry.pesan') }}" class="inline-flex h-12 w-full max-w-[260px] items-center justify-center rounded-sm bg-clay-500 px-7 font-display text-xs font-semibold uppercase tracking-[.16em] text-cream-50 hover:bg-clay-600 hover:text-cream-50 hover:no-underline sm:w-auto">Pesan laundry</a>
-        <a href="{{ $tanyaWa }}" target="_blank" rel="noopener" class="inline-flex h-12 w-full max-w-[260px] items-center justify-center gap-2.5 rounded-sm border border-[rgba(242,235,220,.38)] px-7 font-display text-xs font-semibold uppercase tracking-[.16em] text-cream-50 hover:bg-[rgba(242,235,220,.10)] hover:text-cream-50 hover:no-underline sm:w-auto">
-            <img src="{{ asset('ds/icons/whatsapp.svg') }}" alt="" width="16" height="16" class="brightness-0 invert">Tanya dulu
-        </a>
-    </x-tamu.kepala-halaman>
+    <div class="wt-container flex max-w-[1180px] flex-col gap-16 pb-16 pt-10 sm:gap-20 sm:pb-20 sm:pt-14">
+        {{-- Bagian atas: teks di kiri, foto lengkung dengan nota perkiraan di kanan --}}
+        <section class="grid items-center gap-10 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:gap-10 lg:pb-12" aria-labelledby="judul-laundry" data-atas-laundry>
+            <div class="min-w-0">
+                <div class="{{ $alis }}"><span class="h-px w-7 flex-none bg-clay-500" aria-hidden="true"></span>Laundry kiloan</div>
+                <h1 id="judul-laundry" class="mb-0 mt-4 font-display text-[34px] font-extrabold leading-[1.08] tracking-[-.01em] text-brown-900 sm:text-[46px] lg:text-[38px] xl:text-[44px]">
+                    Cucian bersih dan rapi,<br><span class="text-clay-500">besok sudah kembali.</span>
+                </h1>
+                <p class="mb-0 mt-5 max-w-[560px] text-[15px] leading-relaxed text-ink-500 sm:text-base">Cuci, kering, dan setrika. Tamu menginap cukup memesan dari kamar, dan tagihannya bisa digabung ke tagihan kamar. Tamu dari luar bisa mengantar cucian ke resepsionis.</p>
 
-    <div class="wt-container flex max-w-[1120px] flex-col gap-12 py-10 sm:gap-16 sm:py-14">
-        {{-- Harga dan kalkulator perkiraan biaya --}}
-        <div class="grid gap-4 md:grid-cols-2">
-            <div class="wt-card flex flex-col justify-center p-6" data-harga-laundry>
-                <div class="wt-eyebrow">{{ $layanan?->name ?? 'Laundry kiloan' }}</div>
-                <div class="mt-2 font-display text-[34px] font-extrabold leading-none tabular-nums">{{ $rp($layanan?->price) }}<span class="text-base font-semibold text-ink-500">/kg</span></div>
-                <ul class="m-0 mt-4 flex list-none flex-col gap-1.5 p-0 text-sm text-ink-900">
-                    <li>Cuci, kering, dan setrika rapi</li>
-                    <li>Minimal {{ $minKg }} kg per pesanan</li>
-                    <li>Selesai 1×24 jam sejak ditimbang</li>
-                </ul>
-                <a href="{{ route('laundry.pesan') }}" class="wt-btn-primary mt-5 h-11 w-full text-xs tracking-[.1em]">Pesan laundry</a>
+                <dl class="m-0 mt-7 inline-flex max-w-full flex-wrap divide-x divide-cream-300 overflow-hidden rounded-lg border border-cream-300 bg-cream-50" data-fakta-laundry>
+                    @if ($harga > 0)
+                        <div class="flex flex-col-reverse px-4 py-3 sm:px-6" data-harga-laundry>
+                            <dt class="mt-0.5 text-[11px] tracking-[.04em] text-ink-500">per kg</dt>
+                            <dd class="m-0 font-display text-[17px] font-extrabold tabular-nums text-ink-900 sm:text-[19px]">{{ $rp($harga) }}</dd>
+                        </div>
+                    @endif
+                    <div class="flex flex-col-reverse px-4 py-3 sm:px-6">
+                        <dt class="mt-0.5 text-[11px] tracking-[.04em] text-ink-500">minimal pesanan</dt>
+                        <dd class="m-0 font-display text-[17px] font-extrabold tabular-nums text-ink-900 sm:text-[19px]">{{ $kg($minKg) }}</dd>
+                    </div>
+                    <div class="flex flex-col-reverse px-4 py-3 sm:px-6">
+                        <dt class="mt-0.5 text-[11px] tracking-[.04em] text-ink-500">ke kamar Anda</dt>
+                        <dd class="m-0 font-display text-[17px] font-extrabold text-ink-900 sm:text-[19px]">Ambil &amp; antar</dd>
+                    </div>
+                </dl>
+
+                <div class="mt-7 flex flex-col gap-3 sm:flex-row">
+                    <a href="{{ route('laundry.pesan') }}" class="wt-btn-primary h-12 px-8 text-xs tracking-[.16em]">Pesan laundry</a>
+                    <a href="{{ $tanyaWa }}" target="_blank" rel="noopener" class="inline-flex h-12 items-center justify-center gap-2.5 rounded border border-cream-300 bg-cream-50 px-6 text-sm font-semibold text-ink-900 hover:bg-cream-200 hover:text-ink-900 hover:no-underline">
+                        <x-tamu.ikon nama="whatsapp" ukuran="18" />Tanya lewat WhatsApp
+                    </a>
+                </div>
             </div>
 
-            {{-- Hitungan di browser (tanpa permintaan ke server): berat di bawah minimal ditagih sebagai minimal --}}
-            @if ($harga > 0)
-                <section class="wt-card p-6" aria-labelledby="judul-kalkulator" data-kalkulator-laundry
-                         x-data="{
-                             harga: {{ $harga }}, min: {{ $minKg }}, berat: {{ $minKg }},
-                             atur(v) { const n = parseFloat(String(v).replace(',', '.')); this.berat = Math.min(15, Math.max(1, Math.round((isNaN(n) ? this.min : n) * 2) / 2)); },
-                             get ditagih() { return Math.max(this.min, this.berat); },
-                             rp(n) { return 'Rp' + Math.round(n).toLocaleString('id-ID'); },
-                             kg(n) { return n.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' kg'; },
-                         }">
-                    <h2 id="judul-kalkulator" class="m-0 font-display text-[15px] font-bold uppercase tracking-[.06em]">Hitung perkiraan biaya</h2>
-                    <label for="berat-laundry" class="wt-field-label mt-4 block">Berat cucian (kg)</label>
-                    <div class="mt-1.5 flex items-center gap-2">
-                        <button type="button" @click="atur(berat - 0.5)" :disabled="berat <= 1" aria-label="Kurangi berat"
-                                class="flex h-11 w-11 flex-none items-center justify-center rounded border border-cream-300 bg-cream-50 text-[18px] text-brown-800 hover:bg-cream-200 disabled:opacity-30">−</button>
-                        <input id="berat-laundry" type="number" inputmode="decimal" min="1" max="15" step="0.5" :value="berat" @change="atur($event.target.value); $event.target.value = berat"
-                               value="{{ $minKg }}" class="wt-input h-11 min-w-0 flex-1 text-center font-display text-lg font-bold tabular-nums">
-                        <button type="button" @click="atur(berat + 0.5)" :disabled="berat >= 15" aria-label="Tambah berat"
-                                class="flex h-11 w-11 flex-none items-center justify-center rounded border border-cream-300 bg-cream-50 text-[18px] text-brown-800 hover:bg-cream-200 disabled:opacity-30">+</button>
-                    </div>
-                    <input type="range" min="1" max="15" step="0.5" :value="berat" @input="atur($event.target.value)" value="{{ $minKg }}"
-                           aria-label="Geser berat cucian" class="mt-4 h-11 w-full cursor-pointer accent-clay-500">
-                    <div class="-mt-2 flex justify-between text-[11px] tabular-nums text-ink-500" aria-hidden="true"><span>1 kg</span><span>15 kg</span></div>
+            <div class="relative min-w-0 lg:pb-14">
+                <div class="ml-auto aspect-[4/3] w-full overflow-hidden rounded-b-lg rounded-t-[180px] sm:aspect-[5/4] lg:aspect-[4/5] lg:w-[72%] lg:rounded-t-full">
+                    <img src="{{ asset('ds/img/laundry.jpg') }}" alt="Tumpukan pakaian rajut yang bersih dan terlipat rapi" class="h-full w-full object-cover">
+                </div>
 
-                    <div class="mt-4 rounded-md bg-[rgba(181,113,74,.08)] px-4 py-3.5" aria-live="polite">
-                        <div class="font-display text-xl font-extrabold tabular-nums text-clay-600">
-                            Perkiraan: <span x-text="rp(ditagih * harga)">{{ $rp($minKg * $harga) }}</span>
-                            <span x-show="berat < min" class="text-[13px] font-semibold text-ink-500" x-text="'(dihitung ' + kg(min) + ')'"></span>
+                {{-- Nota perkiraan: hitungan di browser (tanpa permintaan ke server). Berat 1–15 kg kelipatan 0,5;
+                     berat di bawah minimal ditagih sebagai minimal. Ujung bawah bergerigi dari radial-gradient. --}}
+                @if ($harga > 0)
+                    <section class="relative z-[1] mx-auto -mt-20 w-[calc(100%-2rem)] max-w-[400px] drop-shadow-[0_18px_28px_rgba(62,42,28,.18)] sm:-mt-28 lg:absolute lg:bottom-0 lg:left-0 lg:mx-0 lg:mt-0 lg:w-[82%] lg:translate-y-24 xl:w-[68%] lg:-rotate-2"
+                             aria-labelledby="judul-kalkulator" data-kalkulator-laundry
+                             x-data="{
+                                 harga: {{ $harga }}, min: {{ $minKg }}, berat: {{ $minKg }},
+                                 atur(v) { const n = parseFloat(String(v).replace(',', '.')); this.berat = Math.min(15, Math.max(1, Math.round((isNaN(n) ? this.min : n) * 2) / 2)); },
+                                 get ditagih() { return Math.max(this.min, this.berat); },
+                                 rp(n) { return 'Rp' + Math.round(n).toLocaleString('id-ID'); },
+                                 kg(n) { return n.toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' kg'; },
+                             }">
+                        <div class="rounded-t-md bg-cream-50 px-6 pb-6 pt-6 sm:px-7">
+                            <div class="text-center">
+                                <h2 id="judul-kalkulator" class="m-0 font-display text-[13px] font-bold uppercase tracking-[.24em] text-ink-900">Nota perkiraan</h2>
+                                <p class="mb-0 mt-1 text-[11px] text-ink-500">Geser jumlah kg untuk menghitung</p>
+                            </div>
+                            <div class="mt-4 border-t border-dashed border-cream-400" aria-hidden="true"></div>
+
+                            <dl class="m-0 mt-4 flex flex-col gap-3 text-[13px] text-ink-900">
+                                <div class="flex items-center justify-between gap-3">
+                                    <dt><label for="berat-laundry">Berat cucian</label></dt>
+                                    <dd class="m-0 flex items-center gap-2.5">
+                                        <button type="button" @click="atur(berat - 0.5)" :disabled="berat <= 1" aria-label="Kurangi berat"
+                                                class="flex h-8 w-8 items-center justify-center rounded-full border border-cream-400 bg-transparent text-base leading-none text-brown-800 hover:border-clay-500 hover:text-clay-600 disabled:opacity-30">−</button>
+                                        <span class="min-w-[3.5rem] text-center font-display text-lg font-extrabold tabular-nums" x-text="kg(berat)" aria-hidden="true">{{ $kg($minKg) }}</span>
+                                        <input id="berat-laundry" type="number" inputmode="decimal" min="1" max="15" step="0.5" :value="berat" value="{{ $minKg }}"
+                                               @change="atur($event.target.value); $event.target.value = berat" class="sr-only">
+                                        <button type="button" @click="atur(berat + 0.5)" :disabled="berat >= 15" aria-label="Tambah berat"
+                                                class="flex h-8 w-8 items-center justify-center rounded-full border border-cream-400 bg-transparent text-base leading-none text-brown-800 hover:border-clay-500 hover:text-clay-600 disabled:opacity-30">+</button>
+                                    </dd>
+                                </div>
+                                <div class="flex items-baseline justify-between gap-3">
+                                    <dt class="tabular-nums" x-text="kg(ditagih) + ' × ' + rp(harga)">{{ $kg($minKg) }} × {{ $rp($harga) }}</dt>
+                                    <dd class="m-0 tabular-nums" x-text="rp(ditagih * harga)">{{ $rp($minKg * $harga) }}</dd>
+                                </div>
+                                <div class="flex items-baseline justify-between gap-3"><dt>Cuci + kering + setrika</dt><dd class="m-0">Termasuk</dd></div>
+                                <div class="flex items-baseline justify-between gap-3"><dt>Selesai</dt><dd class="m-0">dalam 24 jam</dd></div>
+                            </dl>
+
+                            <div class="mt-4 border-t border-dashed border-cream-400" aria-hidden="true"></div>
+                            <div class="mt-4 flex items-end justify-between gap-3" aria-live="polite">
+                                <span class="pb-1 font-display text-[11px] font-bold uppercase tracking-[.18em] text-ink-900">Perkiraan</span>
+                                <span class="font-display text-[28px] font-extrabold leading-none tabular-nums text-clay-500 sm:text-[32px] lg:text-[28px] xl:text-[30px]" x-text="rp(ditagih * harga)" data-total-perkiraan>{{ $rp($minKg * $harga) }}</span>
+                            </div>
+                            <p class="mb-0 mt-2.5 text-[11px] leading-relaxed text-ink-500">Berat minimal {{ $kg($minKg) }}. Cucian di bawah {{ $kg($minKg) }} tetap dihitung {{ $kg($minKg) }}. Total akhir mengikuti hasil timbang di wisma.</p>
+                            <a href="{{ route('laundry.pesan') }}" class="wt-btn-primary mt-4 h-11 w-full text-xs tracking-[.18em]" x-text="'Pesan ' + kg(berat)">Pesan {{ $kg($minKg) }}</a>
                         </div>
-                        <p class="mb-0 mt-1 text-xs leading-relaxed text-ink-500">Minimal {{ $kg($minKg) }} per pesanan. Total akhir mengikuti hasil timbang di wisma.</p>
-                    </div>
-                    <a href="{{ route('laundry.pesan') }}" class="wt-btn-primary mt-4 h-11 w-full text-xs tracking-[.1em]">Pesan laundry</a>
-                </section>
-            @endif
-        </div>
+                        <div class="h-2.5" style="background: radial-gradient(circle at 50% 0, var(--color-cream-50) 7px, transparent 7.5px) 0 0 / 16px 10px repeat-x" aria-hidden="true"></div>
+                    </section>
+                @endif
+            </div>
+        </section>
 
-        {{-- Cara pesan: empat langkah. Garis penghubung vertikal di kiri ikon (di bawah lg), putus-putus dengan panah (lg ke atas). --}}
+        {{-- Cara pesan: dua jalur (tamu menginap dan tamu luar) --}}
         <section aria-labelledby="judul-cara-pesan" data-cara-pesan>
-            <div class="wt-eyebrow">Cara pesan laundry</div>
-            <h2 id="judul-cara-pesan" class="mb-0 mt-1.5 font-display text-[22px] font-extrabold uppercase leading-tight tracking-[.03em] text-balance sm:text-[26px]">4 langkah mudah</h2>
-            <ol class="m-0 mt-6 grid list-none p-0 lg:grid-cols-4 lg:gap-4">
-                @foreach (InfoLaundry::LANGKAH as $i => [$ikon, $judul, $isi])
-                    <li class="relative flex gap-4 pb-7 last:pb-0 lg:flex-col lg:gap-0 lg:pb-0" data-langkah="{{ $i + 1 }}">
-                        @unless ($loop->last)
-                            <span class="absolute bottom-0 left-6 top-12 border-l-2 border-dashed border-cream-400 lg:hidden" aria-hidden="true"></span>
-                            <span class="absolute left-[calc(3rem+10px)] right-[-2px] top-6 hidden border-t-2 border-dashed border-cream-400 lg:block" aria-hidden="true"></span>
-                            <x-tamu.ikon nama="kanan" ukuran="16" class="absolute -right-3.5 top-4 hidden text-cream-400 lg:block" />
-                        @endunless
-                        <span class="relative z-[1] flex h-12 w-12 flex-none items-center justify-center rounded-full bg-brown-800 text-cream-50">
-                            <x-tamu.ikon :nama="$ikon" ukuran="20" />
-                        </span>
-                        <div class="min-w-0 pt-0.5 lg:mt-4 lg:pr-6 lg:pt-0">
-                            <div class="font-display text-[11px] font-bold uppercase tracking-[.16em] text-clay-600">Langkah {{ $i + 1 }}</div>
-                            <div class="mt-1 font-display text-[15px] font-bold">{{ $judul }}</div>
-                            <p class="mb-0 mt-1 text-[13px] leading-relaxed text-ink-500">{{ $isi }}</p>
+            <div class="{{ $alis }}"><span class="h-px w-7 flex-none bg-clay-500" aria-hidden="true"></span>Cara pesan</div>
+            <h2 id="judul-cara-pesan" class="mb-0 mt-2 font-display text-[26px] font-extrabold leading-tight text-brown-900 sm:text-[30px]">Pilih sesuai keadaan Anda</h2>
+            <div class="mt-7 grid gap-5 md:grid-cols-2">
+                @foreach ([InfoLaundry::JALUR_MENGINAP, InfoLaundry::JALUR_LUAR] as $jalur)
+                    @php $gelap = $loop->first; @endphp
+                    <article @class(['flex flex-col rounded-2xl p-6 sm:p-8', 'bg-brown-800 text-cream-50' => $gelap, 'border border-cream-300 bg-cream-50 text-ink-900' => ! $gelap])
+                             data-jalur-laundry="{{ $jalur['jenis'] }}">
+                        <div class="flex items-center gap-4">
+                            <span @class(['flex h-12 w-12 flex-none items-center justify-center rounded-lg', 'bg-[rgba(242,235,220,.1)] text-sand-300' => $gelap, 'bg-cream-200 text-clay-600' => ! $gelap]) aria-hidden="true">
+                                @if ($gelap)
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v11h14V9"/><path d="M10 20v-6h4v6"/></svg>
+                                @else
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+                                @endif
+                            </span>
+                            <div class="min-w-0">
+                                <h3 class="m-0 font-display text-[19px] font-bold leading-tight sm:text-[21px]">{{ $jalur['judul'] }}</h3>
+                                <p @class(['mb-0 mt-1 text-[13px]', 'text-[rgba(242,235,220,.72)]' => $gelap, 'text-ink-500' => ! $gelap])>{{ $jalur['sub'] }}</p>
+                            </div>
                         </div>
-                    </li>
+
+                        <ol class="relative m-0 mb-7 mt-7 flex list-none flex-col gap-5 p-0">
+                            <span @class(['absolute bottom-1 left-[5px] top-1.5 w-px', 'bg-[rgba(242,235,220,.22)]' => $gelap, 'bg-cream-300' => ! $gelap]) aria-hidden="true"></span>
+                            @foreach ($jalur['langkah'] as [$judul, $isi])
+                                <li class="relative pl-7">
+                                    <span @class(['absolute left-0 top-1.5 h-[11px] w-[11px] rounded-full', 'bg-sand-300' => $gelap, 'bg-clay-500' => ! $gelap]) aria-hidden="true"></span>
+                                    <div class="text-[15px] font-semibold">{{ $judul }}</div>
+                                    <p @class(['mb-0 mt-0.5 text-sm leading-relaxed', 'text-[rgba(242,235,220,.85)]' => $gelap, 'text-ink-900/80' => ! $gelap])>{{ $isi }}</p>
+                                </li>
+                            @endforeach
+                        </ol>
+
+                        <div @class(['mt-auto flex flex-col gap-4 border-t pt-5 sm:flex-row sm:items-center sm:justify-between', 'border-[rgba(242,235,220,.18)]' => $gelap, 'border-cream-300' => ! $gelap])>
+                            <p @class(['m-0 text-[13px] leading-snug', 'text-[rgba(242,235,220,.85)]' => $gelap, 'text-ink-900/80' => ! $gelap])>{{ $jalur['kaki'] }}</p>
+                            <a href="{{ $jalur['jenis'] === 'menginap' ? route('laundry.pesan') : route('laundry.pesan', ['jenis' => $jalur['jenis']]) }}"
+                               @class(['inline-flex h-12 flex-none items-center justify-center whitespace-nowrap rounded-md px-7 font-display text-xs font-bold uppercase tracking-[.18em] hover:no-underline',
+                                   'bg-sand-300 text-brown-900 hover:bg-cream-500 hover:text-brown-900' => $gelap,
+                                   'border border-clay-500 text-clay-600 hover:bg-cream-200 hover:text-clay-600' => ! $gelap])
+                               data-tombol-jalur="{{ $jalur['jenis'] }}">{{ $jalur['tombol'] }}</a>
+                        </div>
+                    </article>
                 @endforeach
-            </ol>
+            </div>
         </section>
 
         {{-- Jenis cucian dan jam layanan --}}
-        <div class="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-            <section class="wt-card p-6" aria-labelledby="judul-jenis-cucian" data-jenis-cucian>
-                <h2 id="judul-jenis-cucian" class="m-0 font-display text-[15px] font-bold uppercase tracking-[.06em]">Yang kami terima</h2>
-                <div class="mt-4 grid gap-6 sm:grid-cols-2">
+        <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+            <section class="wt-card p-6 sm:p-8" aria-labelledby="judul-jenis-cucian" data-jenis-cucian>
+                <h2 id="judul-jenis-cucian" class="m-0 font-display text-[20px] font-extrabold text-brown-900">Yang kami terima</h2>
+                <div class="mt-5 grid gap-6 sm:grid-cols-2">
                     <div>
-                        <div class="wt-micro-label">Diterima</div>
-                        <ul class="m-0 mt-2.5 flex list-none flex-col gap-2 p-0 text-sm" data-diterima>
+                        <div class="wt-micro-label text-status-available">Diterima</div>
+                        <ul class="m-0 mt-3 flex list-none flex-wrap gap-2 p-0" data-diterima>
                             @foreach (InfoLaundry::DITERIMA as $x)
-                                <li class="flex items-start gap-2.5">
-                                    <span class="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full bg-[rgba(92,158,103,.16)] text-status-available" aria-hidden="true">
-                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                                <li class="inline-flex items-center gap-2 rounded-full border border-[rgba(92,158,103,.35)] bg-[rgba(92,158,103,.08)] py-1.5 pl-2 pr-3.5 text-[13px] text-ink-900">
+                                    <span class="flex h-[18px] w-[18px] flex-none items-center justify-center rounded-full bg-status-available text-cream-50" aria-hidden="true">
+                                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
                                     </span>{{ $x }}
                                 </li>
                             @endforeach
                         </ul>
                     </div>
                     <div>
-                        <div class="wt-micro-label">Tidak diterima</div>
-                        <ul class="m-0 mt-2.5 flex list-none flex-col gap-2 p-0 text-sm text-ink-500" data-tidak-diterima>
+                        <div class="wt-micro-label text-status-dirty">Tidak diterima</div>
+                        <ul class="m-0 mt-3 flex list-none flex-wrap gap-2 p-0" data-tidak-diterima>
                             @foreach (InfoLaundry::TIDAK_DITERIMA as $x)
-                                <li class="flex items-start gap-2.5">
-                                    <span class="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full bg-[rgba(212,81,74,.1)] text-status-dirty/70" aria-hidden="true">
-                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                                <li class="inline-flex items-center gap-2 rounded-full border border-[rgba(212,81,74,.3)] bg-[rgba(212,81,74,.06)] py-1.5 pl-2 pr-3.5 text-[13px] text-ink-900">
+                                    <span class="flex h-[18px] w-[18px] flex-none items-center justify-center rounded-full bg-status-dirty text-cream-50" aria-hidden="true">
+                                        <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
                                     </span>{{ $x }}
                                 </li>
                             @endforeach
                         </ul>
                     </div>
                 </div>
-                <p class="mb-0 mt-5 border-t border-cream-300 pt-4 text-xs text-ink-500">{{ InfoLaundry::CATATAN_JENIS }}</p>
+                <p class="mb-0 mt-6 text-xs text-ink-500">{{ InfoLaundry::CATATAN_JENIS }}</p>
             </section>
 
-            <section class="flex flex-col gap-3" aria-labelledby="judul-jam-laundry" data-jam-laundry>
-                <h2 id="judul-jam-laundry" class="sr-only">Jam layanan laundry</h2>
-                @foreach (InfoLaundry::JAM_LAYANAN as [$nama, $hari, $jam])
-                    <div class="wt-card flex flex-1 items-center gap-4 p-5">
-                        <span class="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-cream-200 text-brown-800"><x-tamu.ikon nama="jam" ukuran="20" /></span>
-                        <div class="min-w-0">
-                            <div class="wt-micro-label">{{ $nama }}</div>
-                            <div class="mt-1 text-sm text-ink-900">{{ $hari }}, <span class="font-semibold tabular-nums">{{ $jam }}</span></div>
+            {{-- clay-600 (bukan clay-500) supaya teks kecil cream tetap kontras --}}
+            <section class="rounded-2xl bg-clay-600 p-6 text-cream-50 sm:p-8" aria-labelledby="judul-jam-laundry" data-jam-laundry>
+                <h2 id="judul-jam-laundry" class="m-0 font-display text-[20px] font-extrabold">Jam layanan</h2>
+                <dl class="m-0 mt-3">
+                    @foreach (InfoLaundry::JAM_LAYANAN as [$nama, $hari, $jam])
+                        <div class="flex items-center justify-between gap-4 border-b border-[rgba(255,253,246,.22)] py-4 last:border-b-0">
+                            <dt class="min-w-0 text-[13px] leading-snug text-[rgba(255,253,246,.88)]">{{ $nama }}<br>{{ $hari }}</dt>
+                            <dd class="m-0 whitespace-nowrap font-display text-[18px] font-extrabold tabular-nums sm:text-[22px]">{{ $jam }}</dd>
                         </div>
-                    </div>
-                @endforeach
+                    @endforeach
+                </dl>
+                <p class="mb-0 mt-3 text-xs text-[rgba(255,253,246,.88)]">{{ InfoLaundry::CATATAN_JAM }}</p>
             </section>
         </div>
 
         {{-- Tanya jawab: satu jawaban terbuka sekaligus; tombol asli sehingga bisa dipakai dengan keyboard --}}
-        <section x-data="{ buka: 0 }" aria-labelledby="judul-tanya-laundry" data-tanya-laundry>
-            <div class="wt-eyebrow">Tanya jawab</div>
-            <h2 id="judul-tanya-laundry" class="mb-0 mt-1.5 font-display text-[22px] font-extrabold uppercase leading-tight tracking-[.03em] sm:text-[26px]">Yang sering ditanyakan</h2>
-            <ul class="m-0 mt-6 flex list-none flex-col gap-3 p-0">
+        <section class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-14" x-data="{ buka: 0 }" aria-labelledby="judul-tanya-laundry" data-tanya-laundry>
+            <div>
+                <div class="{{ $alis }}"><span class="h-px w-7 flex-none bg-clay-500" aria-hidden="true"></span>Tanya jawab</div>
+                <h2 id="judul-tanya-laundry" class="mb-0 mt-2 font-display text-[26px] font-extrabold leading-tight text-brown-900 sm:text-[30px]">Masih ada pertanyaan?</h2>
+                <p class="mb-0 mt-4 max-w-[360px] text-[15px] leading-relaxed text-ink-500">Ragu dengan pakaian Anda atau butuh layanan kilat? Tanyakan langsung ke resepsionis.</p>
+                <a href="{{ $tanyaWa }}" target="_blank" rel="noopener" class="mt-5 inline-flex items-center gap-2.5 text-[15px] font-semibold text-clay-600 hover:text-clay-500">
+                    <x-tamu.ikon nama="whatsapp" ukuran="20" />Tanya lewat WhatsApp →
+                </a>
+            </div>
+            <ul class="m-0 list-none border-t border-cream-300 p-0">
                 @foreach (InfoLaundry::TANYA_JAWAB as $i => [$q, $a])
-                    <li :class="buka === {{ $i }} ? 'border-clay-500/50 bg-cream-50 shadow-wt-md' : 'border-cream-300 bg-[rgba(255,253,246,.65)] hover:border-cream-400 hover:bg-cream-50'"
-                        class="group relative overflow-hidden rounded-xl border transition-[background-color,border-color,box-shadow] duration-300">
-                        <span class="absolute inset-y-0 left-0 w-[3px] origin-top bg-clay-500 transition-transform duration-300" :class="buka === {{ $i }} ? 'scale-y-100' : 'scale-y-0'" aria-hidden="true"></span>
+                    <li class="border-b border-cream-300">
                         <h3 class="m-0">
                             <button type="button" id="tanya-laundry-{{ $i }}" @click="buka = buka === {{ $i }} ? null : {{ $i }}"
                                     :aria-expanded="buka === {{ $i }}" aria-expanded="{{ $i === 0 ? 'true' : 'false' }}" aria-controls="jawab-laundry-{{ $i }}"
-                                    class="flex w-full items-center gap-4 border-0 bg-transparent px-5 py-4 text-left sm:px-6">
-                                <span class="min-w-0 flex-1 text-[15px] font-semibold leading-snug text-ink-900">{{ $q }}</span>
-                                <span class="flex h-8 w-8 flex-none items-center justify-center rounded-full border transition-all duration-300"
-                                      :class="buka === {{ $i }} ? 'rotate-45 border-clay-500 bg-clay-500 text-cream-50' : 'border-cream-400 text-brown-800 group-hover:border-clay-500 group-hover:text-clay-600'" aria-hidden="true">
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                                    class="group flex w-full items-center gap-4 border-0 bg-transparent px-1 py-5 text-left">
+                                <span class="min-w-0 flex-1 text-[15px] font-semibold leading-snug text-ink-900 group-hover:text-clay-600 sm:text-base">{{ $q }}</span>
+                                <span class="flex h-6 w-6 flex-none items-center justify-center text-clay-500" aria-hidden="true">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/><path d="M12 5v14" class="origin-center transition-transform [transform-box:fill-box] duration-300" :class="buka === {{ $i }} && 'scale-y-0'"/></svg>
                                 </span>
                             </button>
                         </h3>
                         <div id="jawab-laundry-{{ $i }}" role="region" aria-labelledby="tanya-laundry-{{ $i }}" x-show="buka === {{ $i }}" x-collapse.duration.300ms @if ($i !== 0) x-cloak @endif>
-                            <p class="m-0 border-t border-cream-300 px-5 pb-5 pt-4 text-sm leading-relaxed text-ink-500 sm:px-6">{{ $a }}</p>
+                            <p class="m-0 px-1 pb-5 text-sm leading-relaxed text-ink-500">{{ $a }}</p>
                         </div>
                     </li>
                 @endforeach
             </ul>
         </section>
     </div>
-
-    {{-- Ajakan penutup: pita gelap seperti kepala halaman --}}
-    <section class="relative isolate overflow-hidden bg-brown-900" aria-labelledby="judul-ajakan-laundry" data-ajakan-laundry>
-        <img src="{{ asset('ds/img/laundry.jpg') }}" alt="" loading="lazy" class="absolute inset-0 -z-10 h-full w-full object-cover opacity-25">
-        <div class="wt-container flex max-w-[1120px] flex-col items-start gap-6 py-12 sm:py-14 md:flex-row md:items-center md:justify-between">
-            <div>
-                <h2 id="judul-ajakan-laundry" class="m-0 font-display text-[24px] font-extrabold uppercase leading-tight tracking-[.03em] text-cream-50 sm:text-[30px]">Tinggal pesan, kami yang urus.</h2>
-                <p class="mb-0 mt-2 text-[15px] text-[rgba(242,235,220,.8)]">Pakaian bersih dan rapi untuk perjalanan Anda.</p>
-            </div>
-            <div class="flex w-full flex-col gap-3 sm:w-auto sm:flex-row md:flex-none">
-                <a href="{{ route('laundry.pesan') }}" class="inline-flex h-12 items-center justify-center whitespace-nowrap rounded-sm bg-clay-500 px-7 font-display text-xs font-semibold uppercase tracking-[.16em] text-cream-50 hover:bg-clay-600 hover:text-cream-50 hover:no-underline">Pesan laundry</a>
-                <a href="{{ $tanyaWa }}" target="_blank" rel="noopener" class="inline-flex h-12 items-center justify-center gap-2.5 whitespace-nowrap rounded-sm border border-[rgba(242,235,220,.38)] px-7 font-display text-xs font-semibold uppercase tracking-[.16em] text-cream-50 hover:bg-[rgba(242,235,220,.10)] hover:text-cream-50 hover:no-underline">
-                    <img src="{{ asset('ds/icons/whatsapp.svg') }}" alt="" width="16" height="16" class="brightness-0 invert">Tanya via WhatsApp
-                </a>
-            </div>
-        </div>
-    </section>
 </div>
 </x-layouts.guest>

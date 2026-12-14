@@ -160,14 +160,15 @@ class PesanWaTest extends TestCase
         $this->assertStringContainsString("\n\nTinjau:\n".route('staf.aula-pemesanan'), $aula);
 
         // Pengajuan instansi dari situs; nama pemohon berisi tanda format (mis. diubah staf di data pelanggan)
-        $this->post(route('instansi.store'), ['instansi' => 'Dinas PU', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
+        $this->masukSebagaiPic();
+        $this->post(route('instansi.store'), ['instansi' => 'Dinas PU', 'alamat_instansi' => 'Jl. Andi Djemma No. 1, Palopo', 'telepon_instansi' => '0474321456', 'name' => 'Fajar Nugroho', 'phone' => '081455500006',
             'masuk' => '2026-11-12', 'keluar' => '2026-11-14', 'jumlah' => 2, 'peserta' => 4, 'catatan' => 'Mohon _lantai bawah_'])->assertRedirect();
         $r = Reservation::sole();
         $r->customer->update(['full_name' => self::NAMA]);
         $r = $r->fresh();
         $this->assertSeragam($m->teksPengajuanInstansi($r), '*PENGAJUAN INSTANSI BARU · RSV-0001*');
 
-        $refund = (new Payment(['amount' => 180000, 'note' => 'Rekening tujuan: BCA 1234567890 a.n. R*chel_ Putri']))->forceFill(['id' => 5]);
+        $refund = (new Payment(['amount' => 180000, 'refund_bank_name' => 'BCA', 'refund_account_number' => '1234567890', 'refund_account_name' => 'R*chel_ Putri']))->forceFill(['id' => 5]);
         $this->assertSeragam($m->teksPengembalianSiap($r, $refund), '*PENGEMBALIAN DANA · RSV-0001*');
 
         // Laporan kerusakan untuk Manager dan Front Office
@@ -227,6 +228,7 @@ class PesanWaTest extends TestCase
         $fo = $this->akun('fo');
         $r = app(ReservasiService::class)->buatLangsung(Customer::create(['full_name' => self::NAMA, 'phone' => '081322006677']),
             CarbonImmutable::parse('2026-11-06'), CarbonImmutable::parse('2026-11-08'), [$this->kamar('104')->id], $fo);
+        $r = $this->lunasiWalkIn($r); // walk-in perorangan: biaya kamar lunas sebelum check-in
         app(ReservasiService::class)->checkIn($r, [], false, null, $fo);
         $r = $r->fresh();
 

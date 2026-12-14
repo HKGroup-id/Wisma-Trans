@@ -7,6 +7,24 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## SIM Wisma Trans: penjadwal wajib berjalan
+
+Banyak proses berjalan otomatis lewat penjadwal Laravel (`routes/console.php`), antara lain:
+
+- prioritas pembersihan (AHP–SAW) dan pembagian tugas Housekeeping setiap hari pukul 07.00, serta kamar kotor baru yang menunggu jeda 5 menit (`housekeeping:pembagian-otomatis`);
+- pembatalan reservasi dan pesanan yang lewat batas bayar, tamu tidak datang, sinkron Midtrans, penagihan instansi, dan pengingat perawatan.
+
+Tanpa penjadwal, proses itu tidak terjadi (Dashboard Admin menampilkan peringatan bila denyut penjadwal hilang lebih dari 30 menit).
+
+- **Lokal (XAMPP/Windows):** biarkan `php artisan schedule:work` berjalan di terminal terpisah selama aplikasi dipakai.
+- **Hosting:** pasang cron tiap menit:
+
+  ```
+  * * * * * cd /path/ke/wisma-trans && php artisan schedule:run >> /dev/null 2>&1
+  ```
+
+Zona waktu jadwal mengikuti `APP_TIMEZONE` (bawaan `Asia/Makassar`, WITA). Pembagian tugas otomatis bisa dimatikan dengan `HK_PEMBAGIAN_OTOMATIS=false`.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:

@@ -35,7 +35,7 @@ class DetailMenginapTest extends TestCase
         Notification::fake();
         config(['services.midtrans.server_key' => null, 'services.midtrans.client_key' => null, 'services.fonnte.token' => null]);
 
-        Service::create(['code' => 'EXB01', 'name' => 'Extra Bed', 'description' => 'Kasur tambahan, maksimal 1 per kamar. Belum termasuk sarapan.',
+        Service::create(['code' => 'EXB01', 'name' => 'Extra Bed', 'description' => 'Kasur tambahan, maksimal 1 per kamar. Termasuk sarapan untuk 1 orang.',
             'category' => 'amenity', 'department' => 'housekeeping', 'unit' => 'malam', 'price' => 100000, 'is_active' => true]);
         Service::create(['code' => 'SRP01', 'name' => 'Sarapan Tambahan', 'description' => 'Satu kali sarapan untuk 1 orang, disajikan setiap pagi selama menginap.',
             'category' => 'fnb', 'menu_group' => 'Paket', 'department' => 'fnb', 'unit' => 'porsi', 'price' => 80000, 'is_active' => true]);
@@ -43,6 +43,8 @@ class DetailMenginapTest extends TestCase
 
     private function formulir(array $cari = self::CARI)
     {
+        $this->pastikanTamuMasuk();
+
         return Livewire::withQueryParams($cari)->test(PesanKamar::class, ['kode' => 'dlx']);
     }
 
@@ -61,9 +63,12 @@ class DetailMenginapTest extends TestCase
 
     public function test_DM1_halaman_pesan_menampilkan_tamu_kasur_sarapan_jam_dan_kebijakan(): void
     {
+        // Kamar 1 (2 dewasa + 1 anak) dengan extra bed: sarapan 3 orang sudah tercakup (2 kamar + 1 extra bed), jadi sarapan
+        // tambahan dipotong ke 0
         $lw = $this->formulir()
             ->call('aturTambahan', 1, 'extra', 1)
-            ->call('aturTambahan', 1, 'sarapan', 1);
+            ->call('aturTambahan', 1, 'sarapan', 1)
+            ->assertSet('tambahan.1', ['extra' => 1, 'sarapan' => 0]);
         $uangMuka = (float) $lw->viewData('uangMuka');
         $this->assertGreaterThan(0, $uangMuka);
 
@@ -73,11 +78,11 @@ class DetailMenginapTest extends TestCase
             // Satu blok per tipe: kasur dan extra bed satu baris; rincian per kamar dilipat
             ->assertSee('2 King · 1 extra bed')
             ->assertSee('Rincian per kamar')
-            ->assertSee('Kamar 1 · King · 2 dewasa, 1 anak · extra bed · sarapan tambahan 1 orang')
+            ->assertSee('Kamar 1 · King · 2 dewasa, 1 anak · extra bed')->assertDontSee('sarapan tambahan 1 orang')
             ->assertSee('Kamar 2 · King · 2 dewasa')
-            // Deluxe termasuk sarapan 2 orang per kamar: 2 × 2 + 1 sarapan tambahan
-            ->assertSee('Sarapan untuk 5 orang (termasuk 1 sarapan tambahan)')
-            ->assertSee('Sarapan sudah termasuk untuk 2 orang per kamar. Tamu di extra bed tidak termasuk sarapan; sarapan tambahan dapat dipilih di atas.')
+            // Deluxe termasuk sarapan 2 orang per kamar: 2 × 2 + 1 dari extra bed
+            ->assertSee('Sarapan untuk 5 orang (termasuk 1 dari extra bed)')
+            ->assertSee('Sarapan sudah termasuk untuk 2 orang per kamar, ditambah 1 orang untuk setiap extra bed; sarapan tambahan dapat dipilih di atas.')
             ->assertSee('Kebijakan pembatalan berlaku')->assertSee('Bisa ubah tanggal satu kali')
             // Modal: batas H-1 pukul 14.00 dan nominal uang muka
             ->assertSee('Kebijakan Pembatalan dan Ubah Tanggal')
@@ -87,7 +92,7 @@ class DetailMenginapTest extends TestCase
             ->assertSee('Perubahan tanggal dapat dilakukan satu kali, paling lambat <strong>Jum, 09 Okt 2026 pukul 14.00 WITA</strong>.', false)
             ->assertSee('Tanggal baru paling lama 30 hari dari tanggal check-in awal.')
             ->assertSee('Jumlah malam tidak boleh berkurang.')
-            ->assertSee('Perubahan tipe kamar atau jumlah tamu dilakukan melalui Front Office.')
+            ->assertSee('Perubahan tipe kamar dilakukan melalui Front Office.')
             ->assertDontSee('Anak tidak dikenai biaya tambahan')->assertDontSee('usia', false);
 
         // Tanpa sarapan tambahan: jumlah sarapan hanya yang termasuk kamar
@@ -116,7 +121,7 @@ class DetailMenginapTest extends TestCase
 
         $lw->assertSee('Pesanan ini sudah melewati batas pembatalan gratis. Bila dibatalkan, uang muka <strong>'.$uangMuka.'</strong> hangus.', false)
             ->assertDontSee('data-batal-kembali', false)->assertDontSee('Pembatalan gratis sebelum')->assertDontSee('atau tidak datang, uang muka')
-            ->assertSee('Ubah tanggal melalui Front Office')->assertDontSee('Bisa ubah tanggal satu kali');
+            ->assertSee('Batas ubah tanggal sudah lewat')->assertSee('Tanggal pesanan tidak dapat diubah lagi.')->assertDontSee('Bisa ubah tanggal satu kali');
 
         $k = DetailMenginap::kebijakan(Carbon::parse('2026-10-06'), 100000);
         $this->assertTrue($k['batal']['lewat'] && $k['ubah']['lewat']);
@@ -150,7 +155,7 @@ class DetailMenginapTest extends TestCase
             ->assertSee('Sab, 10 Okt')->assertSee('Sebelum 12.00 WITA')
             ->assertSee('Kebijakan pembatalan berlaku')->assertSee('Bisa ubah tanggal satu kali')
             ->assertSee('Uang muka <strong>'.$dp.'</strong> dikembalikan 100%.', false)
-            ->assertSee('Tamu di extra bed tidak termasuk sarapan.')->assertDontSee('dapat dipilih di atas');
+            ->assertSee('ditambah 1 orang untuk setiap extra bed.')->assertDontSee('dapat dipilih di atas');
 
         // Catatan pembagian tamu tidak ada: halaman tetap tampil tanpa baris jumlah tamu
         $r->logs()->where('note', 'like', Reservation::AWALAN_PEMBAGIAN.'%')->delete();
@@ -196,15 +201,17 @@ class DetailMenginapTest extends TestCase
         $lw = $this->formulir(['masuk' => '2026-10-10', 'keluar' => '2026-10-12', 'tamu' => '3-0_2-0_2-0_2-1_2-1', 'pilihan' => 'STD,STD,STD,STD,STD',
             'kasur' => 'twin_single,twin_single,twin_single,double,double']);
         $this->assertNull($lw->viewData('galat'));
-        $lw->call('aturTambahan', 2, 'extra', 1)->call('aturTambahan', 1, 'sarapan', 1)->call('aturTambahan', 2, 'sarapan', 1);
+        // Kamar 1 (extra bed wajib) dan kamar 2 (extra bed) sudah tercakup sarapannya; kamar 4 dan 5 (2 dewasa + 1 anak) kurang 1
+        $lw->call('aturTambahan', 2, 'extra', 1)->call('aturTambahan', 1, 'sarapan', 1)->call('aturTambahan', 2, 'sarapan', 1)
+            ->call('aturTambahan', 4, 'sarapan', 1)->call('aturTambahan', 5, 'sarapan', 1);
 
         $html = $lw->html();
         $this->assertSame(1, substr_count($html, 'data-blok-menginap'));
         $lw->assertSee('(5x) Standard Room')
             ->assertSee('11 dewasa, 2 anak')
             ->assertSee('3 Twin Single, 2 Double · 2 extra bed')
-            // Standard termasuk sarapan 2 orang per kamar: 5 × 2 + 2 sarapan tambahan
-            ->assertSee('Sarapan untuk 12 orang (termasuk 2 sarapan tambahan)')
+            // Standard termasuk sarapan 2 orang per kamar: 5 × 2 + 2 dari extra bed + 2 sarapan tambahan
+            ->assertSee('Sarapan untuk 14 orang (termasuk 2 dari extra bed dan 2 sarapan tambahan)')
             ->assertSee('Rincian per kamar')
             ->assertSeeHtml('aria-expanded="false" aria-controls="pesan-menginap-rinci-0"')
             // Rincian harga per tipe, bukan per jenis kasur
@@ -214,11 +221,11 @@ class DetailMenginapTest extends TestCase
         preg_match('/<ul id="pesan-menginap-rinci-0".*?<\/ul>/s', $html, $m);
         preg_match_all('/<li>(.*?)<\/li>/s', $m[0] ?? '', $baris);
         $this->assertSame([
-            'Kamar 1 · Twin Single · 3 dewasa · extra bed · sarapan tambahan 1 orang',
-            'Kamar 2 · Twin Single · 2 dewasa · extra bed · sarapan tambahan 1 orang',
+            'Kamar 1 · Twin Single · 3 dewasa · extra bed',
+            'Kamar 2 · Twin Single · 2 dewasa · extra bed',
             'Kamar 3 · Twin Single · 2 dewasa',
-            'Kamar 4 · Double · 2 dewasa, 1 anak',
-            'Kamar 5 · Double · 2 dewasa, 1 anak',
+            'Kamar 4 · Double · 2 dewasa, 1 anak · sarapan tambahan 1 orang',
+            'Kamar 5 · Double · 2 dewasa, 1 anak · sarapan tambahan 1 orang',
         ], $baris[1]);
         // Aside tanpa batas tinggi atau scroll sendiri
         $this->assertStringNotContainsString('overflow-y-auto" aria-labelledby="judul-ringkasan"', $html);

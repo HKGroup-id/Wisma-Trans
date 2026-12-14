@@ -3,24 +3,31 @@
 namespace App\Livewire\Staf\Reservasi;
 
 use App\Livewire\Staf\Concerns\DengarDenyut;
+use App\Livewire\Staf\Concerns\IsianBayar;
 use App\Models\Customer;
 use App\Models\Institution;
+use App\Models\Invoice;
 use App\Models\Reservation;
 use App\Models\Room;
 use App\Models\RoomType;
 use App\Rules\EmailWajar;
 use App\Rules\NomorHp;
-use App\Services\Kamar\KetersediaanKamar;
+use App\Services\Kamar\SaranKamar;
+use App\Services\Keuangan\PembayaranService;
 use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Services\Pelanggan\ProfilPelanggan;
+use App\Services\Pelanggan\VerifikasiInstansi;
+use App\Services\Reservasi\FolioService;
 use App\Services\Reservasi\ReservasiService;
 use App\Services\Reservasi\TambahanKamar;
 use App\Support\NamaInstansi;
 use App\Support\Pelanggan;
 use App\Support\PersonName;
 use App\Support\Phone;
+use App\Support\SuratInstansi;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -31,6 +38,7 @@ use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 use Throwable;
 
 /**
@@ -41,7 +49,7 @@ use Throwable;
  */
 class PengajuanInstansi extends Component
 {
-    use DengarDenyut;
+    use DengarDenyut, IsianBayar, WithFileUploads;
 
     /** Label chip pilihan cepat alasan penolakan; isi yang dimasukkan ke isian ada di TEMPLAT_ALASAN dengan urutan yang sama. */
     public const ALASAN_CEPAT = ['Kamar penuh pada tanggal tersebut', 'Jumlah kamar tidak mencukupi', 'Data pengajuan belum lengkap', 'Tanggal tidak dapat dilayani'];
@@ -97,7 +105,8 @@ class PengajuanInstansi extends Component
     /** Jadikan pemohon narahubung utama (tujuan tagihan) instansi terpilih */
     public bool $jadikanUtama = false;
 
-    public string $skema = 'due_after_checkout';
+    /** Bawaan bayar langsung (upfront): skema kredit hanya bila Institution::bolehKredit (terverifikasi dan surat). */
+    public string $skema = 'upfront';
 
     public string $tanggalTagih = '';
 
@@ -133,6 +142,9 @@ class PengajuanInstansi extends Component
     /** Extra bed dan Sarapan tambahan per kamar terpilih: id kamar => ['extra' => n, 'sarapan' => n] (aturan TambahanKamar). */
     public array $tambahan = [];
 
+    /** id kamar => true bila sarapan tambahannya baru dipotong karena extra bed (catatan di baris kamar). */
+    public array $sarapanDipotong = [];
+
     /*
      * Reservasi instansi langsung (mode 'langsung', hanya Manager): rombongan datang tanpa pengajuan. Data kedatangan dan
      * penanggung jawab diisi di sini; instansi, narahubung, kamar, potongan, dan skema memakai isian Setujui yang sama.
@@ -153,6 +165,57 @@ class PengajuanInstansi extends Component
 
     public string $emailPj = '';
 
+    /* Reservasi instansi langsung: surat dilihat di tempat, verifikasi di tempat, dan foto surat (opsional) */
+    public bool $suratDilihat = false;
+
+    public bool $verifikasiDiTempat = false;
+
+    public string $catatanDiTempat = '';
+
+    public $suratLangsung = null;
+
+    /** Reservasi instansi langsung: uang muka 'sekarang' (dicatat dengan isian bayar) atau 'nanti' (batas seperti online) */
+    public string $uangMukaLangsung = 'sekarang';
+
+    /* Verifikasi instansi dari kartu atau panel (Manager): id instansi yang sedang diverifikasi dan catatannya */
+    #[Locked]
+    public ?int $verifikasiId = null;
+
+    public string $catatanVerifikasi = '';
+
+    /** Verifikasi instansi dari sebuah pengajuan: PIC pengajuan itu ikut dikonfirmasi (bawaan tercentang). */
+    #[Locked]
+    public ?int $verifikasiReservasiId = null;
+
+    public bool $ikutKonfirmasiPic = true;
+
+    /* Konfirmasi PIC sebagai pegawai instansi (Manager): id reservasi yang PIC-nya dikonfirmasi, cara, dan keterangan */
+    #[Locked]
+    public ?int $konfirmasiPicId = null;
+
+    public string $caraKonfirmasi = 'telepon';
+
+    public string $catatanKonfirmasi = '';
+
+    /** Reservasi instansi langsung: surat tugas dilihat langsung, PIC dikonfirmasi di tempat (catatan wajib). */
+    public bool $picDiTempat = false;
+
+    public string $catatanPicDiTempat = '';
+
+    /*
+     * Setujui pengajuan dengan "Buat instansi baru" (Manager, gate verify-institution): instansi baru sekaligus diverifikasi
+     * dan PIC pemohon dikonfirmasi sebagai pegawainya, dalam transaksi persetujuan yang sama (simpanPersetujuan).
+     */
+    public bool $verifikasiBaru = false;
+
+    public string $catatanVerifikasiBaru = '';
+
+    public bool $konfirmasiPicBaru = false;
+
+    public string $caraPicBaru = 'telepon';
+
+    public string $catatanPicBaru = '';
+
     public function mount(): void
     {
         Gate::authorize('view-reservations');
@@ -169,7 +232,10 @@ class PengajuanInstansi extends Component
         Gate::authorize('approve-reservations');
         $this->resetValidation();
         $this->reset('instansi', 'pilihan', 'cariInstansi', 'namaBaru', 'alamatBaru', 'teleponBaru', 'emailBaru', 'pindahNarahubung', 'jadikanUtama', 'kamar', 'saringKasur', 'harga', 'potonganBersama', 'bersamaAktif', 'bukaPotongan', 'catatan', 'alasan', 'tanggalTagih', 'jatuhTempo',
-            'jumlahKamarLangsung', 'kegiatanLangsung', 'catatanLangsung', 'namaPj', 'hpPj', 'emailPj', 'skema', 'skemaLayanan', 'tambahan');
+            'jumlahKamarLangsung', 'kegiatanLangsung', 'catatanLangsung', 'namaPj', 'hpPj', 'emailPj', 'skema', 'skemaLayanan', 'tambahan',
+            'suratDilihat', 'verifikasiDiTempat', 'catatanDiTempat', 'suratLangsung', 'uangMukaLangsung', 'picDiTempat', 'catatanPicDiTempat',
+            'verifikasiBaru', 'catatanVerifikasiBaru', 'konfirmasiPicBaru', 'caraPicBaru', 'catatanPicBaru');
+        $this->kosongkanIsianBayar();
         $this->selectedId = null;
         $this->mode = 'langsung';
         $masuk = ReservasiService::masukPalingAwalLangsung();
@@ -222,20 +288,26 @@ class PengajuanInstansi extends Component
     public function open(int $id, string $mode): void
     {
         Gate::authorize('approve-reservations');
-        $r = Reservation::with('customer')->where('status', 'waiting_approval')->findOrFail($id);
+        $r = Reservation::with('customer', 'request')->where('status', 'waiting_approval')->findOrFail($id);
         $this->resetValidation();
-        $this->reset('instansi', 'pilihan', 'cariInstansi', 'namaBaru', 'alamatBaru', 'teleponBaru', 'emailBaru', 'pindahNarahubung', 'jadikanUtama', 'kamar', 'saringKasur', 'harga', 'potonganBersama', 'bersamaAktif', 'bukaPotongan', 'catatan', 'alasan', 'tanggalTagih', 'jatuhTempo', 'tambahan');
+        $this->reset('instansi', 'pilihan', 'cariInstansi', 'namaBaru', 'alamatBaru', 'teleponBaru', 'emailBaru', 'pindahNarahubung', 'jadikanUtama', 'kamar', 'saringKasur', 'harga', 'potonganBersama', 'bersamaAktif', 'bukaPotongan', 'catatan', 'alasan', 'tanggalTagih', 'jatuhTempo', 'tambahan', 'sarapanDipotong',
+            'verifikasiBaru', 'catatanVerifikasiBaru', 'konfirmasiPicBaru', 'caraPicBaru', 'catatanPicBaru');
         $this->selectedId = $r->id;
         $this->mode = $mode === 'tolak' ? 'tolak' : 'setuju';
         // Hanya instansi yang tertaut ke pengajuan ini yang terpilih; instansi narahubung tidak dipakai sebagai bawaan
         $inst = $r->institution;
         $this->instansi = $inst ? (string) $inst->id : '';
         $this->pilihan = $inst ? 'terdaftar' : '';
-        $this->skema = $inst?->default_billing_scheme ?? 'due_after_checkout';
+        // Kredit hanya bila instansi terverifikasi dan pengajuan melampirkan surat; selain itu bayar langsung (upfront)
+        $this->skema = $inst && $inst->bolehKredit($r->request) ? $inst->default_billing_scheme : 'upfront';
         $this->isiTagihanInstansi($inst);
         $this->skemaLayanan = 'satu_nota';
         // Nama tulisan pemohon menjadi usulan nama bila Manager memilih "Buat instansi baru"
         $this->namaBaru = (string) self::namaTulis($r);
+        // Data kantor yang diisi pemohon di /instansi menjadi isian awal instansi baru (tetap bisa diubah Manager)
+        $this->alamatBaru = (string) $r->dataKantor('alamat');
+        $this->teleponBaru = (string) $r->dataKantor('telepon');
+        $this->emailBaru = (string) $r->dataKantor('email');
         $this->aturNarahubung();
     }
 
@@ -285,9 +357,62 @@ class PengajuanInstansi extends Component
         if (! $room || ! in_array($jenis, ['extra', 'sarapan'], true)) {
             return;
         }
+        $sebelum = (int) ($this->tambahan[$kamarId]['sarapan'] ?? 0);
         $this->tambahan[$kamarId] = $layanan->rapikan([$jenis => $jumlah] + ($this->tambahan[$kamarId] ?? []), $room->roomType, $room->bed_type,
-            ...TambahanKamar::tamuPenuh($room->roomType, $room->bed_type));
+            null, null);
+        // Sama dengan Reservasi Langsung: sarapan yang dipotong karena extra bed diberi catatan di baris kamar itu
+        $this->sarapanDipotong[$kamarId] = $jenis === 'extra' && $this->tambahan[$kamarId]['sarapan'] < $sebelum;
         $this->resetValidation('tambahan');
+    }
+
+    /** Data pemilih kamar instansi untuk rentang itu (SaranKamar::pemilihInstansi), per id tipe. */
+    private function pemilih(CarbonInterface $masuk, CarbonInterface $keluar, ?int $kecuali): array
+    {
+        return app(SaranKamar::class)->pemilihInstansi($masuk, $keluar, $kecuali, array_map('intval', $this->kamar))['tipe'];
+    }
+
+    /** Rentang panel yang sedang terbuka: [masuk, keluar, id reservasi yang dikecualikan], atau null. */
+    private function rentangPanel(): ?array
+    {
+        if ($this->mode === 'langsung') {
+            $t = $this->tanggalLangsung();
+
+            return $t ? [$t[0], $t[1], null] : null;
+        }
+        $r = $this->selectedId && $this->mode === 'setuju' ? Reservation::with('request')->find($this->selectedId) : null;
+
+        return $r?->request ? [CarbonImmutable::parse($r->request->check_in_date), CarbonImmutable::parse($r->request->check_out_date), $r->id] : null;
+    }
+
+    /**
+     * "Pilih otomatis" per tipe: kamar tipe itu diganti dengan N kamar teratas menurut saran menyambung. N = jumlah yang
+     * sudah dipilih untuk tipe itu ditambah kekurangan dari jumlah yang diajukan/dibutuhkan, dibatasi sisa tipe.
+     * Manager tetap bisa mengubahnya; validasi server tetap menentukan saat disimpan.
+     */
+    public function pilihOtomatis(int $tipe): void
+    {
+        Gate::authorize('approve-reservations');
+        if (! $rentang = $this->rentangPanel()) {
+            return;
+        }
+        $data = $this->pemilih(...$rentang)[$tipe] ?? null;
+        if (! $data) {
+            return;
+        }
+        $diminta = $this->mode === 'langsung' ? max(1, (int) $this->jumlahKamarLangsung)
+            : (int) Reservation::with('request')->find($this->selectedId)?->request?->room_count;
+        $kurang = max(0, $diminta - count($this->kamar));
+        $n = min($data['sisa'], count($data['saran']), $data['dipilih'] + $kurang);
+        if ($n === 0) {
+            $this->dispatch('toast', teks: 'Tidak ada kamar tipe ini yang bisa dipilih.', galat: true);
+
+            return;
+        }
+        $tipeIni = collect($data['kamar'])->pluck('id')->map(fn ($id) => (string) $id)->all();
+        $lain = array_values(array_filter($this->kamar, fn ($id) => ! in_array((string) $id, $tipeIni, true)));
+        $this->kamar = array_merge($lain, array_map('strval', array_slice($data['saran'], 0, $n)));
+        $this->updatedKamar();
+        $this->resetValidation('kamar');
     }
 
     /** Tombol × di panel tambahan: lepas kamar dari pilihan beserta potongan dan tambahannya. */
@@ -393,7 +518,7 @@ class PengajuanInstansi extends Component
             $this->pilihan = 'baru';
         } elseif ($inst = Institution::find((int) $nilai)) {
             $this->pilihan = 'terdaftar';
-            $this->skema = $inst->default_billing_scheme;
+            $this->skema = $this->bolehKreditPanel($inst) ? $inst->default_billing_scheme : 'upfront';
             $this->isiTagihanInstansi($inst);
         }
         $this->resetValidation(['instansi', 'namaBaru', 'alamatBaru', 'teleponBaru', 'emailBaru']);
@@ -482,18 +607,186 @@ class PengajuanInstansi extends Component
         $this->jadikanUtama = $this->keadaanNarahubung()['usulUtama'];
     }
 
+    /**
+     * Skema kredit boleh dipilih di panel (Institution::bolehKredit): instansi terverifikasi (atau ditandai terverifikasi di
+     * tempat pada reservasi langsung) dan surat (terlampir di pengajuan, diunggah, atau dilihat di tempat).
+     */
+    private function bolehKreditPanel(?Institution $inst = null): bool
+    {
+        $inst ??= ctype_digit($this->instansi) ? Institution::find((int) $this->instansi) : null;
+        if ($this->mode === 'langsung') {
+            return $this->hakPenuhLangsung($inst) && ($this->suratDilihat || $this->suratLangsung !== null);
+        }
+        $pengajuan = $this->selectedId ? Reservation::with('request')->find($this->selectedId)?->request : null;
+        // Instansi baru: dianggap terverifikasi dan PIC dikonfirmasi bila kedua kotak lengkap (Institution::bolehKredit), surat tetap syarat
+        if ($this->instansi === 'baru') {
+            return $this->hakPenuhBaru() && filled($pengajuan?->letter_path);
+        }
+
+        return (bool) $inst?->bolehKredit($pengajuan);
+    }
+
+    /** Kotak verifikasi instansi baru tampil: Setujui pengajuan (bukan langsung), "Buat instansi baru", Manager. */
+    private function bolehVerifikasiBaru(): bool
+    {
+        return $this->mode === 'setuju' && $this->instansi === 'baru' && Gate::allows('verify-institution');
+    }
+
+    /** "Verifikasi instansi sekarang" dicentang, catatan cukup panjang, dan telepon kantor terisi. */
+    private function verifikasiBaruLengkap(): bool
+    {
+        return $this->bolehVerifikasiBaru() && $this->verifikasiBaru
+            && mb_strlen(trim($this->catatanVerifikasiBaru)) >= VerifikasiInstansi::MIN_CATATAN && trim($this->teleponBaru) !== '';
+    }
+
+    /** "Konfirmasi PIC" dicentang (hanya bersama verifikasi), cara sah (surat hanya bila terlampir), keterangan cukup panjang. */
+    private function picBaruLengkap(): bool
+    {
+        return $this->verifikasiBaruLengkap() && $this->konfirmasiPicBaru
+            && array_key_exists($this->caraPicBaru, $this->caraPicBaruSah())
+            && mb_strlen(trim($this->catatanPicBaru)) >= VerifikasiInstansi::MIN_CATATAN;
+    }
+
+    /** Instansi baru akan menjadi hak penuh saat disetujui (seperti hakPenuhLangsung pada mode langsung). */
+    private function hakPenuhBaru(): bool
+    {
+        return $this->verifikasiBaruLengkap() && $this->picBaruLengkap();
+    }
+
+    /** Cara konfirmasi PIC untuk instansi baru: tanpa 'ditempat'; "Surat tugas" hanya bila pengajuan melampirkan surat. */
+    private function caraPicBaruSah(): array
+    {
+        $surat = $this->selectedId && filled(Reservation::with('request')->find($this->selectedId)?->request?->letter_path);
+
+        return Arr::except(VerifikasiInstansi::CARA_KONFIRMASI, $surat ? ['ditempat'] : ['ditempat', 'surat']);
+    }
+
+    /** Konfirmasi PIC hanya bersama verifikasi instansi: centang verifikasi dilepas, konfirmasi ikut dilepas. */
+    public function updatedVerifikasiBaru(bool $nilai): void
+    {
+        if (! $nilai) {
+            $this->konfirmasiPicBaru = false;
+            $this->resetValidation(['catatanVerifikasiBaru', 'catatanPicBaru', 'caraPicBaru', 'teleponBaru']);
+        }
+    }
+
+    public function updatedKonfirmasiPicBaru(bool $nilai): void
+    {
+        if ($nilai && ! $this->verifikasiBaru) {
+            $this->konfirmasiPicBaru = false;
+        }
+    }
+
+    /**
+     * Reservasi instansi langsung: hak penuh (Institution::hakPenuh) atau akan menjadi hak penuh saat disimpan, yaitu instansi
+     * terverifikasi (atau "Tandai instansi terverifikasi") DAN PIC dikonfirmasi (atau "PIC dikonfirmasi di tempat").
+     */
+    private function hakPenuhLangsung(?Institution $inst): bool
+    {
+        $pic = $this->pemohon();
+        $terverifikasi = ($inst?->terverifikasi() ?? false) || $this->verifikasiDiTempat;
+        $picOk = ($inst && $pic?->picDikonfirmasiUntuk($inst)) || $this->picDiTempat;
+
+        return $terverifikasi && $picOk;
+    }
+
+    /**
+     * Tombol "Verifikasi instansi" (Manager) di kartu atau panel: buka isian catatan. $reservasi = pengajuan asal tombol;
+     * PIC-nya ikut dikonfirmasi bila centang "Pastikan juga <nama PIC> pegawai instansi ini" (bawaan tercentang).
+     */
+    public function mulaiVerifikasi(int $id, ?int $reservasi = null): void
+    {
+        Gate::authorize('verify-institution');
+        $this->verifikasiId = Institution::findOrFail($id)->id;
+        $this->verifikasiReservasiId = $reservasi ? Reservation::whereKey($reservasi)->value('id') : null;
+        $this->ikutKonfirmasiPic = true;
+        $this->reset('catatanVerifikasi');
+        $this->resetValidation('catatanVerifikasi');
+    }
+
+    public function batalVerifikasi(): void
+    {
+        $this->reset('verifikasiId', 'catatanVerifikasi', 'verifikasiReservasiId');
+        $this->ikutKonfirmasiPic = true;
+        $this->resetValidation('catatanVerifikasi');
+    }
+
+    public function simpanVerifikasi(VerifikasiInstansi $layanan): void
+    {
+        Gate::authorize('verify-institution');
+        $pic = $this->verifikasiReservasiId && $this->ikutKonfirmasiPic ? Reservation::find($this->verifikasiReservasiId)?->customer : null;
+        $inst = DB::transaction(function () use ($layanan, $pic) {
+            $inst = $layanan->verifikasi(Institution::findOrFail((int) $this->verifikasiId), $this->catatanVerifikasi, Auth::user());
+            // PIC pengajuan itu ikut dikonfirmasi dengan catatan yang sama (telepon ke kantor resmi)
+            if ($pic && ! $pic->picDikonfirmasiUntuk($inst)) {
+                $layanan->konfirmasiPic($pic, $inst, 'telepon', $this->catatanVerifikasi, Auth::user());
+            }
+
+            return $inst;
+        });
+        $this->batalVerifikasi();
+        $this->dispatch('toast', teks: "{$inst->name} terverifikasi.".($pic ? " {$pic->full_name} dikonfirmasi sebagai pegawainya." : ''));
+    }
+
+    /** Tombol "Konfirmasi PIC" (Manager) untuk PIC pengajuan $reservasi: buka isian cara dan keterangan. */
+    public function mulaiKonfirmasiPic(int $reservasi): void
+    {
+        Gate::authorize('verify-institution');
+        $this->konfirmasiPicId = Reservation::whereNotNull('institution_id')->findOrFail($reservasi)->id;
+        $this->caraKonfirmasi = 'telepon';
+        $this->reset('catatanKonfirmasi');
+        $this->resetValidation(['catatanKonfirmasi', 'caraKonfirmasi']);
+    }
+
+    public function batalKonfirmasiPic(): void
+    {
+        $this->reset('konfirmasiPicId', 'catatanKonfirmasi');
+        $this->caraKonfirmasi = 'telepon';
+        $this->resetValidation(['catatanKonfirmasi', 'caraKonfirmasi']);
+    }
+
+    public function simpanKonfirmasiPic(VerifikasiInstansi $layanan): void
+    {
+        Gate::authorize('verify-institution');
+        $r = Reservation::with('customer', 'institution')->findOrFail((int) $this->konfirmasiPicId);
+        $pic = $layanan->konfirmasiPic($r->customer, $r->institution, $this->caraKonfirmasi, $this->catatanKonfirmasi, Auth::user());
+        $this->batalKonfirmasiPic();
+        // Pilihan kredit terbuka lagi bila syarat lain (surat) terpenuhi
+        $this->dispatch('toast', teks: "{$pic->full_name} dikonfirmasi sebagai pegawai {$r->institution->name}.");
+    }
+
     public function setujui(ReservasiService $layanan, NotifikasiReservasi $notifikasi): void
     {
         Gate::authorize('approve-reservations');
         $r = Reservation::with('request', 'customer')->findOrFail($this->selectedId);
+        // Tanggal masuk sudah lewat: tidak bisa disetujui (ReservasiService::setujui juga menolak); Manager masih bisa menolak
+        if (ReservasiService::pengajuanLewatTanggal($r)) {
+            $this->addError('status', ReservasiService::pesanLewatTanggal($r));
+
+            return;
+        }
         if (! $siap = $this->periksaPersetujuan()) {
             return;
         }
         DB::transaction(fn () => $this->simpanPersetujuan($r, $layanan, $siap, $r->request->malam(), trim($this->catatan) ?: null));
 
-        $notifikasi->keputusanInstansi($r->fresh(['rooms', 'customer']));
+        $r = $r->fresh(['rooms', 'customer']);
+        $notifikasi->keputusanInstansi($r);
         $this->close();
-        $this->dispatch('toast', teks: "Pengajuan {$r->reservation_code} disetujui.");
+        $this->dispatch('toast', teks: "Pengajuan {$r->reservation_code} disetujui.".($r->status === 'pending_payment'
+            ? ' Menunggu uang muka '.FolioService::rp($r->dp_amount_required).' sampai '.$r->dp_due_at->translatedFormat('j M H.i').' WITA.' : ''));
+    }
+
+    /** Metode uang muka Reservasi instansi langsung yang dicatat di meja (isian bayar yang sama dengan Catat pembayaran). */
+    public static function metodeUangMuka(): array
+    {
+        return array_intersect_key(PembayaranService::METODE, array_flip(['cash', 'bank_transfer', 'qris']));
+    }
+
+    /** Uang muka Reservasi instansi langsung: dibayar sekarang (dicatat) atau nanti (batas seperti online, tautan bayar ke PIC). */
+    public function updatedUangMukaLangsung(): void
+    {
+        $this->kosongkanIsianBayar();
     }
 
     /**
@@ -527,7 +820,18 @@ class PengajuanInstansi extends Component
             'namaPj' => ['required', 'string', 'min:3', 'max:100', PersonName::rule()],
             'hpPj' => ['required', new NomorHp],
             'emailPj' => ['nullable', 'max:150', new EmailWajar],
+            'suratLangsung' => SuratInstansi::ATURAN,
+            'catatanDiTempat' => [$this->verifikasiDiTempat ? 'required' : 'nullable', 'string', 'min:'.VerifikasiInstansi::MIN_CATATAN, 'max:255'],
+            'catatanPicDiTempat' => [$this->picDiTempat ? 'required' : 'nullable', 'string', 'min:'.VerifikasiInstansi::MIN_CATATAN, 'max:255'],
+            'uangMukaLangsung' => ['required', Rule::in(['sekarang', 'nanti'])],
         ], [
+            'uangMukaLangsung.*' => 'Pilih kapan uang muka dibayar.',
+            'suratLangsung.mimes' => 'Surat harus berupa PDF, JPG, atau PNG.',
+            'suratLangsung.max' => 'Ukuran surat maksimal 5 MB.',
+            'catatanDiTempat.required' => 'Isi catatan verifikasi, misalnya "Surat tugas dilihat langsung, PIC datang ke wisma".',
+            'catatanDiTempat.min' => 'Catatan verifikasi minimal '.VerifikasiInstansi::MIN_CATATAN.' karakter.',
+            'catatanPicDiTempat.required' => 'Isi catatan konfirmasi PIC, misalnya "Surat tugas no. 12/2026 mencantumkan nama Andi".',
+            'catatanPicDiTempat.min' => 'Catatan konfirmasi PIC minimal '.VerifikasiInstansi::MIN_CATATAN.' karakter.',
             'masukLangsung.required' => 'Isi tanggal check-in.',
             'masukLangsung.after_or_equal' => $palingAwal->lt(today()) ? 'Tanggal check-in paling cepat kemarin.' : 'Tanggal check-in tidak boleh sebelum hari ini.',
             'keluarLangsung.required' => 'Isi tanggal check-out.',
@@ -553,11 +857,27 @@ class PengajuanInstansi extends Component
                 trim($this->catatanLangsung) ?: null, $oleh, false, ReservasiService::masukPalingAwalLangsung(), 'walk_in');
             $catatan = 'Reservasi instansi langsung oleh '.$oleh->name.(trim($this->catatan) !== '' ? '. '.trim($this->catatan) : '');
             $this->simpanPersetujuan($r->load('request', 'customer'), $layanan, $siap, (int) $masuk->diffInDays($keluar), $catatan);
+            $r->refresh();
+            // "Uang muka dibayar sekarang": dicatat seperti Catat pembayaran (uang muka, lalu terkonfirmasi); galat isian
+            // membatalkan seluruh transaksi. "Bayar nanti": tetap menunggu uang muka dengan batas seperti online.
+            if ($r->status === 'pending_payment' && $this->uangMukaLangsung === 'sekarang') {
+                [$jumlah, $keterangan] = $this->periksaIsianBayar((float) $r->dp_amount_required, 'Uang muka instansi '.$r->reservation_code, self::metodeUangMuka());
+                app(PembayaranService::class)->catatManual(app(FolioService::class)->notaMenginap($r), $jumlah, $this->metode, 'settlement', $oleh, $keterangan);
+            }
 
-            return $r;
+            return $r->fresh(['rooms', 'customer']);
         });
 
-        $notifikasi->keputusanInstansi($r->fresh(['rooms', 'customer']));
+        if ($r->status === 'pending_payment') {
+            // Tautan bayar uang muka ke penanggung jawab; kode bukti tidak diperlukan (instansi langsung)
+            $notifikasi->keputusanInstansi($r);
+            session()->flash('status', "Reservasi instansi {$r->reservation_code} dibuat, menunggu uang muka ".FolioService::rp($r->dp_amount_required)
+                .' sampai '.ReservasiService::teksWaktu($r->dp_due_at).'. Tautan bayar dikirim ke penanggung jawab.');
+
+            return $this->redirect(route('staf.reservasi.detail', ['kode' => $r->reservation_code]));
+        }
+        // Terkonfirmasi (uang muka dicatat, atau total Rp0): pesan konfirmasi tepat sekali
+        NotifikasiReservasi::setelahUangMuka($r->id);
         session()->flash('status', "Reservasi instansi {$r->reservation_code} dibuat dan terkonfirmasi.");
 
         return $this->redirect(route('staf.check-in', ['kode' => $r->reservation_code]));
@@ -572,6 +892,14 @@ class PengajuanInstansi extends Component
     private function periksaPersetujuan(): ?array
     {
         $baru = $this->instansi === 'baru';
+        // Verifikasi/konfirmasi PIC instansi baru di panel Setujui: hanya Manager (verify-institution)
+        $verifBaru = $baru && $this->mode === 'setuju' && $this->verifikasiBaru;
+        $picBaru = $verifBaru && $this->konfirmasiPicBaru;
+        if ($verifBaru) {
+            Gate::authorize('verify-institution');
+        }
+        $this->catatanVerifikasiBaru = trim($this->catatanVerifikasiBaru);
+        $this->catatanPicBaru = trim($this->catatanPicBaru);
         $this->namaBaru = trim((string) preg_replace('/\s+/', ' ', $this->namaBaru));
         $this->alamatBaru = trim($this->alamatBaru);
         $this->teleponBaru = trim($this->teleponBaru);
@@ -587,7 +915,11 @@ class PengajuanInstansi extends Component
                 }
             }],
             'alamatBaru' => [$baru ? 'required' : 'nullable', 'string', 'max:500'],
-            'teleponBaru' => ['nullable', 'string', 'max:20', 'regex:/^[0-9+\-\s()]+$/'],
+            'teleponBaru' => [$verifBaru ? 'required' : 'nullable', 'string', 'max:20', 'regex:/^[0-9+\-\s()]+$/'],
+            // Verifikasi instansi baru dan konfirmasi PIC di panel Setujui (Manager)
+            'catatanVerifikasiBaru' => [$verifBaru ? 'required' : 'nullable', 'string', 'min:'.VerifikasiInstansi::MIN_CATATAN, 'max:255'],
+            'caraPicBaru' => [$picBaru ? 'required' : 'nullable', Rule::in(array_keys($this->caraPicBaruSah()))],
+            'catatanPicBaru' => [$picBaru ? 'required' : 'nullable', 'string', 'min:'.VerifikasiInstansi::MIN_CATATAN, 'max:200'],
             'emailBaru' => ['nullable', 'max:150', new EmailWajar],
             'skema' => ['required', Rule::in(array_keys(Institution::SKEMA))],
             // Wajib menurut skema, untuk instansi baru maupun terdaftar; rentang sama dengan formulir Pelanggan › Instansi
@@ -607,7 +939,13 @@ class PengajuanInstansi extends Component
             'alamatBaru.max' => 'Maksimal 500 karakter.',
             'teleponBaru.regex' => 'Isi angka, misalnya 0474 321123.',
             'teleponBaru.max' => 'Maksimal 20 karakter.',
+            'teleponBaru.required' => 'Isi telepon kantor yang Anda hubungi untuk verifikasi.',
             'emailBaru.max' => 'Maksimal 150 karakter.',
+            'catatanVerifikasiBaru.required' => 'Isi catatan verifikasi, misalnya nomor kantor yang ditelepon dan siapa yang menjawab.',
+            'catatanVerifikasiBaru.min' => 'Catatan verifikasi minimal '.VerifikasiInstansi::MIN_CATATAN.' karakter.',
+            'caraPicBaru.*' => 'Pilih cara konfirmasi PIC.',
+            'catatanPicBaru.required' => 'Isi keterangan konfirmasi PIC.',
+            'catatanPicBaru.min' => 'Keterangan minimal '.VerifikasiInstansi::MIN_CATATAN.' karakter.',
             'tanggalTagih.required' => 'Isi tanggal tagih bulanan.',
             'tanggalTagih.*' => 'Tanggal tagih 1–31.',
             'jatuhTempo.required' => 'Isi jatuh tempo (hari).',
@@ -631,6 +969,11 @@ class PengajuanInstansi extends Component
 
                 return null;
             }
+        }
+        if (in_array($this->skema, Institution::SKEMA_KREDIT, true) && ! $this->bolehKreditPanel()) {
+            $this->addError('skema', Institution::PESAN_KREDIT);
+
+            return null;
         }
         $nh = $this->keadaanNarahubung();
         if ($this->pindahNarahubung === 'pindah' && $nh['utamaLain']) {
@@ -665,6 +1008,26 @@ class PengajuanInstansi extends Component
                 'due_days' => $this->skema === 'due_after_checkout' ? (int) $this->jatuhTempo : null,
             ])
             : Institution::findOrFail((int) $this->instansi);
+        // Setujui dengan instansi baru: verifikasi dan konfirmasi PIC sebelum persetujuan (urutan sama dengan mode langsung)
+        if ($baru && $this->mode === 'setuju' && $this->verifikasiBaru) {
+            app(VerifikasiInstansi::class)->verifikasi($inst, $this->catatanVerifikasiBaru, Auth::user());
+            if ($this->konfirmasiPicBaru && $pic) {
+                app(VerifikasiInstansi::class)->konfirmasiPic($pic, $inst, $this->caraPicBaru, $this->catatanPicBaru, Auth::user());
+            }
+        }
+        // Reservasi instansi langsung: verifikasi di tempat dan foto surat dicatat sebelum persetujuan (syarat kredit)
+        if ($this->mode === 'langsung') {
+            if ($this->verifikasiDiTempat && ! $inst->terverifikasi()) {
+                app(VerifikasiInstansi::class)->verifikasi($inst, $this->catatanDiTempat, Auth::user());
+            }
+            // Surat tugas dilihat langsung: PIC dikonfirmasi di tempat sebagai pegawai instansi ini
+            if ($this->picDiTempat && $pic && ! $pic->picDikonfirmasiUntuk($inst)) {
+                app(VerifikasiInstansi::class)->konfirmasiPic($pic, $inst, 'ditempat', $this->catatanPicDiTempat, Auth::user());
+            }
+            if ($this->suratLangsung) {
+                SuratInstansi::simpan($r->request, $this->suratLangsung);
+            }
+        }
         // Instansi terdaftar: nilai yang diubah Manager berlaku juga untuk tagihan instansi ini berikutnya
         if (! $baru) {
             $ubah = match ($this->skema) {
@@ -691,7 +1054,7 @@ class PengajuanInstansi extends Component
                 'discount_type' => $potong ? $jenis : null,
                 'discount_value' => $potong ? ($jenis === 'amount' ? $nilai * $malam : $nilai) : null,
             ];
-        })->all(), $this->skema, $this->skemaLayanan, $catatan, Auth::user());
+        })->all(), $this->skema, $this->skemaLayanan, $catatan, Auth::user(), $this->mode === 'langsung' && $this->suratDilihat);
 
         // Extra bed dan Sarapan tambahan per kamar: diperiksa ulang lalu dicatat seperti pemesanan online (masuk nota kamar)
         $tambahan = app(TambahanKamar::class);
@@ -701,8 +1064,10 @@ class PengajuanInstansi extends Component
                 continue;
             }
             $tambahan->simpan($baris, $r, $tambahan->periksa($pilih, $baris->roomType, 'kamar '.$baris->room?->room_number, 'tambahan', $baris->room?->bed_type,
-                ...TambahanKamar::tamuPenuh($baris->roomType, $baris->room?->bed_type)), Auth::user());
+                null, null), Auth::user());
         }
+        // Uang muka dihitung ulang dari nota yang kini memuat Extra bed dan Sarapan tambahan
+        $layanan->tetapkanUangMukaInstansi($r->refresh(), Auth::user());
 
         // Reservasi tetap atas nama pemohon. Narahubung instansi lain hanya dipindah bila Manager memilih "Pindahkan";
         // narahubung utama hanya diganti bila dicentang.
@@ -783,16 +1148,57 @@ class PengajuanInstansi extends Component
         return $this->selectedId !== null || $this->mode === 'langsung';
     }
 
-    public function render(KetersediaanKamar $ketersediaan): View
+    /**
+     * Ringkasan instansi untuk kartu dan panel tinjau: status verifikasi, jumlah menginap sebelumnya, tagihan yang pernah
+     * lewat jatuh tempo, surat, status konfirmasi PIC sebagai pegawai instansi (verifikasi dua tingkat), dan PIC yang terhubung ke
+     * instansi lain. Dihitung sekaligus untuk semua reservasi yang tampil.
+     *
+     * @return array<int, array{instansi: ?Institution, menginap: int, telat: int, surat: ?string, picDikonfirmasi: bool, namaPic: ?string, picLain: ?string}>
+     */
+    private function infoInstansi(Collection $reservasi): array
+    {
+        $ids = $reservasi->pluck('institution_id')->filter()->unique()->values()->all();
+        $menginap = Reservation::whereIn('institution_id', $ids)->whereIn('status', ['checked_in', 'checked_out'])
+            ->selectRaw('institution_id, COUNT(*) AS n')->groupBy('institution_id')->pluck('n', 'institution_id');
+        // Pernah lewat jatuh tempo: berstatus lewat jatuh tempo, atau dilunasi setelah jatuh tempo
+        $telat = Invoice::whereIn('institution_id', $ids)->whereNotNull('due_date')
+            ->where(fn ($q) => $q->where('status', 'overdue')->orWhereExists(fn ($p) => $p->from('payments')->whereColumn('payments.invoice_id', 'invoices.id')
+                ->where('payments.status', 'success')->where('payments.transaction_type', 'payment')->whereRaw('DATE(payments.paid_at) > invoices.due_date')))
+            ->selectRaw('institution_id, COUNT(*) AS n')->groupBy('institution_id')->pluck('n', 'institution_id');
+
+        return $reservasi->mapWithKeys(function (Reservation $x) use ($menginap, $telat) {
+            $inst = $x->institution;
+            $picLain = $x->customer?->institution_id && $inst && (int) $x->customer->institution_id !== (int) $inst->id ? $x->customer->institution?->name : null;
+
+            return [$x->id => [
+                'reservasi' => $x->id,
+                'instansi' => $inst,
+                'menginap' => (int) ($menginap[$inst?->id] ?? 0),
+                'telat' => (int) ($telat[$inst?->id] ?? 0),
+                'surat' => $x->request?->letter_path ? route('staf.instansi.surat', $x->request->id) : null,
+                // Verifikasi dua tingkat: PIC dikonfirmasi sebagai pegawai instansi ini (Customer::picDikonfirmasiUntuk)
+                'picDikonfirmasi' => (bool) ($inst && $x->customer?->picDikonfirmasiUntuk($inst)),
+                'namaPic' => $x->customer?->full_name,
+                'picLain' => $picLain,
+                // Pengajuan menunggu, instansi belum terverifikasi (atau belum terdaftar), lebih dari batas malam instansi Baru
+                'perluVerifikasi' => $x->status === 'waiting_approval' && $x->request && ! ($inst?->hakPenuh($x->customer) ?? false)
+                    && $x->request->malam() > Institution::batasMalamBaru(),
+            ]];
+        })->all();
+    }
+
+    public function render(): View
     {
         $daftar = Reservation::query()
             ->with(['customer.institution', 'institution', 'request', 'rooms.room', 'logs'])
             ->whereHas('request')
-            ->when($this->tab === 'menunggu', fn ($q) => $q->where('status', 'waiting_approval')->orderBy('id'),
+            // Menunggu: yang paling lama menunggu di atas (batas proses ReservasiService::JAM_PROSES_PENGAJUAN)
+            ->when($this->tab === 'menunggu', fn ($q) => $q->where('status', 'waiting_approval')->orderBy('created_at')->orderBy('id'),
                 fn ($q) => $q->where('status', '!=', 'waiting_approval')->orderByDesc('id')->limit(50))
             ->get();
 
         $r = $this->selectedId ? Reservation::with('request', 'customer.institution', 'institution')->find($this->selectedId) : null;
+        $info = $this->infoInstansi($r ? $daftar->concat([$r])->unique('id') : $daftar);
         $langsung = $this->mode === 'langsung';
         // Panel Setujui dipakai juga oleh Reservasi instansi langsung (tanpa pengajuan; tanggal dari isian kedatangan)
         $setuju = ($r && $this->mode === 'setuju') || $langsung;
@@ -814,18 +1220,13 @@ class PengajuanInstansi extends Component
             ->whereIn('status', ['checked_in', 'checked_out'])->selectRaw('institution_id, COUNT(*) AS n')->groupBy('institution_id')->pluck('n', 'institution_id');
         $kamarBebas = collect();
         $sisa = [];
+        $pemilih = [];
         if ($setuju && $tglMasuk && $tglKeluar) {
-            // Hanya kamar aktif yang bebas di rentang pengajuan (tanpa reservasi beririsan, bukan Perbaikan). Kamar yang sudah
-            // dipilih tetap tampil walau sejak itu terpakai, ditandai, agar Manager bisa melepasnya; simpan akan menolaknya.
-            $kamarBebas = $ketersediaan->kamarBebas($tglMasuk, $tglKeluar, null, $kecuali)->map(function ($k) {
-                $k->terpakai = false;
-
-                return $k;
-            });
-            $hilang = array_diff(array_map('intval', $this->kamar), $kamarBebas->pluck('id')->all());
-            $kamarBebas = $kamarBebas->concat(Room::whereIn('id', $hilang)->get(['id', 'room_number', 'room_type_id', 'status', 'floor', 'bed_type'])
-                ->map(fn ($k) => (object) ($k->only('id', 'room_number', 'room_type_id', 'floor', 'bed_type') + ['status' => $k->status->value, 'terpakai' => true])));
-            $sisa = $ketersediaan->sisa($tglMasuk, $tglKeluar, null, $kecuali);
+            // Semua kamar aktif per tipe (SaranKamar::pemilihInstansi): yang bisa dipilih urut saran menyambung, yang tidak
+            // bisa abu-abu dengan alasan. Penghitung memakai sisa yang sama dengan validasi server (ringkasTipe).
+            $pemilih = $this->pemilih($tglMasuk, $tglKeluar, $kecuali);
+            $kamarBebas = collect($pemilih)->flatMap(fn ($p) => $p['kamar'])->values();
+            $sisa = collect($pemilih)->map(fn ($p) => $p['sisa'])->all();
         }
         if ($langsung && ! $tglLangsung && $this->kamar) {
             // Tanggal kedatangan belum sah: kamar yang sudah dipilih tetap dikenali untuk rincian harga
@@ -834,7 +1235,8 @@ class PengajuanInstansi extends Component
         }
         $urutKasur = array_flip(array_keys(Room::BED_TYPES));
         $kasurAda = $kamarBebas->pluck('bed_type')->unique()->sortBy(fn ($b) => $urutKasur[$b] ?? 99)->values();
-        $kamarPerTipe = $kamarBebas->sortBy(fn ($k) => [$urutKasur[$k->bed_type] ?? 99, strlen($k->room_number), $k->room_number])->groupBy('room_type_id');
+        // Urutan di dalam tipe mengikuti saran menyambung (pemilihInstansi), bukan nomor kamar
+        $kamarPerTipe = $kamarBebas->groupBy('room_type_id');
         $infoKamar = $kamarBebas->keyBy('id');
         $tipe = RoomType::orderBy('base_price')->get()->keyBy('id');
         $malam = $langsung ? ($tglLangsung ? (int) $tglLangsung[0]->diffInDays($tglLangsung[1]) : 0) : ($r ? $r->request->malam() : 0);
@@ -844,7 +1246,7 @@ class PengajuanInstansi extends Component
         foreach ($this->harga as $id => $h) {
             $this->harga[$id]['harga'] = (string) (int) ($dasar[(int) $id] ?? 0);
         }
-        $hitung = collect($this->harga)->map(function ($h) use ($malam) {
+        $rincianMalam = fn (int $malam) => collect($this->harga)->map(function ($h) use ($malam) {
             $kotor = (float) ($h['harga'] ?? 0) * $malam;
             $nilai = (float) ($h['nilai'] ?? 0);
             $potong = match ($h['jenis'] ?? '') {
@@ -856,16 +1258,79 @@ class PengajuanInstansi extends Component
 
             return ['kotor' => $kotor, 'potong' => $potong, 'bersih' => $kotor - $potong];
         });
+        $hitung = $rincianMalam($malam);
         $total = $hitung->sum('bersih');
         $nSendiri = collect($this->harga)->filter(fn ($h) => $h['sendiri'] ?? false)->count();
         // Extra bed dan Sarapan tambahan per kamar terpilih (aturan TambahanKamar), dengan biayanya × malam
         $layananTambahan = app(TambahanKamar::class);
         $kamarTerpilih = collect($this->kamar)->map(fn ($id) => $infoKamar->get((int) $id))->filter()->values();
-        $pilihanTambahan = $kamarTerpilih->mapWithKeys(fn ($k) => [$k->id => $layananTambahan->rapikan($this->tambahan[$k->id] ?? [], $tipe[$k->room_type_id], $k->bed_type, ...TambahanKamar::tamuPenuh($tipe[$k->room_type_id], $k->bed_type))]);
+        $pilihanTambahan = $kamarTerpilih->mapWithKeys(fn ($k) => [$k->id => $layananTambahan->rapikan($this->tambahan[$k->id] ?? [], $tipe[$k->room_type_id], $k->bed_type, null, null)]);
         $biayaTambahan = $pilihanTambahan->sum(fn ($p) => $layananTambahan->biaya($p, $malam));
+        // Instansi Baru (belum diverifikasi) maksimal instansi_baru_max_nights malam (Institution::perluVerifikasiUntuk); Setujui
+        // nonaktif sampai instansi diverifikasi (Reservasi instansi langsung: centang "Tandai instansi terverifikasi")
+        $batasBaru = null;
+        if ($setuju && $malam > Institution::batasMalamBaru()) {
+            $instPanel = $this->pilihan === 'terdaftar' && $this->instansi !== '' ? Institution::find((int) $this->instansi) : null;
+            $bebas = $langsung ? $this->hakPenuhLangsung($instPanel)
+                : ($this->pilihan === 'baru' ? $this->hakPenuhBaru() : ($instPanel?->hakPenuh($r?->customer) ?? false));
+            if (! $bebas && ($this->pilihan === 'baru' || $instPanel)) {
+                $batasBaru = ['malam' => $malam, 'batas' => Institution::batasMalamBaru(), 'instansi' => $instPanel,
+                    // Instansi sudah terverifikasi: yang kurang hanya konfirmasi PIC
+                    'perluPic' => (bool) $instPanel?->terverifikasi()];
+            }
+        }
+        // Instansi terverifikasi tetapi PIC pengajuan belum dikonfirmasi sebagai pegawainya: kotak kuning dan Konfirmasi PIC
+        $instTerpilih = $setuju && ctype_digit($this->instansi) ? Institution::find((int) $this->instansi) : null;
+        $picPanel = $this->pemohon();
+        $picBelum = $instTerpilih && $instTerpilih->perluKonfirmasiPic($picPanel) && ! ($langsung && $this->picDiTempat)
+            ? ['nama' => $picPanel?->full_name ?? 'Penanggung jawab', 'instansi' => $instTerpilih->name, 'batas' => Institution::batasMalamBaru(),
+                'reservasi' => $langsung ? null : $r?->id]
+            : null;
+        $malamDp = ReservasiService::malamUangMukaInstansi();
+        $lunasDiMuka = $malam <= $malamDp;
+        // Batal gratis sampai N × 24 jam sebelum jam check-in; disetujui sesudah batas itu = tanpa masa batal gratis
+        $teksBatalGratis = '';
+        if ($setuju && $tglMasuk) {
+            $batasGratis = ReservasiService::jamCheckInPada(CarbonImmutable::parse($tglMasuk))->subHours(24 * ReservasiService::hariBatalGratisInstansi());
+            $teksBatalGratis = now()->gte($batasGratis) ? ReservasiService::teksTanpaBatalGratis()
+                : 'Batal gratis sampai '.ReservasiService::teksWaktuSingkat($batasGratis).'; sesudahnya uang muka hangus.';
+        }
+
+        // Kartu: baris kamar instansi yang ditetapkan lalu diblok perbaikan (lencana "Perlu kamar pengganti")
+        $diblok = SaranKamar::kamarDiblok();
+        $perluPengganti = $daftar->mapWithKeys(fn (Reservation $x) => [$x->id => $x->rooms
+            ->filter(fn ($b) => SaranKamar::perluPengganti($b, $diblok, $x))
+            ->map(fn ($b) => ['id' => $b->id, 'nomor' => $b->room?->room_number])->values()->all()])->filter()->all();
 
         return view('livewire.staf.reservasi.pengajuan-instansi', [
+            'perluPengganti' => $perluPengganti,
+            // Perkiraan uang muka: biaya N malam pertama (sama dengan ReservasiService::uangMukaInstansi); menginap tidak lebih
+            // dari N malam = seluruh tagihan (lunas di muka)
+            'perkiraanUangMuka' => $lunasDiMuka ? $total + $biayaTambahan : $rincianMalam($malamDp)->sum('bersih') + $pilihanTambahan->sum(fn ($p) => $layananTambahan->biaya($p, $malamDp)),
+            'lunasDiMuka' => $lunasDiMuka,
+            'malamUangMuka' => $malamDp,
+            'jamBatasBayar' => ReservasiService::jamBatasBayarInstansi(),
+            'batasUangMuka' => $setuju && $tglMasuk ? ReservasiService::teksWaktu(ReservasiService::batasBayarUangMukaInstansi(CarbonImmutable::parse($tglMasuk))) : '',
+            'teksBatalGratis' => $teksBatalGratis,
+            'metodeUangMuka' => self::metodeUangMuka(),
             'daftar' => $daftar,
+            'info' => $info,
+            'bolehVerifikasi' => Gate::allows('verify-institution'),
+            'batasInstansiBaru' => $batasBaru,
+            // Kotak verifikasi instansi baru di panel Setujui: tampil, kelengkapan (lencana kepala dan kotak hijau), cara konfirmasi
+            'verifikasiBaruPanel' => $setuju && ! $langsung && $this->bolehVerifikasiBaru() ? [
+                'verifikasi' => $this->verifikasiBaruLengkap(),
+                'pic' => $this->picBaruLengkap(),
+                'cara' => Arr::except(VerifikasiInstansi::CARA_KONFIRMASI, ['ditempat']),
+                'adaSurat' => filled($r?->request?->letter_path),
+                'batas' => Institution::batasMalamBaru(),
+                'lebihBatas' => $malam > Institution::batasMalamBaru(),
+                'pemohon' => $r?->customer?->full_name ?? 'pemohon',
+            ] : null,
+            // Skema kredit hanya bila Institution::bolehKredit; selain itu pilihan kredit tidak ditawarkan (alasan di bawahnya)
+            'bolehKredit' => $setuju && $this->bolehKreditPanel(),
+            'picBelum' => $picBelum,
+            'caraKonfirmasiPic' => Arr::except(VerifikasiInstansi::CARA_KONFIRMASI, ['ditempat']),
             'jumlahMenunggu' => Reservation::where('status', 'waiting_approval')->whereHas('request')->count(),
             'r' => $r,
             'pratinjauTolak' => $pratinjauTolak,
@@ -875,6 +1340,7 @@ class PengajuanInstansi extends Component
             'infoKamar' => $infoKamar,
             'nSendiri' => $nSendiri,
             'sisa' => $sisa,
+            'pemilih' => $pemilih,
             'tipe' => $tipe,
             'malam' => $malam,
             'total' => $total,
@@ -891,16 +1357,19 @@ class PengajuanInstansi extends Component
             'kamarTerpilih' => $kamarTerpilih,
             'pilihanTambahan' => $pilihanTambahan,
             'maksExtra' => $layananTambahan->extraTersedia(),
-            'maksSarapanTambahan' => $kamarTerpilih->mapWithKeys(fn ($k) => [$k->id => TambahanKamar::maksSarapan($tipe[$k->room_type_id], $k->bed_type, ...[...TambahanKamar::tamuPenuh($tipe[$k->room_type_id], $k->bed_type), $pilihanTambahan[$k->id]['extra']])]),
+            'maksSarapanTambahan' => $kamarTerpilih->mapWithKeys(fn ($k) => [$k->id => TambahanKamar::maksSarapan($tipe[$k->room_type_id], $k->bed_type, null, null, $pilihanTambahan[$k->id]['extra'])]),
+            'sarapanKamar' => $kamarTerpilih->mapWithKeys(fn ($k) => [$k->id => TambahanKamar::hitungSarapan($tipe[$k->room_type_id], $k->bed_type, null, null, $pilihanTambahan[$k->id]['extra'])]),
+            'sarapanDipotong' => $this->sarapanDipotong,
             'biayaTambahan' => $biayaTambahan,
             'tanggalLangsungSah' => $tglLangsung !== null,
             'rentangLangsung' => $tglLangsung ? self::tanggalSingkat($tglLangsung[0], $tglLangsung[1]) : null,
             'masukPalingAwal' => ReservasiService::masukPalingAwalLangsung()->toDateString(),
             'masukKemarin' => ReservasiService::masukPalingAwalLangsung()->lt(today()),
             'jamEarly' => ReservasiService::jamEarlyCheckIn(),
-            // Pola rombongan instansi yang sudah pernah datang, untuk bahan keputusan Manager
-            'pola' => $setuju && ctype_digit($this->instansi) && ($inst = Institution::find((int) $this->instansi))
-                ? ['pola' => app(ProfilPelanggan::class)->untukInstansi($inst), 'nama' => $inst->name] : null,
+            // Kartu profil instansi (status dan kunjungan), untuk bahan keputusan Manager
+            'profilInstansi' => $setuju && ctype_digit($this->instansi) && ($inst = Institution::find((int) $this->instansi))
+                ? ['instansi' => $inst, 'profil' => app(ProfilPelanggan::class)->untukInstansi($inst),
+                    'tautan' => Gate::allows('manage-institutions') ? route('staf.pelanggan.instansi', ['buka' => $inst->id]) : null] : null,
         ])->layout('components.layouts.staf', ['title' => 'Pengajuan Instansi']);
     }
 }
