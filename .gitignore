@@ -27,3 +27,11 @@ Thumbs.db
 
 # Pengaturan lokal Claude Code (hook suara notifikasi)
 .claude/settings.local.json
+
+# Salinan database berisi data (pelanggan, transaksi, akun): tidak masuk git.
+# Yang tetap masuk: database/sql/struktur.sql, struktur-dan-data-tetap.sql, file perbaikan
+# bertanggal di database/sql/, dan database/schema/mysql-schema.sql (dipakai tes).
+/database/sql/ta_*.sql
+/docs/demo/*.sql
+*.sql.gz
+*.sql.zip
