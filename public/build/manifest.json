@@ -1,0 +1,36 @@
+{
+  "node_modules/chart.js/auto/auto.js": {
+    "file": "assets/auto-CTjm6eaf.js",
+    "name": "auto",
+    "src": "node_modules/chart.js/auto/auto.js",
+    "isDynamicEntry": true
+  },
+  "node_modules/html5-qrcode/esm/index.js": {
+    "file": "assets/index-CXHqQhnq.js",
+    "name": "index",
+    "src": "node_modules/html5-qrcode/esm/index.js",
+    "isDynamicEntry": true
+  },
+  "resources/css/app.css": {
+    "file": "assets/app-CqlNC1e3.css",
+    "src": "resources/css/app.css",
+    "isEntry": true,
+    "name": "app",
+    "names": [
+      "app.css"
+    ]
+  },
+  "resources/js/app.js": {
+    "file": "assets/app-DmLRvaDs.js",
+    "name": "app",
+    "src": "resources/js/app.js",
+    "isEntry": true,
+    "dynamicImports": [
+      "node_modules/html5-qrcode/esm/index.js",
+      "node_modules/chart.js/auto/auto.js"
+    ],
+    "css": [
+      "assets/app-BsM4JrO0.css"
+    ]
+  }
+}
