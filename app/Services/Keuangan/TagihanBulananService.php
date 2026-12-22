@@ -8,6 +8,7 @@ use App\Models\Invoice;
 use App\Models\Setting;
 use App\Models\User;
 use App\Notifications\PesanReservasi;
+use App\Services\Notifikasi\NotifikasiManager;
 use App\Services\Notifikasi\WhatsAppService;
 use App\Services\Reservasi\FolioService;
 use App\Support\Nomor;
@@ -27,7 +28,10 @@ use Throwable;
 /**
  * Tagihan bulanan instansi (skema monthly_fixed_date). Periode mengikuti Institution::periodeTagihan():
  * (tanggal potong bulan lalu + 1) sampai tanggal potong. Draft memuat semua nota kredit instansi yang belum masuk
- * tagihan bulanan sampai akhir periode (nota susulan periode lalu ikut). Manager menerbitkan, mengeluarkan nota,
+ * tagihan bulanan sampai akhir periode (nota susulan periode lalu ikut). Draft dibuat di dua saat: setiap tanggal
+ * tagih (penagihan:harian, susunOtomatis) dan saat check-out (susunSaatCheckOut, periode = awal periode tagih berjalan
+ * sampai tanggal check-out; draft periode yang sama ditambah, lalu diperluas sampai akhir periode pada tanggal tagih).
+ * Tidak ada yang terkirim ke instansi sebelum Manager menekan Terbitkan. Manager menerbitkan, mengeluarkan nota,
  * atau membatalkan draft. Jatuh tempo = tanggal terbit + due_days (bawaan 14).
  */
 class TagihanBulananService
@@ -49,7 +53,8 @@ class TagihanBulananService
         $tanggal = $akhir->toDateString();
 
         return Invoice::where('institution_id', $i->id)->where('payment_term', 'credit')->whereNull('billing_statement_id')
-            ->where('status', '!=', 'cancelled')->where('total_amount', '>', 0)
+            // open = nota jatuh tempo setelah check-out yang menunggu diterbitkan sendiri (PiutangService::terbitkanNota)
+            ->whereNotIn('status', ['cancelled', 'open'])->where('total_amount', '>', 0)
             // Nota periode menginap panjang dihitung dari akhir periodenya; nota lain dari tanggal terbitnya
             ->where(fn ($q) => $q->where(fn ($q) => $q->whereNotNull('period_end')->whereDate('period_end', '<=', $tanggal))
                 ->orWhere(fn ($q) => $q->whereNull('period_end')->whereDate('issue_date', '<=', $tanggal)))
@@ -58,7 +63,8 @@ class TagihanBulananService
 
     /**
      * Susun draft untuk satu periode. Null bila tidak ada nota. Draft dobel (yang belum dibatalkan) untuk periode
-     * yang sama ditolak.
+     * yang sama ditolak. Draft dari check-out di periode ini (awal sama, berakhir lebih awal) diperluas sampai akhir
+     * periode dan ditambah nota yang siap, bukan dibuatkan draft kedua.
      *
      * @param  array{mulai: CarbonInterface, akhir: CarbonInterface, terbit: CarbonInterface}  $p
      */
@@ -72,6 +78,12 @@ class TagihanBulananService
                 throw ValidationException::withMessages(['periode' => "Tagihan bulanan periode ini sudah ada: {$ada->statement_number}."]);
             }
             $nota = $this->notaSiap($i, $p['akhir']);
+            $draft = BillingStatement::where('institution_id', $i->id)->where('status', 'draft')
+                ->whereDate('period_start', $p['mulai']->toDateString())->whereDate('period_end', '<', $p['akhir']->toDateString())
+                ->orderByDesc('id')->first();
+            if ($draft) {
+                return $this->tambahKeDraft($draft, $nota, $p['akhir']);
+            }
             if ($nota->isEmpty()) {
                 return null;
             }
@@ -93,13 +105,28 @@ class TagihanBulananService
         });
     }
 
+    /** Tambah nota ke draft dan perluas periodenya sampai $akhir (bila tidak bentrok dengan tagihan lain berperiode sama). */
+    private function tambahKeDraft(BillingStatement $draft, Collection $nota, CarbonInterface $akhir): BillingStatement
+    {
+        $bentrok = BillingStatement::where('institution_id', $draft->institution_id)->whereKeyNot($draft->id)
+            ->whereDate('period_start', $draft->period_start->toDateString())->whereDate('period_end', $akhir->toDateString())->exists();
+        if (! $bentrok && $draft->period_end->lt($akhir)) {
+            $draft->period_end = $akhir->toDateString();
+        }
+        Invoice::whereIn('id', $nota->pluck('id'))->update(['billing_statement_id' => $draft->id]);
+        $draft->paid_amount = (float) $draft->invoices()->sum('paid_amount');
+
+        return $this->nota->hitungTagihanBulanan($draft);
+    }
+
     /** Penjadwal: draft periode terakhir yang sudah berakhir (dengan susulan bila perintah sempat tidak berjalan). */
     public function susunOtomatis(): int
     {
         $n = 0;
+        $baru = collect();
         $kemarin = today()->subDay();
         Institution::where('default_billing_scheme', 'monthly_fixed_date')->whereNotNull('billing_day')->get()
-            ->each(function (Institution $i) use ($kemarin, &$n) {
+            ->each(function (Institution $i) use ($kemarin, &$n, $baru) {
                 // Periode yang memuat kemarin bila berakhir kemarin, selain itu periode sebelumnya yang sudah berakhir
                 $p = $i->periodeTagihan($kemarin);
                 if ($p['akhir']->gt($kemarin)) {
@@ -108,15 +135,84 @@ class TagihanBulananService
                 // Periode yang pernah disusun (termasuk yang dibatalkan Manager) tidak disusun ulang otomatis
                 $pernah = BillingStatement::where('institution_id', $i->id)->whereDate('period_start', $p['mulai']->toDateString())
                     ->whereDate('period_end', $p['akhir']->toDateString())->exists();
-                if (! $pernah && $this->susun($i, $p)) {
+                if (! $pernah && ($s = $this->susun($i, $p))) {
                     $n++;
+                    if ($s->wasRecentlyCreated) {
+                        $baru->push($s);
+                    }
                 }
             });
+        $this->kabariDraftBaru($baru);
 
         return $n;
     }
 
-    /** Terbitkan draft: tanggal terbit hari ini, jatuh tempo + due_days, lalu kirim PDF ke narahubung. */
+    /**
+     * Saat check-out terakhir reservasi tagihan bulanan: nota kredit instansi yang belum masuk tagihan langsung disusun
+     * ke draft periode berjalan (awal periode tagih sampai hari ini). Draft periode yang sama ditambah; bila tagihan
+     * periode itu sudah terbit, nota ikut draft berikutnya (null). Null juga bila tanggal tagih belum diatur.
+     */
+    public function susunSaatCheckOut(Institution $i): ?BillingStatement
+    {
+        $p = $i->periodeTagihan(today());
+        if (! $p) {
+            return null;
+        }
+        $s = DB::transaction(function () use ($i, $p) {
+            Institution::whereKey($i->id)->lockForUpdate()->first();
+            $hari = today();
+            $periode = BillingStatement::where('institution_id', $i->id)->whereDate('period_start', $p['mulai']->toDateString());
+            if ((clone $periode)->whereNotIn('status', ['draft', 'cancelled'])->exists()) {
+                return null;
+            }
+            $nota = $this->notaSiap($i, $hari);
+            if ($nota->isEmpty()) {
+                return null;
+            }
+            $draft = (clone $periode)->where('status', 'draft')->orderByDesc('id')->first();
+            if ($draft) {
+                return $this->tambahKeDraft($draft, $nota, $hari);
+            }
+            // Kunci unik institusi + periode: tagihan batal dengan periode persis sama tidak bisa disusun ulang di sini
+            if ((clone $periode)->whereDate('period_end', $hari->toDateString())->exists()) {
+                return null;
+            }
+            $s = BillingStatement::create([
+                'statement_number' => Nomor::tagihanBulanan(),
+                'institution_id' => $i->id,
+                'period_start' => $p['mulai']->toDateString(),
+                'period_end' => $hari->toDateString(),
+                // Sementara; ditetapkan ulang saat diterbitkan
+                'due_date' => $hari->copy()->addDays(self::hariJatuhTempo($i))->toDateString(),
+                'paid_amount' => $nota->sum(fn ($n) => (float) $n->paid_amount),
+                'status' => 'draft',
+            ]);
+            Invoice::whereIn('id', $nota->pluck('id'))->update(['billing_statement_id' => $s->id]);
+
+            return $this->nota->hitungTagihanBulanan($s);
+        });
+        if ($s?->wasRecentlyCreated) {
+            $this->kabariDraftBaru(collect([$s]));
+        }
+
+        return $s;
+    }
+
+    /** Satu WhatsApp ringkas ke semua Manager untuk draft tagihan bulanan baru. */
+    private function kabariDraftBaru(Collection $draft): void
+    {
+        if ($draft->isEmpty()) {
+            return;
+        }
+        app(NotifikasiManager::class)->tagihanMenungguTerbit($draft->map(fn (BillingStatement $s) => [
+            'nomor' => $s->statement_number,
+            'instansi' => $s->institution?->name ?? Institution::find($s->institution_id)?->name,
+            'total' => (float) $s->total_amount,
+            'url' => route('staf.keuangan.tagihan-bulanan', ['lihat' => $s->id]),
+        ])->values()->all());
+    }
+
+    /** Terbitkan draft: tanggal terbit hari ini, jatuh tempo + hariJatuhTempo, pengingat pertama dijadwalkan, lalu kirim PDF ke narahubung. */
     public function terbitkan(BillingStatement $s, User $oleh): array
     {
         $s = DB::transaction(function () use ($s, $oleh) {
@@ -136,6 +232,7 @@ class TagihanBulananService
 
             return $this->nota->hitungTagihanBulanan($s);
         });
+        PengingatPenagihan::jadwalkan($s);
 
         return $this->kirim($s);
     }

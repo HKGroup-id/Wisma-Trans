@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\BillingStatement;
 use App\Models\Invoice;
 use App\Models\User;
+use App\Services\Keuangan\NotaPdf;
 use App\Services\Keuangan\PengingatPenagihan;
 use App\Services\Keuangan\TagihanBulananService;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -13,7 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
- * Dokumen penagihan instansi: PDF tagihan bulanan (Manager, dan tautan bertanda tangan untuk narahubung instansi
+ * Dokumen penagihan instansi: PDF nota dan tagihan bulanan (Manager, dan tautan bertanda tangan untuk narahubung instansi
  * tanpa akun), serta surat tagihan resmi untuk tagihan di atas ambang (khusus Manager, dicetak dan dikirim manual).
  */
 class DokumenTagihanController extends Controller
@@ -21,6 +22,12 @@ class DokumenTagihanController extends Controller
     public function tagihanBulanan(BillingStatement $tagihan, TagihanBulananService $bulanan): Response
     {
         return $this->pdf($bulanan->pdf($tagihan), $bulanan->namaBerkas($tagihan));
+    }
+
+    /** Nota yang sama dengan lampiran email (NotaPdf::isi), ditampilkan inline untuk Manager. */
+    public function nota(Invoice $nota, NotaPdf $pdf): Response
+    {
+        return $this->pdf($pdf->isi($nota), $pdf->namaBerkas($nota));
     }
 
     /** Dari WhatsApp/email narahubung; draft dan tagihan batal tidak bisa dibuka. */

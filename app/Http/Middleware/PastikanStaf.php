@@ -4,7 +4,6 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -20,14 +19,7 @@ class PastikanStaf
             return redirect()->guest(route('login'));
         }
 
-        // Akun yang dinonaktifkan admin langsung keluar, walaupun sesinya masih ada
-        if (! $user->is_active) {
-            Auth::logout();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
-
-            return redirect()->route('home')->with('error', 'Akun Anda dinonaktifkan. Hubungi admin.');
-        }
+        // Akun nonaktif sudah dikeluarkan di semua halaman oleh PeriksaSesiPerangkat
 
         $user->loadMissing('roles');
         if (! $user->isStaff()) {

@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Profil satu pelanggan (CRM), dibuat sederhana untuk kartu profil tamu (Check-in, Reservasi Langsung, Detail reservasi):
  * segmen (Perorangan/Instansi, SegmenPelanggan), jumlah kunjungan selesai, label "Tamu baru" / "Kunjungan ke-N", tanggal
- * terakhir menginap, dan kamar terakhir yang ditempati (kamar langganan: diusulkan di Check-in dan diutamakan saat
+ * terakhir menginap, dan kamar yang paling sering ditempati (kamar langganan: diusulkan di Check-in dan diutamakan saat
  * pemesanan online bila tipe dan jenis kasurnya sama serta kosong). Nilai dihitung saat query lalu di-cache 10 menit; cache
  * dihapus saat check-out (CheckOutService) dan saat pengajuan instansi disetujui.
  *
@@ -67,7 +67,7 @@ class ProfilPelanggan
      * @return array{
      *     segmen: array{b2b: bool, label: string, instansi: int, pribadi: int, rincian: string},
      *     kunjungan: array{jumlah: int, terakhir: ?string, pribadi: int, rombongan: int, terakhir_pribadi: ?string},
-     *     kamar: ?array{id: int, nomor: string, tipe_id: int, kasur: string}
+     *     kamar: ?array{id: int, nomor: string, tipe_id: int, kasur: string, jumlah: int}
      * }
      */
     public function untuk(Customer $c): array
@@ -97,25 +97,40 @@ class ProfilPelanggan
                 'rombongan' => $kunjungan->count() - $pribadi->count(),
                 'terakhir_pribadi' => $pribadi->max('keluar'),
             ],
-            'kamar' => $this->kamarTerakhir($pribadi->pluck('id')->all()),
+            'kamar' => $this->kamarLangganan($pribadi->pluck('id')->all()),
         ];
     }
 
     /**
-     * Kamar terakhir yang ditempati pada kunjungan pribadi (kamar langganan): baris checked_out, atau kamar lama yang
-     * dipindah (moved), dengan waktu keluar paling akhir. Null tanpa kunjungan pribadi.
+     * Kamar langganan = kamar yang PALING SERING ditempati pada kunjungan pribadi: baris checked_out, atau kamar lama
+     * yang dipindah (moved). Jumlah dihitung per reservasi (kamar yang sama dua kali dalam satu reservasi dihitung satu).
+     * Seri: kamar yang paling akhir ditempati (waktu keluar, lalu id baris terbesar). Null tanpa kunjungan pribadi.
      */
-    private function kamarTerakhir(array $reservasiIds): ?array
+    private function kamarLangganan(array $reservasiIds): ?array
     {
         if ($reservasiIds === []) {
             return null;
         }
-        $k = DB::table('reservation_rooms as rr')->join('rooms as rm', 'rm.id', '=', 'rr.room_id')
+        $terpilih = DB::table('reservation_rooms as rr')->join('rooms as rm', 'rm.id', '=', 'rr.room_id')
             ->whereIn('rr.reservation_id', $reservasiIds)->whereIn('rr.status', ['checked_out', 'moved'])
-            ->get(['rr.id', 'rr.check_out_date', 'rr.actual_check_out_at', 'rr.room_type_id', 'rm.id AS room_id', 'rm.room_number', 'rm.bed_type'])
-            ->sortByDesc(fn ($k) => [(string) ($k->actual_check_out_at ?? $k->check_out_date), $k->id])->first();
+            ->get(['rr.id', 'rr.reservation_id', 'rr.check_out_date', 'rr.actual_check_out_at', 'rr.room_type_id', 'rm.id AS room_id', 'rm.room_number', 'rm.bed_type'])
+            ->groupBy('room_id')
+            ->map(fn ($baris) => [
+                'jumlah' => $baris->pluck('reservation_id')->unique()->count(),
+                'terakhir' => $baris->sortByDesc(fn ($k) => [(string) ($k->actual_check_out_at ?? $k->check_out_date), $k->id])->first(),
+            ])
+            ->sortByDesc(fn ($k) => [$k['jumlah'], (string) ($k['terakhir']->actual_check_out_at ?? $k['terakhir']->check_out_date), $k['terakhir']->id])
+            ->first();
 
-        return $k ? ['id' => (int) $k->room_id, 'nomor' => (string) $k->room_number, 'tipe_id' => (int) $k->room_type_id, 'kasur' => (string) $k->bed_type] : null;
+        if (! $terpilih) {
+            return null;
+        }
+        $k = $terpilih['terakhir'];
+
+        return [
+            'id' => (int) $k->room_id, 'nomor' => (string) $k->room_number, 'tipe_id' => (int) $k->room_type_id,
+            'kasur' => (string) $k->bed_type, 'jumlah' => (int) $terpilih['jumlah'],
+        ];
     }
 
     /** "Instansi (3 kunjungan instansi, 1 kunjungan pribadi)" */

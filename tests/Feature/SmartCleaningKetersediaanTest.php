@@ -51,7 +51,7 @@ class SmartCleaningKetersediaanTest extends TestCase
     {
         $l = Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class);
         foreach ([8, 9, 13] as $id) {
-            $l->set("baris.{$id}.hadir", false);
+            $l->call('terapkan', $id, today()->toDateString(), 'izin');
         }
 
         return $l;
@@ -87,7 +87,9 @@ class SmartCleaningKetersediaanTest extends TestCase
     {
         $this->layar()->call('simpan')->assertHasNoErrors();
 
-        $this->assertTrue(StaffAvailability::where('user_id', self::RAHMAT)->exists());
+        // Hanya sel yang berubah yang ditulis (staf 8 menjadi izin); Rahmat tanpa baris tetap hadir
+        $this->assertTrue(StaffAvailability::where('user_id', 8)->exists());
+        $this->assertFalse(StaffAvailability::where('user_id', self::RAHMAT)->exists());
         $staf = app(PembagianTugasService::class)->staf(today())->firstWhere('id', self::RAHMAT);
         $this->assertSame([10.0, 'murni', 'HK murni'], [$staf['batas'], $staf['jenisBatas'], $staf['sumberBatas']]);
 
@@ -120,12 +122,11 @@ class SmartCleaningKetersediaanTest extends TestCase
     public function test_KS03_staf_tidak_hadir_tidak_mendapat_tugas(): void
     {
         $this->layar()
-            ->set('baris.'.self::RINA.'.catatan', 'Izin keluarga')
-            ->set('baris.'.self::RINA.'.hadir', false)
+            ->call('terapkan', self::RINA, today()->toDateString(), 'izin', 'Izin keluarga')
             ->call('simpan')->assertHasNoErrors();
 
         $k = StaffAvailability::where('user_id', self::RINA)->first();
-        $this->assertSame([false, 'Izin keluarga'], [$k->is_available, $k->note]);
+        $this->assertSame([false, '[Izin] Izin keluarga'], [$k->is_available, $k->note]);
 
         $this->bagi();
         $this->assertSame(0, HousekeepingTaskAssignee::where('user_id', self::RINA)->count());
@@ -134,45 +135,46 @@ class SmartCleaningKetersediaanTest extends TestCase
 
     /* ---------------- Tanggal ---------------- */
 
-    public function test_KS05_tanggal_bawaan_hari_ini_dengan_tombol_hari_ini_dan_besok(): void
+    public function test_KS05_minggu_bawaan_memuat_hari_ini_dengan_navigasi_minggu(): void
     {
-        // Zona waktu aplikasi WITA: pukul 23.30 WITA tetap tanggal 6, walau UTC sudah lewat tengah hari
+        // Zona waktu aplikasi WITA: pukul 23.30 WITA tetap tanggal 6 (Selasa), minggu dimulai Senin 5 Okt
         $this->assertSame('Asia/Makassar', config('app.timezone'));
         Carbon::setTestNow(Carbon::parse('2026-10-06 23:30:00', 'Asia/Makassar'));
 
         Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)
-            ->assertSet('tanggal', '2026-10-06')
-            ->assertSeeHtml("wire:click=\"\$set('tanggal', '2026-10-06')\"")->assertSeeHtml("wire:click=\"\$set('tanggal', '2026-10-07')\"")
-            ->assertSee('Hari ini')->assertSee('Besok')->assertSee('Simpan ketersediaan')->assertDontSee('Tanggal sudah lewat')
-            ->set('tanggal', '2026-10-07')->assertSet('tanggal', '2026-10-07')
-            // Lebih dari 7 hari ke depan kembali ke hari ini
-            ->set('tanggal', '2026-10-20')->assertSet('tanggal', '2026-10-06');
+            ->assertSet('minggu', '2026-10-05')
+            ->assertSee('Minggu 5–11 Okt 2026 · klik sel untuk mengganti status.')->assertSee('HARI INI')
+            ->assertSeeHtml('data-kepala-hari="2026-10-06"')->assertSee('‹ Minggu lalu')->assertSee('Minggu depan ›')
+            ->assertSee('Kapasitas harian')
+            ->call('gantiMinggu', 1)->assertSet('minggu', '2026-10-12')->assertDontSee('HARI INI')
+            // Tanggal mana pun dibulatkan ke Senin minggunya
+            ->set('minggu', '2026-10-08')->assertSet('minggu', '2026-10-05');
     }
 
-    public function test_KS06_tanggal_lewat_hanya_dilihat(): void
+    public function test_KS06_hari_lewat_hanya_dilihat(): void
     {
         DB::table('staff_availabilities')->insert(['user_id' => self::RINA, 'work_date' => '2026-10-05', 'is_available' => 0, 'note' => 'Sakit']);
 
+        // Note lama tanpa awalan: tidak hadir dibaca sebagai izin, catatannya tetap
         $l = Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)
-            ->set('tanggal', '2026-10-05')->assertSet('tanggal', '2026-10-05')
-            ->assertSet('baris.'.self::RINA.'.hadir', false)->assertSet('baris.'.self::RINA.'.catatan', 'Sakit')
-            ->assertSee('Tanggal sudah lewat')->assertDontSee('Simpan ketersediaan')->assertDontSee('kembalikan ke otomatis')
-            ->assertSeeHtml('aria-label="Catatan Rahmat Hidayat" disabled');
+            ->assertSet('jadwal.'.self::RINA.'.2026-10-05', ['status' => 'izin', 'catatan' => 'Sakit'])
+            ->assertSeeHtml('aria-label="Rina Wulandari, Sen 5 Okt: Izin"');
 
-        // Simpan dari luar tombol pun ditolak: data tanggal lewat tidak berubah
-        $l->set('baris.'.self::RINA.'.catatan', 'Diubah')->set('baris.'.self::RAHMAT.'.batas', '3')->call('simpan')->assertDispatched('toast');
+        // Mengubah sel hari lewat ditolak, simpan tidak mengubah data tanggal itu
+        $l->call('terapkan', self::RINA, '2026-10-05', 'hadir', 'Diubah')->assertDispatched('toast')
+            ->assertSet('jadwal.'.self::RINA.'.2026-10-05.status', 'izin')->call('simpan');
         $this->assertSame(['Sakit'], StaffAvailability::whereDate('work_date', '2026-10-05')->pluck('note')->all());
     }
 
-    public function test_KS07_peringatan_bila_tugas_tanggal_itu_sudah_dibagi(): void
+    public function test_KS07_peringatan_bila_tugas_hari_ini_sudah_dibagi(): void
     {
-        $pesan = 'Tugas tanggal ini sudah dibagi. Perubahan baru berlaku bila pembagian tugas diulang.';
+        $pesan = 'Tugas hari ini sudah dibagi. Perubahan ketersediaan hari ini baru berlaku bila pembagian tugas diulang.';
         Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)->assertDontSee($pesan);
 
         $this->bagi();
         Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)->assertSee($pesan)
-            // Tanggal lain (besok) belum dibagi
-            ->set('tanggal', '2026-10-07')->assertDontSee($pesan);
+            // Minggu depan tidak memuat hari ini
+            ->call('gantiMinggu', 1)->assertDontSee($pesan);
     }
 
     /* ---------------- Kriteria C1 ---------------- */

@@ -90,7 +90,7 @@ class DokumenCetakTest extends TestCase
         $this->picOtomatisDikonfirmasi($i);
         $this->lampirkanSurat($r);
         $r->load('request');
-        $layanan->setujui($r, $i, [['room_id' => $this->kamar('107')->id, 'price' => 300000]], null, 'satu_nota', null, $this->akun('manager'));
+        $this->setujuiInstansi($r, $i, [['room_id' => $this->kamar('107')->id, 'price' => 300000]]);
         // Semua reservasi instansi membayar uang muka setelah disetujui
         $this->bayarUangMukaInstansi($r);
         $layanan->checkIn($r->fresh(), [], false, null, $this->akun('fo'), $r->fresh()->kodeBuktiMentah());

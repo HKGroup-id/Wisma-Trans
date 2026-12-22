@@ -99,7 +99,7 @@
         </div>
 
         @if ($pesanLagi)
-            {{-- Tamu langganan: tipe dan jenis kasur kamar terakhir yang ditempati, ke halaman detail dengan kasur itu ditandai --}}
+            {{-- Tamu langganan: tipe dan jenis kasur kamar yang paling sering ditempati, ke halaman detail dengan kasur itu ditandai --}}
             <section class="mb-5 flex items-center gap-4 rounded-xl border border-cream-300 bg-cream-50 p-3 pr-4 shadow-wt-xs sm:p-4" aria-label="Pesan lagi" data-pesan-lagi>
                 <div class="h-16 w-20 flex-none overflow-hidden rounded-lg bg-cream-200 sm:h-[72px] sm:w-24">
                     @if ($pesanLagi['foto'])
@@ -189,7 +189,7 @@
         </div>
 
         {{-- Kartu tipe kamar: info ringkas di tengah, harga + jenis kasur + satu tombol di kanan. Setelah pencarian, tipe termurah
-             yang memuat semua tamu dalam 1 kamar diberi penanda biru "Cocok untuk ..." dan naik ke urutan pertama (DaftarKamar::penandaCocok).
+             yang memuat semua tamu dalam 1 kamar diberi garis tepi dan penanda hijau (#1F9D36) "Cocok untuk ..." dan naik ke urutan pertama (DaftarKamar::penandaCocok).
              Sisanya urut termurah, habis di bawah. Semua tipe tampil normal walau tidak muat semua tamu dalam 1 kamar (tamu bisa
              memesan beberapa kamar; kecukupan diperiksa di bar pilihan dan halaman pemesan). Kartu habis cukup bertanda teks:
              lencana netral di atas judul, tombol "Penuh", dan kasur habis tercoret. --}}
@@ -209,7 +209,7 @@
                          @click="if (! $event.target.closest('a, button, input, select, textarea, label') && ! String(window.getSelection()).trim()) { ($event.ctrlKey || $event.metaKey) ? window.open($el.dataset.kartuTautan, '_blank') : (window.location.href = $el.dataset.kartuTautan) }"
                          @if ($cocokSusunan) data-cocok-susunan @endif
                          @class(['group/kartu relative grid cursor-pointer overflow-hidden rounded-lg bg-cream-50 shadow-wt-xs transition-shadow duration-200 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]',
-                             'border-2 border-aksen-700' => $cocokSusunan, 'border border-cream-300' => ! $cocokSusunan, 'hover:shadow-wt-lg' => ! $redup])>
+                             'border-2 border-[#1F9D36]' => $cocokSusunan, 'border border-cream-300' => ! $cocokSusunan, 'hover:shadow-wt-lg' => ! $redup])>
                     <x-tamu.galeri :tipe="$t" :tautan="$urlDetail" zoom class="aspect-[16/10] lg:aspect-auto lg:min-h-[260px]" />
 
                     <div class="flex min-w-0 flex-col p-5 sm:p-6 lg:flex-row lg:gap-7">
@@ -218,7 +218,7 @@
                                 <span class="mb-2 inline-flex rounded-full border border-cream-300 bg-cream-100 px-2.5 py-1 text-[11px] font-semibold text-ink-500" data-lencana-tidak-tersedia>Habis di tanggal ini</span>
                             @endif
                             @if ($cocokSusunan)
-                                <span class="mb-2 inline-flex rounded-full bg-aksen-700 px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-[.16em] text-white" data-penanda-cocok>{{ $penanda['teks'] }}</span>
+                                <span class="mb-2 inline-flex rounded-full bg-[#1F9D36] px-3 py-1 text-[13px] font-semibold text-white" data-penanda-cocok>{{ $penanda['teks'] }}</span>
                             @endif
                             <h3 class="m-0 font-display text-lg font-extrabold uppercase leading-snug tracking-[.04em]">
                                 <a href="{{ $urlDetail }}" class="text-ink-900 hover:text-clay-600 hover:no-underline">{{ $t->name }}</a>

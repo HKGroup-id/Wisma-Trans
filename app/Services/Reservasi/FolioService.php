@@ -8,6 +8,7 @@ use App\Models\ReservationRoom;
 use App\Models\ServiceOrder;
 use App\Models\Setting;
 use App\Services\Keuangan\NotaService;
+use App\Services\Keuangan\TagihanBulananService;
 use App\Services\Layanan\LaundryService;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
@@ -348,7 +349,7 @@ class FolioService
             return $p ? 'Masuk tagihan bulanan '.$i::teksPeriode($p) : 'Masuk tagihan bulanan (tanggal tagih instansi belum diatur)';
         }
         if (self::skemaTagih($r) === 'due_after_checkout') {
-            return 'Ditagihkan ke '.$i->name.', jatuh tempo '.Carbon::parse($hari)->addDays((int) $i->due_days)->translatedFormat('j M Y');
+            return 'Ditagihkan ke '.$i->name.', jatuh tempo '.Carbon::parse($hari)->addDays(TagihanBulananService::hariJatuhTempo($i))->translatedFormat('j M Y');
         }
 
         return 'Layanan ditagihkan ke '.$i->name;

@@ -23,11 +23,15 @@ use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
- * Pengingat penagihan instansi dua tahap (billing_reminders, satu baris per kanal):
- *   1. internal: H−reminder_days_before, ringkasan ke semua Manager lewat WhatsApp dan email (sekali sehari per tagihan per kanal);
- *   2. to_institution: dibuat pending, baru dikirim setelah Manager memeriksa (Periksa & kirim).
- * Selama lewat jatuh tempo dan belum lunas, pengingat ke instansi dibuat lagi setiap HARI_TINDAK_LANJUT hari.
- * Tagihan di atas institution_letter_threshold juga dikirimi surat (kanal letter, dicetak manual).
+ * Pengingat penagihan instansi (billing_reminders, satu baris per kanal), dijadwalkan lewat scheduled_date:
+ *   1. to_institution: satu pengingat pending per tagihan. Dibuat saat tagihan diterbitkan (jatuh tempo − reminder_days_before,
+ *      bawaan 7; sudah lewat = hari ini). Setelah dikirim atau dibatalkan, pengingat berikutnya pada slot sesudah hari ini:
+ *      tepat jatuh tempo, lalu setiap HARI_TINDAK_LANJUT hari (selalu dihitung dari jatuh tempo) sampai lunas.
+ *      Baru dikirim setelah Manager memeriksa (Periksa & kirim); Tunda hanya mengubah scheduled_date.
+ *   2. internal: penagihan:pengingat mengambil pengingat pending yang jadwalnya sudah tiba, lalu ringkasan ke semua Manager
+ *      (WhatsApp dan email) hanya berisi pengingat itu, sekali per jadwal.
+ * Tagihan bertotal di atas institution_letter_threshold juga dikirimi surat resmi (kanal letter, dicetak manual), dari
+ * panel tagihan setelah diterbitkan (halaman Nota dan Tagihan Bulanan), bukan dari Periksa & kirim.
  */
 class PengingatPenagihan
 {
@@ -37,7 +41,7 @@ class PengingatPenagihan
 
     public static function hariSebelum(): int
     {
-        return (int) Setting::get('reminder_days_before', 3);
+        return (int) Setting::get('reminder_days_before', 7);
     }
 
     public static function ambangSurat(): float
@@ -50,9 +54,20 @@ class PengingatPenagihan
         return max(0, (float) $t->total_amount - (float) $t->paid_amount);
     }
 
+    /** Surat tagihan resmi untuk tagihan yang totalnya di atas ambang. */
     public static function perluSurat(Invoice|BillingStatement $t): bool
     {
-        return self::sisa($t) > self::ambangSurat();
+        return (float) $t->total_amount > self::ambangSurat();
+    }
+
+    /** Tombol surat tampil setelah tagihan diterbitkan dan selama belum lunas. */
+    public static function suratBoleh(Invoice|BillingStatement $t): bool
+    {
+        $terbit = $t instanceof Invoice
+            ? $t->payment_term === 'credit' && $t->institution_id !== null && $t->billing_statement_id === null && $t->due_date !== null
+            : true;
+
+        return $terbit && in_array($t->status, ['issued', 'partially_paid', 'overdue'], true) && self::perluSurat($t);
     }
 
     public static function nomor(Invoice|BillingStatement $t): string
@@ -79,41 +94,34 @@ class PengingatPenagihan
     }
 
     /**
-     * Perintah harian penagihan:pengingat.
+     * Perintah harian penagihan:pengingat (00.10): pengingat pending dengan scheduled_date <= hari ini.
      *
      * @return array{internal: int, instansi: int, dibatalkan: int}
      */
     public function jalankan(): array
     {
         $dibatalkan = $this->batalkanYangSelesai();
-        $menjelang = $this->tagihanDipantau()
-            ->filter(fn ($t) => $t->due_date->copy()->subDays(self::hariSebelum())->lte(today()))->values();
+        // Pengaman: tagihan yang dipantau tanpa pengingat pending (misalnya terbit sebelum aturan ini) dijadwalkan
+        $this->tagihanDipantau()->each(fn ($t) => self::jadwalkan($t));
 
-        // Tahap internal: satu baris per tagihan per kanal per hari
-        $baru = collect();
-        foreach ($menjelang as $t) {
-            foreach (['email', 'whatsapp'] as $kanal) {
-                $ada = BillingReminder::where(self::sasaran($t))->where('reminder_stage', 'internal')->where('channel', $kanal)
-                    ->whereDate('scheduled_date', today())->exists();
-                if (! $ada) {
-                    $baru->push(BillingReminder::create([...self::sasaran($t), 'reminder_stage' => 'internal', 'scheduled_date' => today()->toDateString(),
-                        'channel' => $kanal, 'recipient' => 'Manager', 'status' => 'pending']));
-                }
-            }
-        }
+        $jatuh = BillingReminder::with(['invoice.institution', 'billingStatement.institution'])->where('reminder_stage', 'to_institution')
+            ->where('status', 'pending')->whereDate('scheduled_date', '<=', today())->orderBy('scheduled_date')->orderBy('id')->get();
+
+        // Ringkasan ke Manager: pengingat yang jadwalnya tiba dan belum diringkas sejak jadwal itu, satu baris per kanal
+        $diringkas = $jatuh->filter(fn (BillingReminder $p) => BillingReminder::where($p->only(['invoice_id', 'billing_statement_id']))
+            ->where('reminder_stage', 'internal')->whereDate('scheduled_date', '>=', $p->scheduled_date)->doesntExist())->values();
+        $baru = $diringkas->flatMap(fn (BillingReminder $p) => collect(['email', 'whatsapp'])->map(fn ($kanal) => BillingReminder::create([
+            ...$p->only(['invoice_id', 'billing_statement_id']), 'reminder_stage' => 'internal', 'scheduled_date' => today()->toDateString(),
+            'channel' => $kanal, 'recipient' => 'Manager', 'status' => 'pending',
+        ])));
         if ($baru->isNotEmpty()) {
-            $tagihan = $menjelang->filter(fn ($t) => $baru->contains(fn ($b) => $t instanceof Invoice ? $b->invoice_id === $t->id : $b->billing_statement_id === $t->id));
-            $hasil = $this->kirimRingkasan($tagihan);
+            $hasil = $this->kirimRingkasan($diringkas->map(fn (BillingReminder $p) => $p->tagihan()));
             foreach ($baru as $b) {
                 $b->update(['status' => $hasil[$b->channel] ? 'sent' : 'failed', 'sent_at' => $hasil[$b->channel] ? now() : null]);
             }
         }
 
-        // Tahap ke instansi: pending sampai diperiksa Manager
-        $instansi = $menjelang->filter(fn ($t) => $this->perluPengingatInstansi($t))
-            ->each(fn ($t) => $this->buatPengingatInstansi($t))->count();
-
-        return ['internal' => $baru->count(), 'instansi' => $instansi, 'dibatalkan' => $dibatalkan];
+        return ['internal' => $baru->count(), 'instansi' => $jatuh->count(), 'dibatalkan' => $dibatalkan];
     }
 
     /** Pengingat pending untuk tagihan yang sudah lunas atau dibatalkan otomatis batal. */
@@ -125,23 +133,40 @@ class PengingatPenagihan
             ->update(['status' => 'cancelled']);
     }
 
-    /** Belum pernah diingatkan, atau lewat jatuh tempo dan pengingat terakhir sudah HARI_TINDAK_LANJUT hari lalu. */
-    public function perluPengingatInstansi(Invoice|BillingStatement $t): bool
+    /** Slot pengingat sesudah $hari: tepat jatuh tempo, lalu setiap HARI_TINDAK_LANJUT hari, selalu dihitung dari jatuh tempo. */
+    public static function slotBerikutnya(Invoice|BillingStatement $t, ?CarbonInterface $hari = null): CarbonInterface
     {
-        $q = BillingReminder::where(self::sasaran($t))->where('reminder_stage', 'to_institution');
-        if ((clone $q)->where('status', 'pending')->exists()) {
-            return false;
+        $hari = ($hari ?? today())->copy()->startOfDay();
+        $jatuhTempo = $t->due_date->copy()->startOfDay();
+        if ($hari->lt($jatuhTempo)) {
+            return $jatuhTempo;
         }
-        $terakhir = (clone $q)->where('status', '!=', 'cancelled')->orderByDesc('scheduled_date')->orderByDesc('id')->first();
-        if (! $terakhir) {
-            return true;
-        }
-        $kapan = ($terakhir->sent_at ?? $terakhir->scheduled_date)->copy()->startOfDay();
 
-        return $t->due_date->lt(today()) && $kapan->lte(today()->subDays(self::HARI_TINDAK_LANJUT));
+        return $jatuhTempo->addDays((intdiv((int) $jatuhTempo->diffInDays($hari), self::HARI_TINDAK_LANJUT) + 1) * self::HARI_TINDAK_LANJUT);
     }
 
-    public function buatPengingatInstansi(Invoice|BillingStatement $t, ?CarbonInterface $tanggal = null): BillingReminder
+    /**
+     * Pengingat berikutnya untuk tagihan yang masih ditunggu pembayarannya, bila belum ada yang pending.
+     * Pertama (belum pernah ada pengingat): jatuh tempo − hariSebelum, sudah lewat = hari ini; sesudahnya slotBerikutnya.
+     */
+    public static function jadwalkan(Invoice|BillingStatement $t): ?BillingReminder
+    {
+        $t = $t->fresh();
+        $dipantau = $t && $t->due_date && in_array($t->status, ['issued', 'partially_paid', 'overdue'], true) && self::sisa($t) > 0
+            && ($t instanceof BillingStatement || ($t->payment_term === 'credit' && $t->institution_id && ! $t->billing_statement_id));
+        if (! $dipantau) {
+            return null;
+        }
+        $q = BillingReminder::where(self::sasaran($t))->where('reminder_stage', 'to_institution')->where('channel', '!=', 'letter');
+        if ((clone $q)->where('status', 'pending')->exists()) {
+            return null;
+        }
+        $tanggal = $q->exists() ? self::slotBerikutnya($t) : $t->due_date->copy()->subDays(self::hariSebelum())->max(today());
+
+        return self::buatPengingatInstansi($t, $tanggal);
+    }
+
+    public static function buatPengingatInstansi(Invoice|BillingStatement $t, ?CarbonInterface $tanggal = null): BillingReminder
     {
         $t->loadMissing('institution.primaryContact');
         $tujuan = TagihanBulananService::penerima($t->institution);
@@ -166,19 +191,24 @@ class PengingatPenagihan
             return $ada;
         }
 
-        return $this->buatPengingatInstansi($t);
+        return self::buatPengingatInstansi($t);
     }
 
     /** Pesan pengingat untuk instansi (dipakai juga untuk pratinjau). */
     public function teks(Invoice|BillingStatement $t): string
     {
         $t->loadMissing('institution.primaryContact');
-        $lewat = $t->due_date->lt(today());
+        $jatuhTempo = $t->due_date->copy()->startOfDay();
+        $keadaan = match (true) {
+            $jatuhTempo->isSameDay(today()) => ' yang jatuh tempo hari ini.',
+            $jatuhTempo->lt(today()) => ' yang telah lewat jatuh tempo.',
+            default => ' yang akan jatuh tempo.',
+        };
         $instansi = $t->institution->name;
 
         return PesanWa::judul('Pengingat tagihan', self::nomor($t))
             ->sapaInstansi($t->institution->primaryContact?->full_name, $instansi, 'kami mengingatkan tagihan '.config('wisma.nama').' atas nama '
-                .TeksWa::aman($instansi).($lewat ? ' yang telah lewat jatuh tempo.' : ' yang akan jatuh tempo.'))
+                .TeksWa::aman($instansi).$keadaan)
             ->bagian('Rincian', [
                 'Nomor tagihan' => self::nomor($t),
                 'Sisa tagihan' => PesanWa::rp(self::sisa($t)),
@@ -249,6 +279,7 @@ class PengingatPenagihan
             $b->update(['status' => $ok ? 'sent' : 'failed', 'sent_at' => $ok ? now() : null]);
             $hasil[$b->channel] = $ok;
         }
+        self::jadwalkan($t);
 
         return $hasil;
     }
@@ -270,6 +301,7 @@ class PengingatPenagihan
             throw ValidationException::withMessages(['kanal' => 'Pengingat ini sudah diproses.']);
         }
         $p->update(['status' => 'cancelled']);
+        self::jadwalkan($p->tagihan());
     }
 
     /** Surat tagihan resmi (dicetak dan dikirim manual) untuk tagihan di atas ambang. */
@@ -287,15 +319,15 @@ class PengingatPenagihan
         ]);
     }
 
-    /** Ringkasan ke semua Manager. @return array{email: bool, whatsapp: bool} */
+    /** Ringkasan ke semua Manager: tagihan yang hari ini mendapat pengingat baru. @return array{email: bool, whatsapp: bool} */
     public function kirimRingkasan(Collection $tagihan): array
     {
         $daftar = $tagihan->map(fn ($t) => self::nomor($t).' '.TeksWa::aman($t->institution->name).': '.PesanWa::rp(self::sisa($t))
             .', jatuh tempo '.PesanWa::tanggal($t->due_date))->values();
-        $judul = $daftar->count().' tagihan instansi menjelang jatuh tempo';
+        $judul = $daftar->count().' pengingat tagihan instansi menunggu diperiksa';
         $url = route('staf.keuangan.pengingat');
         $teks = PesanWa::judul('Pengingat penagihan', PesanWa::tanggal(today()))
-            ->pembuka($daftar->count().' tagihan instansi menjelang atau sudah lewat jatuh tempo.')
+            ->pembuka($daftar->count().' pengingat tagihan instansi menunggu diperiksa sebelum dikirim.')
             ->daftar('Daftar tagihan', $daftar)
             ->paragraf('Periksa lalu kirim pengingat ke instansi dari menu Pengingat Penagihan.')
             ->tautan('Periksa', $url)

@@ -92,7 +92,7 @@ class BagikanEmailTest extends TestCase
                 && ! str_contains($teks, 'Kode kamar') && ! str_contains($html, (string) $r->access_token)
                 && str_contains($teks, 'Lihat detail reservasi') && str_contains($html, '/lihat?signature=')
                 && str_contains($teks, 'Resepsionis 24 jam · Telepon/WhatsApp 0822-9222-4111')
-                && str_contains($teks, 'Jln. Soekarno Hatta No. 17, Malili, Luwu Timur, Sulawesi Selatan')
+                && str_contains($teks, 'Jl. Soekarno Hatta No. 17, Malili, Luwu Timur, Sulawesi Selatan')
                 // Bagikan: tanpa pembayaran, harga, dan batas ubah/batal
                 && $m->pembayaran() === null && ! str_contains($teks, 'Pembayaran') && ! str_contains($teks, 'Rp')
                 && ! str_contains($teks, 'Ubah atau batal')

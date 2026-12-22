@@ -73,7 +73,7 @@ class DashboardKerjaTest extends TestCase
         $harap = [
             // Pengembalian dana diproses Manager saja: butir refund tidak untuk FO
             'fo' => ['kedatangan', 'datang-terlambat', 'belum-check-in', 'keberangkatan', 'lewat-check-out', 'uang-muka', 'laundry-baru'],
-            'manager' => ['refund', 'pengajuan-instansi', 'pengajuan-lewat', 'belum-check-in', 'instansi-uang-muka', 'kamar-pengganti', 'pengajuan-aula', 'pengingat', 'piutang-lewat', 'piutang-segera', 'kerusakan',
+            'manager' => ['refund', 'pengajuan-instansi', 'pengajuan-lewat', 'belum-check-in', 'instansi-uang-muka', 'kamar-pengganti', 'pengajuan-aula', 'tagihan-terbit', 'pengingat', 'piutang-lewat', 'piutang-segera', 'kerusakan',
                 'jalur-cepat', 'perawatan-lewat', 'perawatan', 'prioritas', 'ketersediaan', 'pembagian'],
             'hk' => ['tugas-saya', 'laundry-proses'],
             'fnb' => ['antrean', 'terjadwal', 'menu-habis', 'acara-aula'],

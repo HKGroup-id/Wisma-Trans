@@ -7,6 +7,8 @@ use App\Models\Institution;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\Reservation;
+use App\Models\User;
+use App\Services\Notifikasi\NotifikasiManager;
 use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Services\Reservasi\FolioService;
 use App\Services\Reservasi\ReservasiService;
@@ -15,13 +17,15 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use Throwable;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Piutang instansi. "Tagihan" = nota kredit instansi yang belum masuk tagihan bulanan, atau tagihan bulanan (statement).
  * Keduanya diringkas dalam bentuk yang sama. Juga tugas harian penagihan, semuanya idempoten dan menyusul
- * bila penjadwal sempat tidak berjalan: status overdue, nota sewa aula instansi, dan nota periode menginap panjang.
+ * bila penjadwal sempat tidak berjalan: status overdue dan nota periode menginap panjang (tagihan bulanan).
+ *
+ * Nota jatuh tempo setelah check-out dibuat saat check-out berstatus open tanpa jatuh tempo ("menunggu diterbitkan"):
+ * tidak ikut overdue dan pengingat, dan baru dikirim ke instansi setelah Manager menekan Terbitkan (terbitkanNota).
  */
 class PiutangService
 {
@@ -203,22 +207,21 @@ class PiutangService
         return 'malam ke-'.$ke($mulai).'–'.$ke($akhir);
     }
 
-    /** Reservasi instansi yang menginap ditagih per periode: tagihan bulanan dengan tanggal tagih, atau jatuh tempo > 30 malam. */
+    /**
+     * Reservasi instansi yang menginap ditagih per periode selama menginap: hanya tagihan bulanan dengan tanggal tagih.
+     * Jatuh tempo setelah check-out ditagih sekali saat check-out (nota per 30 malam dihentikan; nota periode yang
+     * pernah terbit tetap, dan check-out hanya menagih malam sesudahnya lewat FolioService::awalBelumDitagih).
+     */
     public static function ditagihPerPeriode(Reservation $r): bool
     {
-        return match (FolioService::skemaTagih($r)) {
-            'monthly_fixed_date' => (bool) $r->institution?->billing_day,
-            'due_after_checkout' => $r->masuk() && $r->keluar() && (int) $r->masuk()->diffInDays($r->keluar()) > self::MALAM_PER_PERIODE,
-            default => false,
-        };
+        return FolioService::skemaTagih($r) === 'monthly_fixed_date' && (bool) $r->institution?->billing_day;
     }
 
     /**
-     * Nota periode menginap panjang instansi: untuk reservasi yang masih menginap, setiap periode yang sudah berakhir
-     * (period_end < hari ini) dan belum bernota dibuatkan nota kredit berisi malam dalam periode itu saja.
-     * Tagihan bulanan memakai periode tanggal tagih (tanpa jatuh tempo; masuk draft tagihan bulanan). Jatuh tempo setelah
-     * check-out yang menginap lebih dari 30 malam ditagih per 30 malam: jatuh tempo = terbit + due_days, dan nota dikirim
-     * ke narahubung instansi. Reservasi yang sudah check-out tidak diproses, karena check-out sudah menagih sisa malamnya.
+     * Nota periode menginap panjang instansi tagihan bulanan: untuk reservasi yang masih menginap, setiap periode tanggal
+     * tagih yang sudah berakhir (period_end < hari ini) dan belum bernota dibuatkan nota kredit berisi malam dalam periode
+     * itu saja (tanpa jatuh tempo; masuk draft tagihan bulanan). Reservasi yang sudah check-out tidak diproses, karena
+     * check-out sudah menagih sisa malamnya.
      */
     public function notaPeriode(): int
     {
@@ -228,27 +231,14 @@ class PiutangService
             ->each(function (Reservation $r) use (&$n) {
                 $p = self::periodeMenginap($r, $r->masuk());
                 while ($p && $p['akhir']->lt(today())) {
-                    if ($nota = $this->buatNotaPeriode($r, $p)) {
+                    if ($this->buatNotaPeriode($r, $p)) {
                         $n++;
-                        if ($nota->due_date !== null) {
-                            $this->kirimNotaPeriode($nota);
-                        }
                     }
                     $p = self::periodeMenginap($r, $p['akhir']->addDay());
                 }
             });
 
         return $n;
-    }
-
-    /** Nota periode jatuh tempo dikirim ke narahubung instansi lewat pengiriman nota yang sama dengan kirim ulang nota. */
-    private function kirimNotaPeriode(Invoice $nota): void
-    {
-        try {
-            app(NotifikasiReservasi::class)->kirimNota($nota);
-        } catch (Throwable $e) {
-            Log::warning('Nota periode menginap gagal dikirim', ['nota' => $nota->invoice_number, 'pesan' => $e->getMessage()]);
-        }
     }
 
     private function buatNotaPeriode(Reservation $r, array $p): ?Invoice
@@ -266,7 +256,6 @@ class PiutangService
             if ($malam === 0) {
                 return null;
             }
-            $jatuhTempo = FolioService::skemaTagih($r) === 'due_after_checkout';
             $rentang = $p['mulai']->translatedFormat('j M').' – '.$p['akhir']->translatedFormat('j M Y');
             $nota = Invoice::create([
                 'invoice_number' => Nomor::nota(),
@@ -278,11 +267,9 @@ class PiutangService
                 'issue_date' => today()->toDateString(),
                 'period_start' => $p['mulai']->toDateString(),
                 'period_end' => $p['akhir']->toDateString(),
-                'due_date' => $jatuhTempo ? today()->addDays(TagihanBulananService::hariJatuhTempo($r->institution))->toDateString() : null,
+                'due_date' => null,
                 'status' => 'issued',
-                'note' => $jatuhTempo
-                    ? 'Menginap '.$r->reservation_code.' '.self::teksMalamKe($r, $p['mulai'], $p['akhir']).' ('.$rentang.')'
-                    : 'Menginap '.$r->reservation_code.' periode '.$rentang,
+                'note' => 'Menginap '.$r->reservation_code.' periode '.$rentang,
             ]);
 
             $nota = $this->nota->susunKamar($nota, $r, $p['mulai'], $p['akhir']);
@@ -291,6 +278,70 @@ class PiutangService
 
             return $nota->fresh();
         });
+    }
+
+    /* ======================== Nota jatuh tempo setelah check-out ======================== */
+
+    /** Nota kredit instansi dari check-out yang belum diterbitkan Manager (status open, tanpa jatuh tempo). */
+    public static function menungguTerbit(Invoice $n): bool
+    {
+        return $n->status === 'open' && $n->payment_term === 'credit' && $n->institution_id !== null && $n->billing_statement_id === null;
+    }
+
+    /** Kueri nota menunggu diterbitkan, terlama dulu. */
+    public static function notaMenungguTerbit()
+    {
+        return Invoice::where('status', 'open')->where('payment_term', 'credit')->whereNotNull('institution_id')
+            ->whereNull('billing_statement_id')->orderBy('id');
+    }
+
+    /**
+     * Terbitkan dan kirim (Manager): status issued (atau dibayar sebagian bila ada uang muka), tanggal terbit hari ini,
+     * jatuh tempo = hari ini + TagihanBulananService::hariJatuhTempo (bawaan 14), pengingat pertama dijadwalkan
+     * (PengingatPenagihan::jadwalkan), lalu nota dikirim ke instansi.
+     *
+     * @return array{kanal: list<string>, tujuan: string}
+     */
+    public function terbitkanNota(Invoice $n, User $oleh): array
+    {
+        $n = DB::transaction(function () use ($n, $oleh) {
+            $n = Invoice::with('institution', 'reservation')->whereKey($n->id)->lockForUpdate()->first();
+            if (! $n || ! self::menungguTerbit($n)) {
+                throw ValidationException::withMessages(['nota' => 'Nota ini tidak sedang menunggu diterbitkan.']);
+            }
+            if ($n->reservation?->status === 'checked_in') {
+                throw ValidationException::withMessages(['nota' => 'Tamu masih menginap. Terbitkan setelah kamar terakhir check-out.']);
+            }
+            $n->fill([
+                'status' => 'issued',
+                'issue_date' => today()->toDateString(),
+                'due_date' => today()->addDays(TagihanBulananService::hariJatuhTempo($n->institution))->toDateString(),
+                'issued_by' => $oleh->id,
+            ]);
+            $n = $this->nota->hitungUlang($n);
+            app(ReservasiService::class)->catat($n->reservation, $n->reservation->status, $oleh,
+                'Nota '.$n->invoice_number.' diterbitkan ke '.$n->institution->name.', jatuh tempo '.$n->due_date->translatedFormat('j M Y'));
+
+            return $n;
+        });
+        PengingatPenagihan::jadwalkan($n);
+
+        return app(NotifikasiReservasi::class)->kirimNota($n);
+    }
+
+    /** Setelah check-out terakhir: Manager diberi tahu nota jatuh tempo setelah check-out yang menunggu diterbitkan. */
+    public function kabariMenungguTerbit(Reservation $r): void
+    {
+        $nota = $r->invoices()->with('institution')->where('status', 'open')->where('payment_term', 'credit')
+            ->whereNotNull('institution_id')->whereNull('billing_statement_id')->get();
+        if ($nota->isNotEmpty()) {
+            app(NotifikasiManager::class)->tagihanMenungguTerbit($nota->map(fn (Invoice $n) => [
+                'nomor' => $n->invoice_number,
+                'instansi' => $n->institution->name,
+                'total' => (float) $n->total_amount,
+                'url' => route('staf.keuangan.nota', ['lihat' => $n->id]),
+            ])->values()->all());
+        }
     }
 
     /**

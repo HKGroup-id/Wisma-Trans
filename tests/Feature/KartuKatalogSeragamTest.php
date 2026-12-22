@@ -47,8 +47,8 @@ class KartuKatalogSeragamTest extends TestCase
 
         // Kartu penanda cocok tetap bergaris biru tebal
         $html = $this->cari('2-0');
-        $this->assertStringContainsString('border-2 border-aksen-700', $this->kartu($html, 'STD'));
-        $this->assertStringNotContainsString('border-2 border-aksen-700', $this->kartu($html, 'VIP'));
+        $this->assertStringContainsString('border-2 border-[#1F9D36]', $this->kartu($html, 'STD'));
+        $this->assertStringNotContainsString('border-2 border-[#1F9D36]', $this->kartu($html, 'VIP'));
     }
 
     public function test_KS02_kartu_tidak_muat_satu_kamar_tampil_normal_dan_habis_bertanda_teks(): void

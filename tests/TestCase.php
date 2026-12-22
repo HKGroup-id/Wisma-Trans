@@ -8,6 +8,7 @@ use App\Models\Reservation;
 use App\Models\User;
 use App\Services\Keuangan\PembayaranService;
 use App\Services\Reservasi\FolioService;
+use App\Services\Reservasi\ReservasiService;
 use App\Support\Phone;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
@@ -172,6 +173,23 @@ abstract class TestCase extends BaseTestCase
         }
 
         return $r->fresh();
+    }
+
+    /**
+     * Setujui pengajuan instansi seperti persetujuan sebelum aturan skema menurut lama menginap
+     * (Institution::MALAM_TAGIHAN_BULANAN): bila skema bawaan instansi tidak boleh untuk lama menginap itu, disetujui dengan
+     * skema yang boleh lalu dikembalikan ke skema bawaan (data lama). Untuk tes alur tagihan dan check-out.
+     */
+    protected function setujuiInstansi(Reservation $r, Institution $i, array $kamar, string $skemaLayanan = 'satu_nota'): void
+    {
+        $r->loadMissing('request');
+        $malam = $r->request->malam();
+        $lama = Institution::pesanSkemaMalam((string) $i->default_billing_scheme, $malam) !== null;
+        $manager = User::whereHas('roles', fn ($q) => $q->where('code', 'manager'))->firstOrFail();
+        app(ReservasiService::class)->setujui($r, $i, $kamar, $lama ? Institution::skemaUntukMalam($malam)[0] : null, $skemaLayanan, null, $manager);
+        if ($lama) {
+            $r->update(['billing_scheme' => null]);
+        }
     }
 
     /** Pengaman: RefreshDatabase mengosongkan database, jadi tes hanya boleh jalan di database berakhiran _test. */

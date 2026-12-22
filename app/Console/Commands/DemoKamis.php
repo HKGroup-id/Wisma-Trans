@@ -25,6 +25,7 @@ use App\Services\Kamar\RoomStatusService;
 use App\Services\Keuangan\PembayaranMidtrans;
 use App\Services\Keuangan\PembayaranService;
 use App\Services\Keuangan\PengingatPenagihan;
+use App\Services\Keuangan\PiutangService;
 use App\Services\Keuangan\TagihanBulananService;
 use App\Services\Layanan\AulaService;
 use App\Services\Layanan\LaundryService;
@@ -291,30 +292,38 @@ class DemoKamis extends Command
 
     private function bagianPiutang(Carbon $hari): void
     {
-        $lalu = $hari->copy()->subMonthNoOverflow()->startOfMonth();
         $vale = $this->instansi('VALE', 'PT Vale Indonesia (Demo)', 'monthly_fixed_date', 14);
         $sulsel = $this->instansi('SEJ', 'PT Sulawesi Sejahtera (Demo)', 'due_after_checkout', 7);
 
-        // Skema bulanan: dua rombongan menginap dan selesai bulan lalu, nota kredit siap disusun menjadi tagihan bulanan.
-        // Rombongan menginap 8 malam: uang muka instansi = biaya 7 malam pertama, jadi tersisa satu malam sebagai piutang
-        $v1 = $this->menginapInstansi($vale, 'Hendra Vale', $lalu->copy()->addDays(5), $lalu->copy()->addDays(13), 2);
-        $v2 = $this->menginapInstansi($vale, 'Hendra Vale', $lalu->copy()->addDays(15), $lalu->copy()->addDays(23), 1);
+        // Skema bulanan (hanya untuk menginap lebih dari Institution::MALAM_TAGIHAN_BULANAN malam): dua rombongan menginap
+        // 32 malam dan check-out bulan lalu, nota kredit masuk draft tagihan bulanan (uang muka 7 malam pertama sudah dikurangkan)
+        $lalu = $hari->copy()->subMonthNoOverflow()->startOfMonth();
+        $malamVale = Institution::MALAM_TAGIHAN_BULANAN + 2;
+        $v1 = $this->menginapInstansi($vale, 'Hendra Vale', $lalu->copy()->addDays(13 - $malamVale), $lalu->copy()->addDays(13), 2);
+        $v2 = $this->menginapInstansi($vale, 'Hendra Vale', $lalu->copy()->addDays(23 - $malamVale), $lalu->copy()->addDays(23), 1);
 
         // Jatuh tempo setelah check-out (7 hari): lewat 5 hari, jatuh tempo 3 hari lagi, dan satu yang dibayar sebagian
         // (8 malam supaya ada sisa setelah uang muka 7 malam pertama; tanggal keluar dan jatuh tempo tetap)
         $lewat = $this->menginapInstansi($sulsel, 'Sari Sejahtera', $hari->copy()->subDays(20), $hari->copy()->subDays(12), 1);
         $segera = $this->menginapInstansi($sulsel, 'Sari Sejahtera', $hari->copy()->subDays(12), $hari->copy()->subDays(4), 1);
         $sebagian = $this->menginapInstansi($sulsel, 'Sari Sejahtera', $hari->copy()->subDays(11), $hari->copy()->subDays(3), 1);
+        // Manager menerbitkan nota jatuh tempo setelah check-out pada hari check-out (jatuh tempo = terbit + 7 hari)
+        foreach ([$lewat, $segera, $sebagian] as $r) {
+            WaktuDemo::pada($r->keluar()->copy()->setTime(13, 0), fn () => app(PiutangService::class)
+                ->terbitkanNota(app(FolioService::class)->notaMenginap($r->fresh()), $this->manager));
+        }
         $notaSebagian = $sebagian->fresh()->stayInvoice;
         WaktuDemo::pada($hari->copy()->subDays(2)->setTime(10, 0), fn () => app(PembayaranService::class)
             ->catatManual($notaSebagian, round($notaSebagian->sisa() / 2), 'bank_transfer', 'settlement', $this->fo, self::PENANDA.': pembayaran sebagian instansi'));
 
         // Pengingat penagihan seperti penjadwal harian
         $pengingat = app(PengingatPenagihan::class)->jalankan();
-        $siap = app(TagihanBulananService::class)->notaSiap($vale, $lalu->copy()->endOfMonth())->count();
+        // Nota kredit bulanan disusun ke draft tagihan bulanan saat check-out (TagihanBulananService::susunSaatCheckOut)
+        $siap = Invoice::where('institution_id', $vale->id)->where('payment_term', 'credit')->where('status', '!=', 'cancelled')
+            ->where(fn ($q) => $q->whereNull('billing_statement_id')->orWhereHas('billingStatement', fn ($s) => $s->where('status', 'draft')))->count();
         $nota = fn (Reservation $r) => $r->fresh()->stayInvoice?->invoice_number;
         $this->catat('d6b', 'Piutang dan tagihan bulanan',
-            "{$vale->name}: {$v1->reservation_code}, {$v2->reservation_code} ({$siap} nota siap ditagih bulan ".$lalu->translatedFormat('F').') · '
+            "{$vale->name}: {$v1->reservation_code}, {$v2->reservation_code} ({$siap} nota di draft tagihan bulanan) · "
             ."{$sulsel->name}: lewat jatuh tempo {$nota($lewat)}, jatuh tempo 3 hari {$nota($segera)}, sebagian {$nota($sebagian)}"
             .(is_array($pengingat) ? ' · pengingat dijalankan' : ''), 'Keuangan › Piutang, Tagihan bulanan, Pengingat');
     }

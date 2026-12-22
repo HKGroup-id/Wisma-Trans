@@ -5,6 +5,7 @@ namespace App\Services\Dashboard;
 use App\Enums\RoomStatus;
 use App\Http\Controllers\Staf\Admin\MasterController;
 use App\Models\BillingReminder;
+use App\Models\BillingStatement;
 use App\Models\CleaningPriorityBatch;
 use App\Models\FacilityUnit;
 use App\Models\Hall;
@@ -243,8 +244,10 @@ class DaftarKerja
             $user->can('approve-halls') ? self::butir('pengajuan-aula', ['tamu', 'gedung'], 'Pengajuan aula menunggu persetujuan', $n = HallBooking::where('status', 'pending')->count(),
                 $n ? HallBooking::where('status', 'pending')->where('created_at', '<=', now()->subHours(AulaService::JAM_PENGINGAT))->count().' menunggu lebih dari 24 jam (batas keputusan 3×24 jam)' : 'Tidak ada pengajuan aula',
                 route('staf.aula-pemesanan'), 'kuning') : null,
+            // Draft tagihan bulanan + nota jatuh tempo setelah check-out yang belum diterbitkan; hilang setelah diterbitkan/dibatalkan
+            $user->can('manage-receivables') ? self::butirMenungguTerbit() : null,
             $user->can('manage-receivables') ? self::butir('pengingat', ['staf', 'keuangan'], 'Pengingat penagihan menunggu diperiksa',
-                BillingReminder::where('reminder_stage', 'to_institution')->where('status', 'pending')->count(),
+                BillingReminder::where('reminder_stage', 'to_institution')->where('status', 'pending')->whereDate('scheduled_date', '<=', today())->count(),
                 'Periksa isi pengingat sebelum dikirim ke instansi', route('staf.keuangan.pengingat'), 'kuning') : null,
             $user->can('manage-receivables') ? self::butir('piutang-lewat', ['staf', 'keuangan'], 'Piutang lewat jatuh tempo', $lewat->count(),
                 $lewat->isNotEmpty() ? FolioService::rp($lewat->sum('sisa')).' belum dibayar' : 'Tidak ada tagihan yang lewat jatuh tempo',
@@ -352,6 +355,18 @@ class DaftarKerja
 
         return self::butir('refund', ['tamu', 'dompet'], 'Perlu pengembalian dana', PembayaranMidtrans::jumlahPerluRefund($user),
             'Kembalikan dana tamu secara manual, lalu catat', route('staf.keuangan.pembayaran', ['tab' => 'refund']), 'kuning');
+    }
+
+    /** Tagihan instansi yang belum dikirim ke instansi karena menunggu Manager menekan Terbitkan. */
+    private static function butirMenungguTerbit(): array
+    {
+        $draft = BillingStatement::where('status', 'draft')->count();
+        $nota = PiutangService::notaMenungguTerbit()->count();
+        $ket = collect([$draft ? $draft.' draft tagihan bulanan' : null, $nota ? $nota.' nota jatuh tempo setelah check-out' : null])->filter();
+
+        return self::butir('tagihan-terbit', ['staf', 'keuangan'], 'Tagihan instansi menunggu diterbitkan', $draft + $nota,
+            $ket->isEmpty() ? 'Semua tagihan instansi sudah diterbitkan' : $ket->join(' · ').'. Periksa, lalu Terbitkan dan kirim',
+            route('staf.keuangan.tagihan-bulanan', $draft ? ['status' => 'draft'] : []), 'kuning');
     }
 
     /**

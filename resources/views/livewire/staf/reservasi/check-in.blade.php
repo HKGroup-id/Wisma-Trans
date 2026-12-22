@@ -455,7 +455,7 @@
     </div>
     <div class="mb-4 flex flex-wrap items-start gap-3">
         {{-- Kolom cari: kode reservasi, nama pemesan/tamu, nomor HP, kode bukti instansi, atau URL QR reservasi (CheckIn::updatedCari) --}}
-        <div class="min-w-0 flex-[1_1_260px] sm:max-w-[480px]" x-data="pindaiQr" @keydown.escape.window="buka && tutup()">
+        <div class="min-w-0 flex-[1_1_340px] sm:max-w-[600px]" x-data="pindaiQr" @keydown.escape.window="buka && tutup()">
             <div class="flex gap-2">
                 <label class="relative block min-w-0 flex-1">
                     <span class="sr-only">Cari reservasi</span>
@@ -670,7 +670,9 @@
                                 @elseif ($sisa <= 0)
                                     <span class="wt-lencana bg-[rgba(92,158,103,.16)] text-status-available">Lunas</span>
                                 @else
-                                    <span class="wt-lencana bg-[rgba(232,172,69,.2)] tabular-nums text-[#7A520C]">{{ $uangMukaKartu > 0 ? 'Uang muka '.$rp($uangMukaKartu).' · sisa '.$rp($sisa) : 'Sisa '.$rp($sisa) }}</span>
+                                    {{-- Sisa sebagai lencana, uang muka di baris kecil supaya tidak melewati kartu --}}
+                                    <span class="wt-lencana bg-[rgba(232,172,69,.2)] tabular-nums text-[#7A520C]">Sisa {{ $rp($sisa) }}</span>
+                                    @if ($uangMukaKartu > 0)<span class="mt-1 block text-[11px] leading-snug tabular-nums text-ink-500">Uang muka {{ $rp($uangMukaKartu) }} dibayar</span>@endif
                                 @endif
                             </dd>
                         </div>

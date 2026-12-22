@@ -76,6 +76,26 @@ class PengajuanInstansi extends Component
     #[Url(except: 'menunggu')]
     public string $tab = 'menunggu';
 
+    /** Cari kode, instansi (terdaftar atau tulisan pemohon), nama atau HP pemohon; berlaku di kedua tab */
+    #[Url(except: '')]
+    public string $cari = '';
+
+    /** Saring status di tab Sudah terkonfirmasi (Reservation::STATUS selain waiting_approval) */
+    #[Url(except: '')]
+    public string $status = '';
+
+    /** Rentang tanggal menginap (Y-m-d): pengajuan yang menginapnya bersinggungan dengan rentang ini */
+    #[Url(except: '')]
+    public string $dari = '';
+
+    #[Url(except: '')]
+    public string $sampai = '';
+
+    public function resetSaringan(): void
+    {
+        $this->reset('cari', 'status', 'dari', 'sampai');
+    }
+
     #[Locked]
     public ?int $selectedId = null;
 
@@ -611,6 +631,41 @@ class PengajuanInstansi extends Component
      * Skema kredit boleh dipilih di panel (Institution::bolehKredit): instansi terverifikasi (atau ditandai terverifikasi di
      * tempat pada reservasi langsung) dan surat (terlampir di pengajuan, diunggah, atau dilihat di tempat).
      */
+    /** Lama menginap di panel: pengajuan, atau tanggal Reservasi instansi langsung; null bila tanggal belum lengkap. */
+    private function malamPanel(): ?int
+    {
+        if ($this->mode === 'langsung') {
+            $t = $this->tanggalLangsung();
+
+            return $t ? (int) $t[0]->diffInDays($t[1]) : null;
+        }
+        $pengajuan = $this->selectedId ? Reservation::with('request')->find($this->selectedId)?->request : null;
+
+        return $pengajuan ? $pengajuan->malam() : null;
+    }
+
+    /**
+     * Pilihan skema di panel: kredit hanya bila boleh (bolehKreditPanel), lalu menurut lama menginap
+     * (Institution::skemaUntukMalam). Skema terpilih yang tidak lagi boleh diganti bawaan instansi atau pilihan pertama.
+     */
+    private function pilihanSkema(bool $bolehKredit): array
+    {
+        $pilihan = $bolehKredit ? Institution::SKEMA : Arr::except(Institution::SKEMA, Institution::SKEMA_KREDIT);
+        $malam = $this->malamPanel();
+        if ($malam === null) {
+            return $pilihan;
+        }
+        $pilihan = Arr::only($pilihan, Institution::skemaUntukMalam($malam));
+        // Hanya skema yang tidak sesuai lama menginap yang diganti; kredit tanpa hak tetap ditolak saat disimpan (PESAN_KREDIT)
+        if ($pilihan !== [] && Institution::pesanSkemaMalam($this->skema, $malam)) {
+            $inst = ctype_digit($this->instansi) ? Institution::find((int) $this->instansi) : null;
+            $this->skema = isset($pilihan[$inst?->default_billing_scheme]) ? $inst->default_billing_scheme : array_key_first($pilihan);
+            $this->isiTagihanInstansi($inst);
+        }
+
+        return $pilihan;
+    }
+
     private function bolehKreditPanel(?Institution $inst = null): bool
     {
         $inst ??= ctype_digit($this->instansi) ? Institution::find((int) $this->instansi) : null;
@@ -1189,9 +1244,25 @@ class PengajuanInstansi extends Component
 
     public function render(): View
     {
+        $kata = trim($this->cari);
+        $angka = preg_replace('/\D/', '', $kata);
+        $tanggal = fn ($v) => rescue(fn () => $v !== '' ? CarbonImmutable::createFromFormat('!Y-m-d', $v) : null, null, false);
+        $dari = $tanggal($this->dari);
+        $sampai = $tanggal($this->sampai);
         $daftar = Reservation::query()
             ->with(['customer.institution', 'institution', 'request', 'rooms.room', 'logs'])
             ->whereHas('request')
+            ->when($kata !== '', fn ($q) => $q->where(fn ($q) => $q->where('reservation_code', 'like', "%{$kata}%")
+                ->orWhere('special_request', 'like', "%Instansi: %{$kata}%")
+                ->orWhereHas('institution', fn ($i) => $i->where('name', 'like', "%{$kata}%"))
+                ->orWhereHas('customer', fn ($c) => $c->where('full_name', 'like', "%{$kata}%")
+                    ->when(strlen($angka) >= 4, fn ($c) => $c->orWhere('phone', 'like', "%{$angka}%")))))
+            ->when($this->tab !== 'menunggu' && $this->status !== 'waiting_approval' && isset(Reservation::STATUS[$this->status]),
+                fn ($q) => $q->where('status', $this->status))
+            // Menginap bersinggungan dengan rentang: masuk <= sampai dan keluar > dari (tanggal pengajuan)
+            ->when($dari || $sampai, fn ($q) => $q->whereHas('request', fn ($w) => $w
+                ->when($sampai, fn ($w) => $w->whereDate('check_in_date', '<=', $sampai->toDateString()))
+                ->when($dari, fn ($w) => $w->whereDate('check_out_date', '>', $dari->toDateString()))))
             // Menunggu: yang paling lama menunggu di atas (batas proses ReservasiService::JAM_PROSES_PENGAJUAN)
             ->when($this->tab === 'menunggu', fn ($q) => $q->where('status', 'waiting_approval')->orderBy('created_at')->orderBy('id'),
                 fn ($q) => $q->where('status', '!=', 'waiting_approval')->orderByDesc('id')->limit(50))
@@ -1328,7 +1399,9 @@ class PengajuanInstansi extends Component
                 'pemohon' => $r?->customer?->full_name ?? 'pemohon',
             ] : null,
             // Skema kredit hanya bila Institution::bolehKredit; selain itu pilihan kredit tidak ditawarkan (alasan di bawahnya)
-            'bolehKredit' => $setuju && $this->bolehKreditPanel(),
+            'bolehKredit' => $bolehKredit = $setuju && $this->bolehKreditPanel(),
+            'pilihanSkema' => $setuju ? $this->pilihanSkema($bolehKredit) : [],
+            'pesanSkemaMalam' => $malam > Institution::MALAM_TAGIHAN_BULANAN ? Institution::pesanSkemaMalam('upfront', $malam) : null,
             'picBelum' => $picBelum,
             'caraKonfirmasiPic' => Arr::except(VerifikasiInstansi::CARA_KONFIRMASI, ['ditempat']),
             'jumlahMenunggu' => Reservation::where('status', 'waiting_approval')->whereHas('request')->count(),

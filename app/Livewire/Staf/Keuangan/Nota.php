@@ -13,6 +13,8 @@ use App\Services\Keuangan\KoreksiNota;
 use App\Services\Keuangan\NotaPdf;
 use App\Services\Keuangan\PembayaranMidtrans;
 use App\Services\Keuangan\PembayaranService;
+use App\Services\Keuangan\PengingatPenagihan;
+use App\Services\Keuangan\PiutangService;
 use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Services\Reservasi\FolioService;
 use Illuminate\Database\Eloquent\Builder;
@@ -292,6 +294,12 @@ class Nota extends Component
     {
         $n = $this->terpilih();
         $this->izinkanBayar($n);
+        // Nota instansi yang belum diterbitkan baru dikirim lewat Terbitkan dan kirim
+        if (PiutangService::menungguTerbit($n)) {
+            $this->dispatch('toast', teks: 'Nota ini belum diterbitkan. Tekan Terbitkan dan kirim.', peringatan: true);
+
+            return;
+        }
         // Klik ganda: nota yang sama tidak dikirim dua kali dalam 10 detik
         if (! Cache::add('kirim-ulang-nota:'.$n->id, true, 10)) {
             $this->dispatch('toast', teks: 'Nota ini baru saja dikirim.', peringatan: true);
@@ -304,6 +312,31 @@ class Nota extends Component
             ? ($n->institution_id ? 'Instansi dan narahubungnya tidak punya WhatsApp atau email yang bisa dihubungi.' : 'Pelanggan tidak punya WhatsApp atau email yang bisa dihubungi.')
             : 'Nota dikirim ke '.$hasil['tujuan'].'.',
             peringatan: $gagal);
+    }
+
+    /** Nota jatuh tempo setelah check-out: terbitkan (jatuh tempo dihitung dari hari ini) lalu kirim ke instansi. */
+    public function terbitkanNota(PiutangService $piutang): void
+    {
+        Gate::authorize('manage-receivables');
+        $n = $this->terpilih();
+        if (! Cache::add('terbitkan-nota:'.$n->id, true, 10)) {
+            return;
+        }
+        $hasil = $piutang->terbitkanNota($n, Auth::user());
+        $gagal = $hasil['kanal'] === [];
+        $this->dispatch('toast', teks: $gagal
+            ? 'Nota diterbitkan, tetapi belum terkirim: instansi dan narahubungnya tidak punya WhatsApp atau email.'
+            : 'Nota diterbitkan dan dikirim ke '.$hasil['tujuan'].'.', peringatan: $gagal);
+    }
+
+    /** Surat tagihan resmi nota instansi yang sudah diterbitkan (total di atas ambang). */
+    public function suratTerkirim(PengingatPenagihan $pengingat): void
+    {
+        Gate::authorize('manage-receivables');
+        $n = $this->terpilih();
+        abort_unless(PengingatPenagihan::suratBoleh($n), 404);
+        $pengingat->suratTerkirim($n, Auth::user());
+        $this->dispatch('toast', teks: 'Surat tagihan dicatat terkirim.');
     }
 
     public function simpanDiskon(KoreksiNota $koreksi): void
@@ -493,6 +526,8 @@ class Nota extends Component
             ],
             'bolehPengingat' => Gate::allows('manage-receivables'),
             'bolehPiutang' => Gate::allows('manage-receivables'),
+            'menungguTerbit' => $n !== null && PiutangService::menungguTerbit($n),
+            'suratTagihan' => $n !== null && Gate::allows('manage-receivables') && PengingatPenagihan::suratBoleh($n),
             'perHalamanAktif' => $per,
             'bolehRefund' => $bolehRefund = Gate::allows('process-refund'),
             'perluRefund' => $bolehRefund ? PembayaranMidtrans::jumlahPerluRefund(Auth::user()) : 0,

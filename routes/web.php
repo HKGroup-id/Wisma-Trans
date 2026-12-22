@@ -282,6 +282,8 @@ Route::prefix('staf')->name('staf.')->middleware('staf')->group(function () {
         Route::livewire('tagihan-bulanan', TagihanBulanan::class)->name('tagihan-bulanan');
         Route::livewire('pengingat-penagihan', PengingatPenagihanPage::class)->name('pengingat');
         Route::get('tagihan-bulanan/{tagihan}/pdf', [DokumenTagihanController::class, 'tagihanBulanan'])->name('tagihan-bulanan.pdf');
+        // Nota PDF yang sama dengan lampiran email pengingat (pratinjau di Pengingat Penagihan)
+        Route::get('nota/{nota}/pdf', [DokumenTagihanController::class, 'nota'])->whereNumber('nota')->name('nota.pdf');
         Route::get('surat-tagihan/{jenis}/{id}', [DokumenTagihanController::class, 'surat'])->whereIn('jenis', ['nota', 'bulanan'])->name('surat-tagihan');
     });
     Route::middleware('can:view-halls')->group(function () {

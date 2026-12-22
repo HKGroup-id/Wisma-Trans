@@ -78,7 +78,7 @@ class ReservasiService
         return $jam % 24 === 0 ? ($jam / 24).' × 24 jam' : $jam.' jam';
     }
 
-    /** Kotak info formulir pengajuan dan pesan "pengajuan diterima": pengajuan belum menahan kamar. */
+    /** Pesan "pengajuan diterima" (WA/email): pengajuan belum menahan kamar. */
     public static function teksBelumMenahanKamar(): string
     {
         return 'Pengajuan belum menahan kamar. Kamar baru ditahan setelah disetujui pengelola, paling lambat '.self::teksJamProses()
@@ -485,7 +485,7 @@ class ReservasiService
             $this->periksaSisa($tipe, $pesanan, $masuk, $keluar, baruSaja: true);
 
             // Kamar fisik per kamar yang dipesan, sesuai jenis kasur; tipe sudah dikunci sehingga pemesanan bersamaan antre.
-            // Kamar langganan pemesan (kamar terakhir kunjungan pribadi) diutamakan untuk kamar pertama bertipe dan berkasur sama
+            // Kamar langganan pemesan (kamar yang paling sering ditempati pada kunjungan pribadi) diutamakan untuk kamar pertama bertipe dan berkasur sama
             // bila kosong di semua malam; kamar berikutnya tetap nomor terkecil.
             $langganan = $pemesan->exists ? (app(ProfilPelanggan::class)->untuk($pemesan)['kamar'] ?? null) : null;
             $kamarFisik = [];
@@ -754,6 +754,10 @@ class ReservasiService
         // Tanpa hak penuh (instansi Baru, atau PIC belum dikonfirmasi) hanya sampai instansi_baru_max_nights malam
         if ($instansi->perluVerifikasiUntuk((int) $masuk->diffInDays($keluar), $pic)) {
             throw ValidationException::withMessages(['verifikasi' => $instansi->pesanHakPenuh($pic, Institution::pesanPerluVerifikasi())]);
+        }
+        // Skema mengikuti lama menginap (Institution::MALAM_TAGIHAN_BULANAN)
+        if ($pesan = Institution::pesanSkemaMalam($skemaTagih ?? $instansi->default_billing_scheme, (int) $masuk->diffInDays($keluar))) {
+            throw ValidationException::withMessages(['skema' => $pesan]);
         }
 
         $tipeKamar = Room::whereIn('id', array_map(fn ($k) => (int) $k['room_id'], $kamar))->pluck('room_type_id')->all();
@@ -1193,6 +1197,7 @@ class ReservasiService
         }
         $this->periksaTanggal($masuk, $keluar, $r->instansi() ? self::MAKS_MALAM_INSTANSI : self::MAKS_MALAM);
         $this->periksaBatasInstansiBaru($r, (int) $masuk->diffInDays($keluar), 'tanggal');
+        $this->periksaSkemaMalam($r, (int) $masuk->diffInDays($keluar), 'tanggal');
         if (! $olehStaf) {
             $this->periksaAturanTamu($r, $masuk, $keluar);
         }
@@ -1429,6 +1434,7 @@ class ReservasiService
         }
         $this->periksaTanggal($masuk, $keluar, self::MAKS_MALAM_INSTANSI);
         $this->periksaBatasInstansiBaru($r, (int) $masuk->diffInDays($keluar), 'tanggal');
+        $this->periksaSkemaMalam($r, (int) $masuk->diffInDays($keluar), 'tanggal');
         $ids = array_values(array_unique(array_map('intval', $kamar)));
         if ($ids === []) {
             throw ValidationException::withMessages(['kamar' => 'Pilih minimal satu kamar. Untuk membatalkan semua kamar, gunakan Batalkan.']);
@@ -2064,6 +2070,15 @@ class ReservasiService
         $pic = $r->customer;
         if ($instansi && $instansi->perluVerifikasiUntuk($malamBaru, $pic) && $malamBaru > $r->malamTerpanjang()) {
             throw ValidationException::withMessages([$kunci => $instansi->pesanHakPenuh($pic, Institution::pesanPerluVerifikasi())]);
+        }
+    }
+
+    /** Lama menginap diubah: skema penagihan instansi harus tetap sesuai (Institution::pesanSkemaMalam). */
+    private function periksaSkemaMalam(Reservation $r, int $malamBaru, string $kunci): void
+    {
+        $skema = FolioService::skemaTagih($r->loadMissing('institution'));
+        if ($skema && $malamBaru !== $r->malamTerpanjang() && $pesan = Institution::pesanSkemaMalam($skema, $malamBaru)) {
+            throw ValidationException::withMessages([$kunci => $pesan]);
         }
     }
 

@@ -97,7 +97,7 @@ class PenagihanInstansiTest extends TestCase
         $this->picOtomatisDikonfirmasi($i);
         $this->lampirkanSurat($r);
         $r->load('request');
-        $layanan->setujui($r, $i, [['room_id' => $this->kamar($kamar)->id, 'price' => 300000]], null, 'satu_nota', null, $this->akun('manager'));
+        $this->setujuiInstansi($r, $i, [['room_id' => $this->kamar($kamar)->id, 'price' => 300000]]);
         // Semua reservasi instansi membayar uang muka setelah disetujui
         $this->bayarUangMukaInstansi($r);
         $layanan->checkIn($r->fresh(), [], false, null, $this->akun('fo'), $r->fresh()->kodeBuktiMentah());
@@ -343,20 +343,22 @@ class PenagihanInstansiTest extends TestCase
         $internal = BillingReminder::where('reminder_stage', 'internal')->get();
         $this->assertEqualsCanonicalizing(['email', 'whatsapp'], $internal->pluck('channel')->all());
         $this->assertSame(['sent', 'sent'], $internal->pluck('status')->all());
-        Http::assertSent(fn (Request $q) => str_contains((string) $q['target'], '81100000002') && str_contains($q['message'], "\n1 tagihan instansi menjelang atau sudah lewat jatuh tempo.\n")
+        Http::assertSent(fn (Request $q) => str_contains((string) $q['target'], '81100000002') && str_contains($q['message'], "\n1 pengingat tagihan instansi menunggu diperiksa sebelum dikirim.\n")
             && str_starts_with($q['message'], '*PENGINGAT PENAGIHAN · Sel, 6 Okt 2026*')
             && str_contains($q['message'], "*DAFTAR TAGIHAN*\n- ".$n->invoice_number.' Dinas PU Luwu Timur: Rp12.400.000, jatuh tempo Jum, 9 Okt 2026')
             && str_contains($q['message'], "Periksa:\n".route('staf.keuangan.pengingat')));
         Notification::assertSentTo($this->akun('manager'), PesanReservasi::class);
-        $pending = BillingReminder::where('reminder_stage', 'to_institution')->sole();
+        $pending = BillingReminder::where('reminder_stage', 'to_institution')->whereDate('scheduled_date', '<=', today())->sole();
         $this->assertSame(['pending', $n->id, 'whatsapp'], [$pending->status, $pending->invoice_id, $pending->channel]);
+        // Nota kedua (jatuh tempo 30 Okt) sudah terjadwal H-3, belum perlu diperiksa
+        $this->assertSame('2026-10-27', BillingReminder::where('reminder_stage', 'to_institution')->where('invoice_id', '!=', $n->id)->sole()->scheduled_date->toDateString());
         // Belum diperiksa Manager: belum ada pesan ke instansi
         Http::assertNotSent(fn (Request $q) => str_contains((string) $q['target'], substr($i->primaryContact->phone, 1)));
 
         $layar = Livewire::actingAs($this->akun('manager'))->test(HalamanPengingat::class)->assertSee($n->invoice_number)
-            ->call('open', $pending->id)->assertSee('Cetak surat tagihan')->assertSee('Rp12.400.000')
+            ->call('open', $pending->id)->assertDontSee('Cetak surat tagihan')->assertSee('Rp12.400.000')
             ->set('kirimWa', true)->set('kirimEmail', true)->call('kirim')->assertHasNoErrors();
-        $kirim = BillingReminder::where('reminder_stage', 'to_institution')->orderBy('id')->get();
+        $kirim = BillingReminder::where('reminder_stage', 'to_institution')->where('invoice_id', $n->id)->where('status', '!=', 'pending')->orderBy('id')->get();
         $this->assertSame([['whatsapp', 'sent'], ['email', 'sent']], $kirim->map(fn ($b) => [$b->channel, $b->status])->all());
         $this->assertSame([2, 2], $kirim->pluck('verified_by')->all());
         Http::assertSent(fn (Request $q) => str_contains((string) $q['target'], substr($i->primaryContact->phone, 1))
@@ -369,14 +371,25 @@ class PenagihanInstansiTest extends TestCase
         $this->assertSame('sent', BillingReminder::where('channel', 'letter')->sole()->status);
         $this->get(route('staf.keuangan.surat-tagihan', ['jenis' => 'nota', 'id' => $n->id]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
 
-        // Tindak lanjut: lewat jatuh tempo, pengingat baru setiap 7 hari sejak yang terakhir
-        Carbon::setTestNow('2026-10-12 07:30:00');
-        $pengingat->jalankan();
-        $this->assertSame(0, BillingReminder::where('reminder_stage', 'to_institution')->where('status', 'pending')->count());
-        Carbon::setTestNow('2026-10-13 07:30:00');
-        $pengingat->jalankan();
-        $baru = BillingReminder::where('reminder_stage', 'to_institution')->where('status', 'pending')->sole();
-        $this->assertSame('2026-10-13', $baru->scheduled_date->toDateString());
+        // Setelah dikirim: pengingat berikutnya tepat hari jatuh tempo (tab Terjadwal)
+        $pending = fn () => BillingReminder::where('reminder_stage', 'to_institution')->where('invoice_id', $n->id)->where('status', 'pending')->sole();
+        $berikut = $pending();
+        $this->assertSame('2026-10-09', $berikut->scheduled_date->toDateString());
+        $layar->set('tab', 'terjadwal')->assertSee($n->invoice_number);
+        Carbon::setTestNow('2026-10-09 00:10:00');
+        $this->assertStringContainsString('yang jatuh tempo hari ini.', $pengingat->teks($n->fresh()));
+
+        // Penjadwal mati 9-11 Okt: pengingat yang sama diambil 12 Okt dan diringkas sekali, tidak bertambah
+        Carbon::setTestNow('2026-10-12 00:10:00');
+        $this->assertSame(1, $pengingat->jalankan()['instansi']);
+        $this->assertSame(0, $pengingat->jalankan()['internal']);
+        $this->assertSame($berikut->id, $pending()->id);
+        $this->assertStringContainsString('yang telah lewat jatuh tempo.', $pengingat->teks($n->fresh()));
+
+        // Dibatalkan: slot berikutnya dihitung dari jatuh tempo (H+7 = 16 Okt), bukan dari hari ini
+        $pengingat->batalkan($berikut->fresh());
+        $baru = $pending();
+        $this->assertSame('2026-10-16', $baru->scheduled_date->toDateString());
 
         // Lunas: pengingat yang masih menunggu batal
         app(PembayaranService::class)->catatManual($n->fresh(), 12400000, 'bank_transfer', 'service', $this->akun('manager'));
@@ -393,7 +406,7 @@ class PenagihanInstansiTest extends TestCase
             ->set('tanggalTunda', '2026-10-09')->call('tunda')->assertHasNoErrors();
         $this->assertSame('2026-10-09', $p->fresh()->scheduled_date->toDateString());
         Livewire::actingAs($this->akun('manager'))->test(HalamanPengingat::class)->assertDontSee('Periksa &amp; kirim', false)
-            ->set('tab', 'tertunda')->assertSee('9 Okt 2026');
+            ->set('tab', 'terjadwal')->assertSee('9 Okt 2026');
     }
 
     /* ---------------- 8. Hak akses dan tautan PDF ---------------- */

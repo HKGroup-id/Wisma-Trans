@@ -101,8 +101,8 @@ class DaftarKamar extends Component
     }
 
     /**
-     * Kartu "Pesan lagi": tipe + jenis kasur kamar terakhir yang ditempati pada kunjungan pribadi tamu yang masuk (kamar
-     * langganan, ProfilPelanggan). Tidak tampil untuk tamu belum masuk, akun tanpa data pelanggan atau tanpa kunjungan
+     * Kartu "Pesan lagi": tipe + jenis kasur kamar yang paling sering ditempati pada kunjungan pribadi tamu yang masuk
+     * (kamar langganan, ProfilPelanggan). Tidak tampil untuk tamu belum masuk, akun tanpa data pelanggan atau tanpa kunjungan
      * pribadi, dan bila tipe atau kasurnya sudah tidak aktif.
      *
      * @return array{tipe: RoomType, kasur: string, terakhir: string, url: string, foto: ?string}|null

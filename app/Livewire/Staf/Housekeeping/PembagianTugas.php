@@ -15,9 +15,10 @@ use Livewire\Component;
 
 /**
  * Pembagian Tugas (Manager): tugas dibagi otomatis (PembagianOtomatis: jadwal 06.00 dan kamar baru kotor). Manual tetap ada:
- * usulan Greedy dari batch prioritas terbaru hari ini, simpan, bagi ulang,
- * pindahkan tugas yang belum dimulai lewat drag and drop, tugaskan manual kamar "Belum terbagi" ke staf yang hadir (boleh
- * melebihi batas), dan verifikasi tugas yang selesai. Tugas yang sudah dimulai pada hari
+ * usulan Greedy dari batch prioritas terbaru hari ini, simpan, bagi ulang, dan verifikasi tugas yang selesai.
+ * Tampilan papan seret: kolom "Belum terbagi" lalu satu kolom per staf hadir. Kamar Belum terbagi diseret ke kolom staf
+ * (atau tombol "Tugaskan ke…") memanggil tugaskanManual (boleh melebihi batas); tugas yang belum dimulai diseret ke staf
+ * lain memanggil pindahkan. Tugas yang sudah dimulai pada hari
  * sebelumnya tetapi belum selesai ditampilkan sebagai "Belum selesai kemarin".
  */
 class PembagianTugas extends Component
@@ -74,6 +75,15 @@ class PembagianTugas extends Component
         $this->dispatch('toast', teks: "Kamar {$t->room->room_number} dipindahkan ke {$ke->name}.".($peringatan ? ' '.$peringatan : ''), peringatan: (bool) $peringatan);
     }
 
+    /** Kembalikan tugas yang belum dimulai ke "Belum terbagi" (diseret ke kolom itu, atau tombol Lepas). */
+    public function kembalikan(int $tugasId, PembagianTugasService $layanan): void
+    {
+        Gate::authorize('manage-housekeeping');
+        $t = HousekeepingTask::with('room')->findOrFail($tugasId);
+        $layanan->kembalikan($t, Auth::user());
+        $this->dispatch('toast', teks: "Kamar {$t->room->room_number} dikembalikan ke Belum terbagi.");
+    }
+
     /** Tugaskan manual satu kamar "Belum terbagi" ke staf Housekeeping yang hadir. */
     public function tugaskanManual(int $roomId, int $keUserId, PembagianTugasService $layanan): void
     {
@@ -119,15 +129,30 @@ class PembagianTugas extends Component
         // Urutan sama dengan Tugas Saya: peringkat batch prioritas terbaru hari ini
         $tugas = PembagianTugasService::urutkan($tugas, $layanan->peringkatTerbaru(today()));
 
+        $tugasPerStaf = $tugas->flatMap(fn ($t) => $t->assignees->map(fn ($a) => ['user_id' => $a->user_id, 'tugas' => $t]))
+            ->groupBy('user_id')->map(fn ($g) => $g->pluck('tugas'));
+        $menunggu = collect($usulan['penugasan'] ?? [])->flatten(1)->concat($usulan['belum'] ?? [])->sortBy('peringkat')->values();
+        $hadir = $usulan['staf']->where('hadir', true);
+        // Ringkasan papan dari angka yang sudah ada: tugas terbuka hari ini, kamar menunggu, batas dan beban staf hadir
+        $terbagi = $tugas->whereIn('status', HousekeepingTask::TERBUKA)->count();
+
         return view('livewire.staf.housekeeping.pembagian-tugas', [
             'usulan' => $usulan,
             'sumber' => PembagianOtomatis::sumber($usulan['batch']),
             'staf' => $usulan['staf'],
-            'tugasPerStaf' => $tugas->flatMap(fn ($t) => $t->assignees->map(fn ($a) => ['user_id' => $a->user_id, 'tugas' => $t]))
-                ->groupBy('user_id')->map(fn ($g) => $g->pluck('tugas')),
+            // Kolom papan: staf hadir, ditambah staf tidak hadir yang masih memegang tugas hari ini (supaya tugasnya terlihat)
+            'kolomStaf' => $usulan['staf']->filter(fn ($s) => $s['hadir'] || ($tugasPerStaf[$s['id']] ?? collect())->isNotEmpty())->values(),
+            'tidakHadir' => $usulan['staf']->filter(fn ($s) => ! $s['hadir'] && ($tugasPerStaf[$s['id']] ?? collect())->isEmpty())->pluck('nama')->all(),
+            'tugasPerStaf' => $tugasPerStaf,
             'tidakMuat' => collect($usulan['belum'] ?? [])->pluck('room_id')->all(),
             'bolehManual' => Gate::allows('manage-housekeeping'),
-            'menunggu' => collect($usulan['penugasan'] ?? [])->flatten(1)->concat($usulan['belum'] ?? [])->sortBy('peringkat')->values(),
+            'menunggu' => $menunggu,
+            'ringkasan' => [
+                'kotor' => $terbagi + $menunggu->count(),
+                'terbagi' => $terbagi,
+                'kapasitas' => (float) $hadir->sum('batas'),
+                'terpakai' => (float) ($this->pratinjau ? $hadir->sum(fn ($s) => $usulan['beban'][$s['id']] ?? $s['beban']) : $hadir->sum('beban')),
+            ],
             'belumSelesaiKemarin' => HousekeepingTask::with(['room', 'assignees.user'])->where('status', 'in_progress')
                 ->whereDate('task_date', '<', today()->toDateString())->orderBy('task_date')->orderBy('id')->get(),
         ])->layout('components.layouts.staf', ['title' => 'Pembagian Tugas']);

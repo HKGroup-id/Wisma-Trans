@@ -146,6 +146,38 @@ class Reservation extends Model implements BayarOnline
         return $akhir ? Carbon::parse($akhir) : ($this->request ? Carbon::parse($this->request->check_out_date) : null);
     }
 
+    /** Waktu check-in aktual paling awal (baris selain cancelled); null bila belum ada kamar yang check-in. */
+    public function checkInAktual(): ?Carbon
+    {
+        $awal = $this->rooms->where('status', '!=', 'cancelled')->pluck('actual_check_in_at')->filter()->min();
+
+        return $awal ? Carbon::parse($awal) : null;
+    }
+
+    /**
+     * Waktu check-out aktual paling akhir dari baris checked_out, hanya bila semua kamar sudah keluar (tidak ada lagi baris
+     * booked atau checked_in); null selama tamu masih menginap atau belum datang.
+     */
+    public function checkOutAktual(): ?Carbon
+    {
+        $aktif = $this->rooms->where('status', '!=', 'cancelled');
+        if ($aktif->whereIn('status', ['booked', 'checked_in'])->isNotEmpty()) {
+            return null;
+        }
+        $akhir = $aktif->where('status', 'checked_out')->pluck('actual_check_out_at')->filter()->max();
+
+        return $akhir ? Carbon::parse($akhir) : null;
+    }
+
+    /** Tamu sudah keluar sebelum tanggal check-out rencana (malam yang dipesan tetap ditagih). */
+    public function keluarLebihAwal(): bool
+    {
+        $aktual = $this->checkOutAktual();
+        $rencana = $this->keluar();
+
+        return $aktual && $rencana && $aktual->toDateString() < $rencana->toDateString();
+    }
+
     /**
      * Teks token (XXXX-XXXX) boleh ditampilkan di email, WhatsApp, dan halaman reservasi: hanya setelah terkonfirmasi
      * (online: uang muka lunas; instansi: disetujui; langsung: tersimpan), selama menginap, dan setelah selesai. Tautan

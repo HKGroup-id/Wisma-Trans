@@ -163,9 +163,9 @@ class PerintahDemoTest extends TestCase
         $this->assertSame(['delivered', 'Dirapikan: data demo', $nota->id], [$o->status, $o->note, $o->invoice_id]);
         $this->assertSame('INV/2026/10/', substr($nota->invoice_number, 0, 12));
 
-        // Instansi kredit: menjadi piutang jatuh tempo 7 hari setelah tanggal keluar; pembayaran hanya uang muka setelah disetujui
+        // Instansi kredit: menjadi piutang yang menunggu diterbitkan Manager (jatuh tempo dihitung saat terbit); pembayaran hanya uang muka setelah disetujui
         $kredit = Invoice::where('reservation_id', $instansi->id)->where('invoice_type', 'stay')->sole();
-        $this->assertSame(['credit', '2026-10-15'], [$kredit->payment_term, $kredit->due_date->toDateString()]);
+        $this->assertSame(['credit', 'open', null], [$kredit->payment_term, $kredit->status, $kredit->due_date]);
         $this->assertGreaterThan(0, (float) $kredit->sisa());
         $this->assertSame(['down_payment'], Payment::where('invoice_id', $kredit->id)->pluck('payment_purpose')->all());
 

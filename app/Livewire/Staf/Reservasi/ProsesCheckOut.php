@@ -9,6 +9,7 @@ use App\Models\Reservation;
 use App\Models\ServiceOrder;
 use App\Services\Keuangan\NotaPdf;
 use App\Services\Keuangan\PembayaranService;
+use App\Services\Keuangan\PiutangService;
 use App\Services\Layanan\LaundryService;
 use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Services\Reservasi\CheckOutService;
@@ -146,6 +147,12 @@ class ProsesCheckOut extends Component
         Gate::authorize('manage-reservations');
         $n = $folio->notaMenginap(Reservation::findOrFail((int) $this->selectedId));
         abort_if(! $n, 404);
+        // Nota instansi jatuh tempo setelah check-out baru dikirim ke instansi setelah Manager menerbitkannya
+        if (PiutangService::menungguTerbit($n)) {
+            $this->dispatch('toast', teks: 'Nota instansi ini dikirim setelah Manager menerbitkannya.', peringatan: true);
+
+            return;
+        }
         if (! Cache::add('kirim-ulang-nota:'.$n->id, true, 10)) {
             $this->dispatch('toast', teks: 'Nota ini baru saja dikirim.', peringatan: true);
 

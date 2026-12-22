@@ -116,39 +116,40 @@ class SmartCleaningBatasBebanTest extends TestCase
             ->assertDontSee('Kosongkan bila tidak ada perubahan')->assertDontSee('(opsional)')
             ->assertSee('Dihitung otomatis: HK murni 10 poin, multi-role 5 poin. Kamar kosong kotor 1 poin, kamar terisi kotor 0,5 poin.')
             ->assertDontSee('merangkap tugas hari ini')
-            ->assertSeeHtml('data-rangkap="'.self::ANTO.'">F&amp;B</span>')
-            ->assertSeeHtml('data-rangkap="'.self::DEWI.'">F&amp;B</span>')
-            ->assertSeeHtml('data-rangkap="'.self::RAHMAT.'">—</span>')
-            ->assertSeeHtml('data-rangkap="'.self::RINA.'">—</span>')
-            ->assertSeeHtml('data-rangkap="'.self::UJI_FO_HK.'">Front Office</span>')
-            // Kolom Batas beban baca saja: angka dan lencana dari BatasBebanStaf, tanpa isian
-            ->assertDontSeeHtml('wire:model="baris.'.self::ANTO.'.batas"')->assertDontSee('(otomatis)')
-            ->assertSeeHtml('data-jenis-batas="multirole">Multi-role</span>')->assertSeeHtml('data-jenis-batas="murni">HK murni</span>')
-            ->assertSee('5 poin')->assertSee('10 poin')
+            // Kolom staf: peran rangkap dari user_roles dan batas otomatis BatasBebanStaf, baca saja
+            ->assertSeeHtml('data-batas-staf="'.self::ANTO.'" data-jenis-batas="multirole">Rangkap F&amp;B · 5 poin</div>')
+            ->assertSeeHtml('data-batas-staf="'.self::DEWI.'" data-jenis-batas="multirole">Rangkap F&amp;B · 5 poin</div>')
+            ->assertSeeHtml('data-batas-staf="'.self::RAHMAT.'" data-jenis-batas="murni">HK murni · 10 poin</div>')
+            ->assertSeeHtml('data-batas-staf="'.self::RINA.'" data-jenis-batas="murni">HK murni · 10 poin</div>')
+            ->assertSeeHtml('data-batas-staf="'.self::UJI_FO_HK.'" data-jenis-batas="multirole">Rangkap Front Office · 5 poin</div>')
+            ->assertDontSeeHtml('.batas"')->assertDontSee('(otomatis)')
             // Sari (FO + F&B) bukan staf Housekeeping
             ->assertDontSee('Sari Puspita')->assertSee('Anto Saputra');
         $this->assertNotContains(self::SARI, PembagianTugasService::stafHousekeeping()->pluck('id')->all());
     }
 
-    public function test_BB05_simpan_mengosongkan_batas_manual_lama_dan_isian_batas_tidak_dipakai(): void
+    public function test_BB05_simpan_hadir_dengan_catatan_tanpa_awalan_dan_batas_tetap_otomatis(): void
     {
         $this->ketersediaan(self::ANTO, []);
         Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)
-            ->set('baris.'.self::ANTO.'.batas', '3')->set('baris.'.self::ANTO.'.catatan', 'Bantu resto sore')
+            ->call('terapkan', self::ANTO, today()->toDateString(), 'hadir', 'Bantu resto sore')
             ->call('simpan')->assertHasNoErrors();
         $k = StaffAvailability::where('user_id', self::ANTO)->first();
         $this->assertSame([true, 'Bantu resto sore'], [$k->is_available, $k->note]);
         $this->assertSame([5.0, 'Multi-role (HK + F&B)'], $this->batas(self::ANTO));
     }
 
-    public function test_BB06_staf_tidak_hadir_batas_strip_catatan_tetap(): void
+    public function test_BB06_staf_tidak_hadir_kapasitas_turun_catatan_berawalan_status(): void
     {
-        Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)
-            ->set('baris.'.self::RINA.'.hadir', false)->set('baris.'.self::RINA.'.catatan', 'Izin keluarga')
-            ->call('simpan')->assertHasNoErrors()
-            ->assertSeeHtml('aria-label="Batas beban Rina Wulandari: tidak hadir">—</span>');
+        $l = Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)
+            ->call('terapkan', self::RINA, today()->toDateString(), 'izin', 'Izin keluarga')
+            ->assertSee('Simpan (1 perubahan)')
+            ->call('simpan')->assertHasNoErrors()->assertSee('Simpan')
+            ->assertSeeHtml('aria-label="Rina Wulandari, '.today()->translatedFormat('D j M').': Izin (Izin keluarga)"');
+        // Kapasitas hari itu berkurang 10 poin (batas HK murni Rina) dan ditulis dengan warna peringatan
+        $this->assertStringContainsString('data-kapasitas="'.today()->toDateString().'"', $l->html());
         $k = StaffAvailability::where('user_id', self::RINA)->first();
-        $this->assertSame([false, 'Izin keluarga'], [$k->is_available, $k->note]);
+        $this->assertSame([false, '[Izin] Izin keluarga'], [$k->is_available, $k->note]);
     }
 
     /* ---------------- Pengaturan ---------------- */
@@ -225,6 +226,12 @@ class SmartCleaningBatasBebanTest extends TestCase
     /** Urutan tampilan: HK murni (Rahmat, Rina) lalu multi-role (Anto, Dewi, staf uji), Rina tidak hadir tetap di posisinya. */
     private const NAMA_URUT = ['Rahmat Hidayat', 'Rina Wulandari', 'Anto Saputra', 'Dewi Anggraini', 'Uji FO dan HK'];
 
+    /** Papan Pembagian Tugas: kolom hanya untuk staf hadir (Rina tidak hadir, disebut di baris "Tidak hadir hari ini"). */
+    private static function kolomHadir(): array
+    {
+        return array_values(array_diff(self::NAMA_URUT, ['Rina Wulandari']));
+    }
+
     public function test_BB09_skenario_demo_mode_lama_beban_terkecil(): void
     {
         $u = $this->skenarioDemo(false);
@@ -250,7 +257,8 @@ class SmartCleaningBatasBebanTest extends TestCase
         app(PembagianTugasService::class)->simpan($this->akun('manager'), today());
         $this->actingAs($this->akun('manager'))->get(route('staf.housekeeping.pembagian'))->assertOk()
             ->assertSee('/ 10 poin')->assertSee('/ 5 poin')->assertSee('20%')->assertSee('multi-role')->assertSee('HK murni')
-            ->assertSee('rangkap: F&B')->assertSeeInOrder(self::NAMA_URUT);
+            ->assertSee('rangkap: F&B')->assertSeeInOrder(['Rahmat Hidayat', 'Anto Saputra', 'Dewi Anggraini'])
+            ->assertSee('Tidak hadir hari ini: Rina Wulandari, Uji FO dan HK');
     }
 
     public function test_BB11_satu_urutan_staf_hk_murni_dulu_lalu_multi_role_untuk_tampilan_dan_greedy(): void
@@ -268,7 +276,8 @@ class SmartCleaningBatasBebanTest extends TestCase
         Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)->assertSeeInOrder(self::NAMA_URUT);
         // Kartu staf Pembagian Tugas tampil setelah ada batch prioritas
         app(PrioritasPembersihanService::class)->hitungBatch($this->akun('manager'));
-        $this->actingAs($this->akun('manager'))->get(route('staf.housekeeping.pembagian'))->assertOk()->assertSeeInOrder(self::NAMA_URUT);
+        $this->actingAs($this->akun('manager'))->get(route('staf.housekeeping.pembagian'))->assertOk()
+            ->assertSeeInOrder(self::kolomHadir())->assertSee('Tidak hadir hari ini: Rina Wulandari');
 
         // Nama baru di kelompok HK murni tetap di atas semua staf multi-role
         DB::table('users')->where('id', self::RINA)->update(['name' => 'Zainal Arifin']);

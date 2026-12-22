@@ -356,6 +356,23 @@ class PembagianTugasService
     }
 
     /**
+     * Kembalikan tugas yang belum dimulai ke "Belum terbagi" (Manager): staf dilepas dan tugas dibatalkan seperti tugas
+     * yang dilepas saat bagi ulang, jadi kamarnya kembali muncul di usulan dan bisa ditugaskan lagi.
+     */
+    public function kembalikan(HousekeepingTask $t, User $oleh): void
+    {
+        DB::transaction(function () use ($t, $oleh) {
+            $t = HousekeepingTask::with('assignees.user')->lockForUpdate()->findOrFail($t->id);
+            if ($t->status !== 'assigned') {
+                throw ValidationException::withMessages(['ke' => 'Hanya tugas yang belum dimulai yang bisa dikembalikan.']);
+            }
+            $dari = $t->namaStaf() ?: 'belum ada';
+            $t->assignees()->delete();
+            $t->update(['status' => 'cancelled', 'note' => "Dikembalikan ke Belum terbagi dari {$dari} oleh {$oleh->name}"]);
+        });
+    }
+
+    /**
      * Tugaskan manual satu kamar "Belum terbagi" ke staf Housekeeping yang hadir (Manager). Kamar dikunci seperti simpan();
      * ditolak bila kamar sudah tidak kotor atau sudah punya tugas terbuka hari itu. Boleh melebihi batas beban.
      *

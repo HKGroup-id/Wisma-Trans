@@ -135,7 +135,7 @@ class CheckOutTest extends TestCase
         $this->picOtomatisDikonfirmasi($i);
         $this->lampirkanSurat($r);
         $r->load('request');
-        $layanan->setujui($r, $i, [['room_id' => $this->kamar('107')->id, 'price' => 300000]], null, $skemaLayanan, null, $this->akun('manager'));
+        $this->setujuiInstansi($r, $i, [['room_id' => $this->kamar('107')->id, 'price' => 300000]], $skemaLayanan);
         // Semua reservasi instansi membayar uang muka setelah disetujui
         $this->bayarUangMukaInstansi($r);
         $r = $r->fresh();
@@ -375,10 +375,17 @@ class CheckOutTest extends TestCase
         $r->refresh();
         $nota = $r->stayInvoice;
         $this->assertSame('checked_out', $r->status);
-        $this->assertSame(['credit', '2026-10-22', $r->institution_id, 600000.0], [$nota->payment_term, $nota->due_date->toDateString(), $nota->institution_id, (float) $nota->total_amount]);
+        // Menunggu diterbitkan Manager: status open tanpa jatuh tempo (belum dikirim ke instansi)
+        $this->assertSame(['credit', null, 'open', $r->institution_id, 600000.0], [$nota->payment_term, $nota->due_date, $nota->status, $nota->institution_id, (float) $nota->total_amount]);
         // Hanya uang muka (setelah disetujui) yang dibayar; tanpa pembayaran saat check-out
         $this->assertSame(300000.0, (float) $nota->paid_amount);
         $this->assertSame(['down_payment'], Payment::where('invoice_id', $nota->id)->pluck('payment_purpose')->all());
+
+        // Terbitkan dan kirim (Manager): jatuh tempo = hari terbit + 14 hari
+        Livewire::actingAs($this->akun('manager'))->test(NotaKeuangan::class)->call('open', $nota->id)
+            ->assertSee('data-menunggu-terbit', false)->call('terbitkanNota')->assertHasNoErrors();
+        $nota->refresh();
+        $this->assertSame(['partially_paid', '2026-10-08', '2026-10-22'], [$nota->status, $nota->issue_date->toDateString(), $nota->due_date->toDateString()]);
     }
 
     public function test_C06_instansi_tagihan_bulanan_tanpa_jatuh_tempo_dan_periode_tanggal_potong(): void
@@ -418,7 +425,7 @@ class CheckOutTest extends TestCase
         $this->picOtomatisDikonfirmasi($i);
         $this->lampirkanSurat($r);
         $r->load('request');
-        $layanan->setujui($r, $i, [['room_id' => $this->kamar('108')->id, 'price' => 300000]], null, 'satu_nota', null, $this->akun('manager'));
+        $this->setujuiInstansi($r, $i, [['room_id' => $this->kamar('108')->id, 'price' => 300000]]);
         // Semua reservasi instansi membayar uang muka setelah disetujui
         $this->bayarUangMukaInstansi($r);
         $layanan->checkIn($r->fresh(), [], false, null, $this->akun('fo'), $r->fresh()->kodeBuktiMentah());

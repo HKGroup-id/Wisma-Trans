@@ -4,30 +4,35 @@ namespace App\Livewire\Staf\Keuangan;
 
 use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Models\BillingReminder;
+use App\Models\Invoice;
 use App\Services\Keuangan\PengingatPenagihan as Layanan;
+use App\Services\Keuangan\RincianNota;
 use App\Services\Keuangan\TagihanBulananService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
-use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 use Livewire\WithPagination;
 
 /**
- * Pengingat Penagihan (Manager): pengingat ke instansi menunggu diperiksa, lalu dikirim lewat email dan/atau WhatsApp,
- * ditunda, atau dibatalkan. Tagihan di atas ambang juga bisa dicetak surat tagihannya. Riwayat memuat semua pengingat.
+ * Pengingat Penagihan (Manager): pengingat ke instansi yang jadwalnya tiba menunggu diperiksa, lalu dikirim lewat email dan/atau WhatsApp,
+ * ditunda (scheduled_date diubah), atau dibatalkan; tab Terjadwal memuat pengingat berikutnya. Surat tagihan resmi dicetak dari panel tagihan setelah diterbitkan (Nota, Tagihan Bulanan). Riwayat memuat semua pengingat.
+ * Periksa & kirim membuka panel pengganti daftar (bukan modal), id pengingat di alamat (?buka=) supaya bisa dimuat ulang;
+ * Batalkan hanya dari panel itu. Panel memuat Rincian tagihan (hanya baca) dan tautan PDF yang sama dengan lampiran email;
+ * membukanya tidak mengubah status pengingat.
  */
 class PengingatPenagihan extends Component
 {
     use DengarDenyut;
     use WithPagination;
 
-    /** periksa | tertunda | riwayat */
+    /** periksa | terjadwal | riwayat */
     #[Url(except: 'periksa')]
     public string $tab = 'periksa';
 
-    #[Locked]
+    /** Pengingat yang sedang diperiksa (panel pengganti daftar) */
+    #[Url(as: 'buka', except: null)]
     public ?int $selectedId = null;
 
     public bool $kirimWa = true;
@@ -43,6 +48,10 @@ class PengingatPenagihan extends Component
     public function mount(): void
     {
         Gate::authorize('manage-receivables');
+        // Dimuat ulang dengan ?buka=: isi formulir lagi, atau kembali ke daftar bila pengingat sudah diproses
+        if ($this->selectedId !== null) {
+            $this->pending()->whereKey($this->selectedId)->exists() ? $this->open($this->selectedId) : $this->selectedId = null;
+        }
     }
 
     public function open(int $id): void
@@ -80,24 +89,15 @@ class PengingatPenagihan extends Component
         Gate::authorize('manage-receivables');
         $layanan->tunda($this->terpilih(), $this->tanggalTunda);
         $this->close();
-        $this->dispatch('toast', teks: 'Pengingat ditunda.');
+        $this->dispatch('toast', teks: 'Jadwal pengingat diubah.');
     }
 
-    public function batalkan(int $id, Layanan $layanan): void
+    public function batalkan(Layanan $layanan): void
     {
         Gate::authorize('manage-receivables');
-        $layanan->batalkan($this->pending()->findOrFail($id));
-        if ($this->selectedId === $id) {
-            $this->close();
-        }
+        $layanan->batalkan($this->terpilih());
+        $this->close();
         $this->dispatch('toast', teks: 'Pengingat dibatalkan.');
-    }
-
-    public function suratTerkirim(Layanan $layanan): void
-    {
-        Gate::authorize('manage-receivables');
-        $layanan->suratTerkirim($this->terpilih()->tagihan(), Auth::user());
-        $this->dispatch('toast', teks: 'Surat tagihan dicatat terkirim.');
     }
 
     private function pending()
@@ -124,20 +124,28 @@ class PengingatPenagihan extends Component
     {
         $relasi = ['invoice.institution', 'billingStatement.institution'];
         $periksa = $this->pending()->with($relasi)->whereDate('scheduled_date', '<=', today())->orderBy('scheduled_date')->get();
-        $tertunda = $this->pending()->with($relasi)->whereDate('scheduled_date', '>', today())->orderBy('scheduled_date')->get();
+        $terjadwal = $this->pending()->with($relasi)->whereDate('scheduled_date', '>', today())->orderBy('scheduled_date')->get();
         $riwayat = $this->tab === 'riwayat'
             ? BillingReminder::with([...$relasi, 'verifiedBy'])->orderByDesc('id')->paginate(30) : null;
         $p = $this->selectedId ? $this->pending()->with($relasi)->find($this->selectedId) : null;
+        $t = $p?->tagihan();
+        // Rincian tagihan: baris nota seperti di PDF nota, atau nota anggota seperti di PDF tagihan bulanan
+        if ($t instanceof Invoice) {
+            $t->loadMissing(['items', 'reservation.rooms.room', 'reservation.rooms.roomType']);
+        } elseif ($t) {
+            $t->loadMissing(['invoices' => fn ($q) => $q->with('reservation', 'hallBooking')->orderBy('issue_date')->orderBy('id')]);
+        }
 
         return view('livewire.staf.keuangan.pengingat-penagihan', [
             'periksa' => $periksa,
-            'tertunda' => $tertunda,
+            'terjadwal' => $terjadwal,
             'riwayat' => $riwayat,
             'p' => $p,
-            't' => $p?->tagihan(),
-            'pratinjau' => $p ? $layanan->teks($p->tagihan()) : null,
-            'perluSurat' => $p && Layanan::perluSurat($p->tagihan()),
-            'urlSurat' => $p ? route('staf.keuangan.surat-tagihan', ['jenis' => $p->invoice_id ? 'nota' : 'bulanan', 'id' => $p->invoice_id ?? $p->billing_statement_id]) : null,
+            't' => $t,
+            'pratinjau' => $t ? $layanan->teks($t) : null,
+            'rincianNota' => $t instanceof Invoice ? RincianNota::kelompok($t) : null,
+            // PDF yang sama dengan lampiran email (NotaPdf::isi / TagihanBulananService::pdf), hanya ditampilkan
+            'urlPdf' => $t ? ($t instanceof Invoice ? route('staf.keuangan.nota.pdf', $t) : route('staf.keuangan.tagihan-bulanan.pdf', $t)) : null,
         ])->layout('components.layouts.staf', ['title' => 'Pengingat Penagihan']);
     }
 }

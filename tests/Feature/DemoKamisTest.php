@@ -10,7 +10,6 @@ use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\Reservation;
 use App\Models\Service;
-use App\Services\Keuangan\TagihanBulananService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
@@ -64,9 +63,9 @@ class DemoKamisTest extends TestCase
         $this->assertContains('2026-11-15', $kredit->map(fn ($n) => $n->due_date?->toDateString())->all());
         $this->assertTrue($kredit->contains(fn ($n) => $n->status === 'partially_paid'));
 
-        // Tagihan bulanan Oktober siap disusun untuk instansi skema bulanan
+        // Tagihan bulanan Oktober: nota kredit instansi skema bulanan disusun ke draft saat check-out
         $vale = Institution::where('code', 'DMK-VALE')->firstOrFail();
-        $this->assertGreaterThanOrEqual(2, app(TagihanBulananService::class)->notaSiap($vale, Carbon::parse('2026-10-31'))->count());
+        $this->assertGreaterThanOrEqual(2, Invoice::where('institution_id', $vale->id)->whereHas('billingStatement', fn ($s) => $s->where('status', 'draft'))->count());
 
         // Rekap kas hari ini: tunai, QRIS, VA, dan kartu debit
         $hariIni = Payment::where('status', 'success')->where('transaction_type', 'payment')->whereDate('paid_at', '2026-11-12')->pluck('method')->unique()->all();

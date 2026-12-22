@@ -41,6 +41,9 @@ class Institution extends Model
 
     public const SKEMA_KREDIT = ['due_after_checkout', 'monthly_fixed_date'];
 
+    /** Lebih dari sekian malam hanya tagihan bulanan; sampai sekian malam bayar langsung atau jatuh tempo setelah check-out. */
+    public const MALAM_TAGIHAN_BULANAN = 30;
+
     /** Bawaan instansi_baru_max_nights bila baris pengaturan belum ada. */
     public const BATAS_MALAM_BAWAAN = '7';
 
@@ -228,6 +231,24 @@ class Institution extends Model
      * Keterangan penagihan untuk tamu (kartu Sisa tagihan di halaman reservasi). Bayar langsung (upfront): null (dibayar di resepsionis
      * seperti tamu perorangan). $perPeriode: jatuh tempo setelah check-out yang menginap lebih dari 30 malam.
      */
+    /** Skema penagihan yang boleh menurut lama menginap (malam terpanjang), lihat MALAM_TAGIHAN_BULANAN. */
+    public static function skemaUntukMalam(int $malam): array
+    {
+        return $malam > self::MALAM_TAGIHAN_BULANAN ? ['monthly_fixed_date'] : ['upfront', 'due_after_checkout'];
+    }
+
+    /** Pesan bila skema tidak sesuai lama menginap; null bila sesuai. */
+    public static function pesanSkemaMalam(string $skema, int $malam): ?string
+    {
+        if (in_array($skema, self::skemaUntukMalam($malam), true)) {
+            return null;
+        }
+
+        return $malam > self::MALAM_TAGIHAN_BULANAN
+            ? 'Menginap lebih dari '.self::MALAM_TAGIHAN_BULANAN.' malam hanya bisa dengan tagihan bulanan.'
+            : 'Tagihan bulanan hanya untuk menginap lebih dari '.self::MALAM_TAGIHAN_BULANAN.' malam. Pilih bayar langsung atau jatuh tempo setelah check-out.';
+    }
+
     public function deskripsiSkema(?string $skema = null, bool $perPeriode = false): ?string
     {
         $skema ??= $this->default_billing_scheme;

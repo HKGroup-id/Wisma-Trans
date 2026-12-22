@@ -296,24 +296,29 @@ class HalamanReservasiTest extends TestCase
             return $r;
         };
 
-        // Terisi dari due_days instansi; kolom tampil untuk instansi terdaftar beserta bantuan
-        $r = $ajukan('2026-10-12', '2026-10-13');
+        // Menginap lebih dari 30 malam: hanya tagihan bulanan (skema bawaan instansi diganti, pilihan lain tidak ditawarkan);
+        // jatuh tempo tetap terisi dari due_days, tanggal tagih instansi masih kosong jadi wajib diisi
+        $r = $ajukan('2026-11-01', '2026-12-03');
         $dialog = Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)
             ->call('open', $r->id, 'setuju')->assertSet('instansi', (string) $pln->id)->assertSet('jatuhTempo', '7')
-            ->assertSee('Jatuh tempo (hari setelah check-out)')->assertSee('Berlaku juga untuk tagihan instansi ini berikutnya.')
+            ->assertSet('skema', 'monthly_fixed_date')->assertSee('Menginap lebih dari 30 malam hanya bisa dengan tagihan bulanan.')
+            ->assertSee('Berlaku juga untuk tagihan instansi ini berikutnya.')
+            ->assertViewHas('pilihanSkema', fn ($p) => array_keys($p) === ['monthly_fixed_date'])
             ->set('kamar', [(string) $this->kamar('106')->id])
-            // Skema bulanan: tanggal tagih instansi masih kosong, jadi wajib diisi
-            ->set('skema', 'monthly_fixed_date')->assertSee('Tanggal tagih tiap bulan')
+            ->set('skema', 'due_after_checkout')->assertSet('skema', 'monthly_fixed_date')->assertSee('Tanggal tagih tiap bulan')
             ->call('setujui')->assertHasErrors(['tanggalTagih' => 'required'])
             ->set('tanggalTagih', '32')->call('setujui')->assertHasErrors(['tanggalTagih']);
         $this->assertSame('waiting_approval', $r->fresh()->status);
         $dialog->set('tanggalTagih', '25')->call('setujui')->assertHasNoErrors();
         $this->assertSame([25, 7], [$pln->fresh()->billing_day, $pln->fresh()->due_days]);
 
+        // 30 malam atau kurang: bayar langsung atau jatuh tempo setelah check-out (bawaan instansi), tanpa tagihan bulanan.
         // Jatuh tempo dikosongkan ditolak; nilai baru disimpan ke instansi
         $r = $ajukan('2026-10-20', '2026-10-21');
         Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)
             ->call('open', $r->id, 'setuju')->assertSet('jatuhTempo', '7')->assertSet('tanggalTagih', '25')
+            ->assertSee('Jatuh tempo (hari setelah check-out)')
+            ->assertViewHas('pilihanSkema', fn ($p) => array_keys($p) === ['upfront', 'due_after_checkout'])
             ->set('kamar', [(string) $this->kamar('106')->id])
             ->set('jatuhTempo', '')->call('setujui')->assertHasErrors(['jatuhTempo' => 'required'])
             ->set('jatuhTempo', '21')->call('setujui')->assertHasNoErrors();

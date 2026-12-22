@@ -117,9 +117,12 @@
                         <div><span class="tebal gelap" style="font-size: 10.5px;">{{ $r->reservation_code }}</span>&nbsp; <span class="lencana">{{ $cap }}</span></div>
                         <table class="pasangan">
                             @if ($masuk)
-                                <tr><td class="l">Check-in</td><td>{{ $masuk->translatedFormat('l, j M Y') }} · {{ $jam('check_in_time', '14:00') }}</td></tr>
-                                <tr><td class="l">Check-out</td><td>{{ $keluar->translatedFormat('l, j M Y') }} · {{ $jam('check_out_time', '12:00') }}</td></tr>
-                                <tr><td class="l">Menginap</td><td>{{ (int) $masuk->diffInDays($keluar) }} malam · {{ $kamar->count() }} kamar</td></tr>
+                                {{-- Waktu aktual bila sudah ada; selain itu tanggal rencana dengan jam standar. Malam = malam yang dipesan (ditagih). --}}
+                                @php $inAktual = $r->checkInAktual(); $outAktual = $r->checkOutAktual(); @endphp
+                                <tr><td class="l">Check-in</td><td>{{ ($inAktual ?? $masuk)->translatedFormat('l, j M Y') }} · {{ $inAktual ? $inAktual->format('H.i') : $jam('check_in_time', '14:00') }}</td></tr>
+                                <tr><td class="l">Check-out</td><td>{{ ($outAktual ?? $keluar)->translatedFormat('l, j M Y') }} · {{ $outAktual ? $outAktual->format('H.i') : $jam('check_out_time', '12:00') }}</td></tr>
+                                <tr><td class="l">Menginap</td><td>{{ (int) $masuk->diffInDays($keluar) }} malam · {{ $kamar->count() }} kamar
+                                    @if ($r->keluarLebihAwal())<div class="redup" style="font-size: 8px;">(keluar lebih awal, rencana s.d. {{ $keluar->translatedFormat('j M Y') }})</div>@endif</td></tr>
                             @endif
                             @if ($nomorKamar)<tr><td class="l">No. kamar</td><td>{{ $nomorKamar }}</td></tr>@endif
                         </table>

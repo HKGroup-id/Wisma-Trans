@@ -251,6 +251,42 @@ class NotifikasiManager
     }
 
     /**
+     * Tagihan instansi menunggu diterbitkan (draft tagihan bulanan baru, atau nota jatuh tempo setelah check-out):
+     * nomor, instansi, total, dan tautan halamannya.
+     *
+     * @param  list<array{nomor: string, instansi: ?string, total: float, url: string}>  $tagihan
+     */
+    public function teksTagihanMenungguTerbit(array $tagihan): string
+    {
+        $daftar = collect($tagihan)->map(fn ($t) => $t['nomor'].' · '.TeksWa::aman($t['instansi'] ?? 'Instansi').' · '.PesanWa::rp($t['total']));
+        $satu = count($tagihan) === 1;
+
+        return PesanWa::judul('Tagihan instansi menunggu diterbitkan', $satu ? $tagihan[0]['nomor'] : count($tagihan).' tagihan')
+            ->pembuka('Periksa isinya, lalu tekan Terbitkan dan kirim. Tagihan belum dikirim ke instansi.')
+            ->daftar('Tagihan', $daftar)
+            ->tautan('Periksa', $satu ? $tagihan[0]['url'] : route('staf.keuangan.tagihan-bulanan'))
+            ->teks();
+    }
+
+    /** Satu WhatsApp ringkas ke semua Manager aktif (tanpa email), setelah respons. */
+    public function tagihanMenungguTerbit(array $tagihan): void
+    {
+        if ($tagihan === []) {
+            return;
+        }
+        $teks = $this->teksTagihanMenungguTerbit($tagihan);
+        KirimNanti::jalankan(function () use ($teks) {
+            foreach (self::penerima() as $m) {
+                try {
+                    $this->wa->kirim($m->phone, $teks);
+                } catch (Throwable $e) {
+                    Log::warning('Pemberitahuan tagihan menunggu terbit gagal', ['user' => $m->id, 'pesan' => $e->getMessage()]);
+                }
+            }
+        });
+    }
+
+    /**
      * Baris email dari teks WhatsApp yang sama (PesanWa::barisEmail).
      *
      * @return list<string>

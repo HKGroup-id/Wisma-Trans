@@ -90,7 +90,7 @@ class EmailRingkasanTest extends TestCase
             'Pembayaran', 'Total menginap', 'Uang muka · QRIS · 6 Okt, 10.05 WITA', '−Rp360.000', 'Sisa dibayar di resepsionis',
             'Nota INV/2026/10/0001 terlampir dalam bentuk PDF.', 'Saat check-in',
             "Sebutkan kode reservasi {$r->reservation_code} di resepsionis.", 'Kelola reservasi', 'Petunjuk arah',
-            'Wisma Trans · Jln. Soekarno Hatta No. 17, Malili, Luwu Timur, Sulawesi Selatan', 'Resepsionis 24 jam · Telepon/WhatsApp 0822-9222-4111',
+            'Wisma Trans · Jl. Soekarno Hatta No. 17, Malili, Luwu Timur, Sulawesi Selatan', 'Resepsionis 24 jam · Telepon/WhatsApp 0822-9222-4111',
             'Email ini dikirim otomatis. Balas email ini atau hubungi WhatsApp bila ada pertanyaan.',
         ] as $s) {
             $this->assertStringContainsString($s, $teks, $s);

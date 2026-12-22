@@ -18,6 +18,7 @@
     $lencana = fn ($x) => match (true) {
         $x->status === 'cancelled' => ['Dibatalkan', 'bg-[rgba(155,139,120,.20)] text-[#6E604F]'],
         $x->status === 'paid' => ['Lunas', 'bg-[rgba(92,158,103,.16)] text-status-available'],
+        $x->status === 'open' => ['Menunggu diterbitkan', 'bg-[rgba(155,139,120,.20)] text-[#6E604F]'],
         ($t = $tanggalTempo($x)) && $t->lt(today()) => ['Lewat jatuh tempo', 'bg-[rgba(212,81,74,.12)] text-status-dirty'],
         $x->status === 'partially_paid' => ['Dibayar sebagian', 'bg-[rgba(232,172,69,.18)] text-[#8A5E10]'],
         default => ['Belum dibayar', 'bg-[rgba(108,149,196,.16)] text-[#3F6D9E]'],
@@ -61,6 +62,9 @@
     $tempo = function ($x) use ($tanggalTempo, $sisaHari, $skemaNota) {
         if (in_array($x->status, ['paid', 'cancelled'], true)) {
             return ['—', null, '', null];
+        }
+        if ($x->status === 'open' && $x->institution) {
+            return ['Saat diterbitkan', null, '', 'Jatuh tempo '.TagihanBulananService::hariJatuhTempo($x->institution).' hari setelah Manager menerbitkan nota ini'];
         }
         if ($t = $tanggalTempo($x)) {
             return [...$sisaHari($t), $x->billing_statement_id ? 'Jatuh tempo tagihan bulanan '.$x->billingStatement?->statement_number : null];
@@ -445,6 +449,15 @@
                 </div>
 
                 <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-5">
+                    @if ($menungguTerbit)
+                        <p class="m-0 rounded border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.10)] px-4 py-2.5 text-[13px] text-[#8A5E10]" data-menunggu-terbit>
+                            Nota ini belum dikirim ke {{ $n->institution?->name }}. Periksa isinya, lalu tekan Terbitkan dan kirim.
+                            Jatuh tempo {{ TagihanBulananService::hariJatuhTempo($n->institution) }} hari setelah diterbitkan.
+                        </p>
+                    @endif
+                    @if ($suratTagihan)
+                        @include('livewire.staf.keuangan.partials.surat-tagihan', ['t' => $n, 'jenis' => 'nota'])
+                    @endif
                     @if ($penghalang && $n->status !== 'cancelled')
                         <p class="m-0 rounded bg-cream-200 px-4 py-2.5 text-[13px] text-ink-500" data-penghalang>{{ $penghalang }}</p>
                     @endif
@@ -625,8 +638,12 @@
                             <button type="button" wire:click="mulaiQris" class="wt-btn-sm h-10">QRIS (Midtrans)</button>
                         @endif
                     @endif
+                    @if ($menungguTerbit && $bolehPiutang)
+                        <button type="button" wire:click="terbitkanNota" wire:loading.attr="disabled" wire:target="terbitkanNota" data-terbitkan-nota
+                            class="h-10 rounded border-0 bg-brown-800 px-4 font-display text-xs font-bold text-cream-50 hover:bg-brown-900">Terbitkan dan kirim</button>
+                    @endif
                     <a href="{{ $urlPdf }}" target="_blank" rel="noopener" class="wt-btn-sm h-10 hover:no-underline">Unduh PDF</a>
-                    @if ($bolehCatatNota($n) && $n->status !== 'cancelled')
+                    @if ($bolehCatatNota($n) && $n->status !== 'cancelled' && ! $menungguTerbit)
                         <button type="button" wire:click="kirimUlang" wire:loading.attr="disabled" wire:target="kirimUlang" class="wt-btn-sm h-10">Kirim ulang ke tamu</button>
                     @endif
                     @if ($bolehUbah && ! $penghalang)

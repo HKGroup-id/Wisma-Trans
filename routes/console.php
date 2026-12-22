@@ -145,7 +145,7 @@ Artisan::command('penagihan:harian', function (PiutangService $piutang) {
     $this->info("Nota periode {$h['periode']}, draft tagihan bulanan {$h['bulanan']}, ditandai lewat jatuh tempo {$h['overdue']}.");
 })->purpose('Buat nota periode instansi, draft tagihan bulanan, dan tandai tagihan lewat jatuh tempo');
 
-// Pengingat penagihan: ringkasan ke Manager (H-n), lalu pengingat ke instansi menunggu diperiksa Manager
+// Pengingat penagihan: pengingat ke instansi yang jadwalnya (scheduled_date) tiba menunggu diperiksa Manager, ringkasan ke Manager
 Artisan::command('penagihan:pengingat', function (PengingatPenagihan $pengingat) {
     $h = $pengingat->jalankan();
     $this->info("Pengingat internal {$h['internal']}, pengingat instansi menunggu diperiksa {$h['instansi']}, dibatalkan {$h['dibatalkan']}.");
@@ -164,12 +164,13 @@ Artisan::command('aula:batalkan-belum-lunas', function (AulaService $aula, Notif
 
 // Denyut penjadwal untuk Kesehatan sistem di Dashboard Admin: tanpa denyut lebih dari 30 menit berarti schedule:work tidak berjalan
 Schedule::call(fn () => KesehatanSistem::denyutPenjadwal())->everyMinute()->name('denyut-penjadwal');
-Schedule::command('penagihan:harian')->dailyAt('00:10')->withoutOverlapping();
+Schedule::command('penagihan:harian')->dailyAt('00:00')->withoutOverlapping();
 Schedule::command('reservasi:tolak-pengajuan-kedaluwarsa')->dailyAt('00:15')->withoutOverlapping();
 Schedule::command('aula:tolak-kedaluwarsa')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('aula:ingatkan-pengajuan')->hourly()->withoutOverlapping();
 Schedule::command('reservasi:ingatkan-pengajuan')->hourly()->withoutOverlapping();
-Schedule::command('penagihan:pengingat')->dailyAt('07:30')->withoutOverlapping();
+// 00.10: setelah penagihan:harian (00.00) menandai tagihan yang lewat jatuh tempo
+Schedule::command('penagihan:pengingat')->dailyAt('00:10')->withoutOverlapping();
 Schedule::command('reservasi:batalkan-kedaluwarsa')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('midtrans:sinkron')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('pesanan:batalkan-kedaluwarsa')->everyMinute()->withoutOverlapping();

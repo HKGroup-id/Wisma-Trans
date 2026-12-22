@@ -1,0 +1,436 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="Definitions_PenagihanInstansi" targetNamespace="http://bpmn.io/schema/bpmn" exporter="SIM Wisma Trans" exporterVersion="1.0">
+  <bpmn:collaboration id="Collab_Penagihan">
+    <bpmn:participant id="Pool_Wisma" name="Penagihan dan Pengingat Instansi" processRef="Process_Penagihan" />
+  </bpmn:collaboration>
+  <bpmn:process id="Process_Penagihan" isExecutable="false">
+    <bpmn:laneSet id="LaneSet_Penagihan">
+      <bpmn:lane id="Lane_PIC" name="PIC Instansi">
+        <bpmn:flowNodeRef>P_TerimaTagihan</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_TagihanDiterima</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>P_TerimaPengingat</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>G_Bayar</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>P_Transfer</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_Manager" name="Manager">
+        <bpmn:flowNodeRef>M_PeriksaDraft</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>G_DraftBenar</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>M_KeluarkanNota</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>M_Terbitkan</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>M_PeriksaPengingat</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>G_Keputusan</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>M_PilihTanggal</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Tm_Tunda</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_Dibatalkan</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>M_CetakSurat</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>M_TandaiSurat</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>G_GabungSurat</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>M_CatatBayar</bpmn:flowNodeRef>
+      </bpmn:lane>
+      <bpmn:lane id="Lane_Sistem" name="Sistem">
+        <bpmn:flowNodeRef>Start_Harian</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>T_NotaPeriode</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>T_SusunDraft</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>T_TandaiLewat</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>P_Cabang</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>G_AdaDraft</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_TanpaDraft</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>S_JatuhTempo</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>S_KirimTagihan</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Tm_0800</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>S_BatalkanLunas</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>S_CariTagihan</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>G_AdaTagihan</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_TanpaTagihan</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>S_Ringkasan</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>G_PerluPengingat</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_CukupRingkasan</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>S_SiapkanPengingat</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>S_KirimPengingat</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>S_CatatHasil</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>G_PerluSurat</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>G_GabungLanjut</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Tm_Lanjutan</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>S_PerbaruiStatus</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>G_Lunas</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_Lunas</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+    <bpmn:startEvent id="Start_Harian" name="Setiap hari pukul 00.00">
+      <bpmn:outgoing>F01</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="TED_Start_Harian" />
+    </bpmn:startEvent>
+    <bpmn:serviceTask id="T_NotaPeriode" name="Buat nota per periode untuk instansi yang menginap lama">
+      <bpmn:incoming>F01</bpmn:incoming>
+      <bpmn:outgoing>F02</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="DOA_DS_1"><bpmn:targetRef>DS_1</bpmn:targetRef></bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="T_SusunDraft" name="Susun draft tagihan bulanan untuk periode yang sudah tutup">
+      <bpmn:incoming>F02</bpmn:incoming>
+      <bpmn:outgoing>F03</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="DOA_DS_2"><bpmn:targetRef>DS_2</bpmn:targetRef></bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="T_TandaiLewat" name="Tandai tagihan yang lewat jatuh tempo">
+      <bpmn:incoming>F03</bpmn:incoming>
+      <bpmn:outgoing>F04</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="DOA_DS_3"><bpmn:targetRef>DS_3</bpmn:targetRef></bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+    <bpmn:parallelGateway id="P_Cabang">
+      <bpmn:incoming>F04</bpmn:incoming>
+      <bpmn:outgoing>F05</bpmn:outgoing>
+      <bpmn:outgoing>F15</bpmn:outgoing>
+    </bpmn:parallelGateway>
+    <bpmn:exclusiveGateway id="G_AdaDraft" name="Ada draft baru?">
+      <bpmn:incoming>F05</bpmn:incoming>
+      <bpmn:outgoing>F06</bpmn:outgoing>
+      <bpmn:outgoing>F07</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="End_TanpaDraft" name="Tidak ada draft baru">
+      <bpmn:incoming>F07</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:userTask id="M_PeriksaDraft" name="Periksa isi draft tagihan bulanan">
+      <bpmn:incoming>F06</bpmn:incoming>
+      <bpmn:incoming>F10</bpmn:incoming>
+      <bpmn:outgoing>F08</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="G_DraftBenar" name="Isi draft sudah benar?">
+      <bpmn:incoming>F08</bpmn:incoming>
+      <bpmn:outgoing>F09</bpmn:outgoing>
+      <bpmn:outgoing>F11</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="M_KeluarkanNota" name="Keluarkan nota yang belum waktunya ditagih">
+      <bpmn:incoming>F09</bpmn:incoming>
+      <bpmn:outgoing>F10</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="M_Terbitkan" name="Terbitkan tagihan bulanan">
+      <bpmn:incoming>F11</bpmn:incoming>
+      <bpmn:outgoing>F12</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:serviceTask id="S_JatuhTempo" name="Tetapkan tanggal terbit dan jatuh tempo (14 hari)">
+      <bpmn:incoming>F12</bpmn:incoming>
+      <bpmn:outgoing>F13</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="DOA_DS_4"><bpmn:targetRef>DS_4</bpmn:targetRef></bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+    <bpmn:sendTask id="S_KirimTagihan" name="Kirim tagihan bulanan (PDF) ke PIC lewat WhatsApp dan email">
+      <bpmn:incoming>F13</bpmn:incoming>
+      <bpmn:outgoing>F14</bpmn:outgoing>
+    </bpmn:sendTask>
+    <bpmn:userTask id="P_TerimaTagihan" name="Terima tagihan bulanan">
+      <bpmn:incoming>F14</bpmn:incoming>
+      <bpmn:outgoing>F14b</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:endEvent id="End_TagihanDiterima" name="Tagihan bulanan diterima PIC">
+      <bpmn:incoming>F14b</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:intermediateCatchEvent id="Tm_0800" name="Pukul 08.00">
+      <bpmn:incoming>F15</bpmn:incoming>
+      <bpmn:outgoing>F16</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="TED_Tm_0800" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:serviceTask id="S_BatalkanLunas" name="Batalkan pengingat untuk tagihan yang sudah lunas atau batal">
+      <bpmn:incoming>F16</bpmn:incoming>
+      <bpmn:outgoing>F17</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:serviceTask id="S_CariTagihan" name="Cari tagihan yang jatuh tempo dalam 7 hari atau sudah lewat">
+      <bpmn:incoming>F17</bpmn:incoming>
+      <bpmn:outgoing>F18</bpmn:outgoing>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="G_AdaTagihan" name="Ada tagihan?">
+      <bpmn:incoming>F18</bpmn:incoming>
+      <bpmn:outgoing>F19</bpmn:outgoing>
+      <bpmn:outgoing>F20</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="End_TanpaTagihan" name="Tidak ada tagihan yang perlu diingatkan">
+      <bpmn:incoming>F19</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sendTask id="S_Ringkasan" name="Kirim ringkasan tagihan ke Manager lewat WhatsApp dan email">
+      <bpmn:incoming>F20</bpmn:incoming>
+      <bpmn:outgoing>F21</bpmn:outgoing>
+    </bpmn:sendTask>
+    <bpmn:exclusiveGateway id="G_PerluPengingat" name="Perlu pengingat ke instansi?">
+      <bpmn:incoming>F21</bpmn:incoming>
+      <bpmn:outgoing>F22</bpmn:outgoing>
+      <bpmn:outgoing>F23</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="End_CukupRingkasan" name="Cukup ringkasan ke Manager">
+      <bpmn:incoming>F22</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:serviceTask id="S_SiapkanPengingat" name="Siapkan pengingat berstatus Menunggu diperiksa">
+      <bpmn:incoming>F23</bpmn:incoming>
+      <bpmn:incoming>F47</bpmn:incoming>
+      <bpmn:outgoing>F24</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="DOA_DS_5"><bpmn:targetRef>DS_5</bpmn:targetRef></bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+    <bpmn:userTask id="M_PeriksaPengingat" name="Periksa tagihan, pratinjau pesan, dan penerima">
+      <bpmn:incoming>F24</bpmn:incoming>
+      <bpmn:incoming>F28</bpmn:incoming>
+      <bpmn:outgoing>F25</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="G_Keputusan" name="Keputusan Manager?">
+      <bpmn:incoming>F25</bpmn:incoming>
+      <bpmn:outgoing>F26</bpmn:outgoing>
+      <bpmn:outgoing>F29</bpmn:outgoing>
+      <bpmn:outgoing>F30</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="M_PilihTanggal" name="Pilih tanggal kirim baru">
+      <bpmn:incoming>F26</bpmn:incoming>
+      <bpmn:outgoing>F27</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:intermediateCatchEvent id="Tm_Tunda" name="Tanggal tunda tiba">
+      <bpmn:incoming>F27</bpmn:incoming>
+      <bpmn:outgoing>F28</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="TED_Tm_Tunda" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:endEvent id="End_Dibatalkan" name="Pengingat dibatalkan">
+      <bpmn:incoming>F29</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sendTask id="S_KirimPengingat" name="Kirim pengingat tagihan ke PIC">
+      <bpmn:incoming>F30</bpmn:incoming>
+      <bpmn:outgoing>F31</bpmn:outgoing>
+    </bpmn:sendTask>
+    <bpmn:serviceTask id="S_CatatHasil" name="Catat hasil pengiriman (terkirim atau gagal)">
+      <bpmn:incoming>F31</bpmn:incoming>
+      <bpmn:outgoing>F32</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="DOA_DS_6"><bpmn:targetRef>DS_6</bpmn:targetRef></bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="G_PerluSurat" name="Sisa tagihan lebih dari Rp10 juta?">
+      <bpmn:incoming>F32</bpmn:incoming>
+      <bpmn:outgoing>F33</bpmn:outgoing>
+      <bpmn:outgoing>F36</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="M_CetakSurat" name="Cetak dan kirim surat tagihan">
+      <bpmn:incoming>F33</bpmn:incoming>
+      <bpmn:outgoing>F34</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:userTask id="M_TandaiSurat" name="Tandai surat tagihan terkirim">
+      <bpmn:incoming>F34</bpmn:incoming>
+      <bpmn:outgoing>F35</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="G_GabungSurat">
+      <bpmn:incoming>F35</bpmn:incoming>
+      <bpmn:incoming>F36</bpmn:incoming>
+      <bpmn:outgoing>F37</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="P_TerimaPengingat" name="Terima pengingat tagihan (dan surat bila ada)">
+      <bpmn:incoming>F37</bpmn:incoming>
+      <bpmn:outgoing>F38</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="G_Bayar" name="Bayar tagihan?">
+      <bpmn:incoming>F38</bpmn:incoming>
+      <bpmn:outgoing>F39</bpmn:outgoing>
+      <bpmn:outgoing>F40</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:userTask id="P_Transfer" name="Transfer pembayaran ke rekening wisma">
+      <bpmn:incoming>F39</bpmn:incoming>
+      <bpmn:outgoing>F41</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:exclusiveGateway id="G_GabungLanjut">
+      <bpmn:incoming>F40</bpmn:incoming>
+      <bpmn:incoming>F45</bpmn:incoming>
+      <bpmn:outgoing>F46</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:intermediateCatchEvent id="Tm_Lanjutan" name="7 hari sejak pengingat terakhir dan tagihan lewat jatuh tempo">
+      <bpmn:incoming>F46</bpmn:incoming>
+      <bpmn:outgoing>F47</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="TED_Tm_Lanjutan" />
+    </bpmn:intermediateCatchEvent>
+    <bpmn:userTask id="M_CatatBayar" name="Cocokkan mutasi rekening dan catat pembayaran">
+      <bpmn:incoming>F41</bpmn:incoming>
+      <bpmn:outgoing>F42</bpmn:outgoing>
+    </bpmn:userTask>
+    <bpmn:serviceTask id="S_PerbaruiStatus" name="Perbarui sisa dan status tagihan">
+      <bpmn:incoming>F42</bpmn:incoming>
+      <bpmn:outgoing>F43</bpmn:outgoing>
+      <bpmn:dataOutputAssociation id="DOA_DS_7"><bpmn:targetRef>DS_7</bpmn:targetRef></bpmn:dataOutputAssociation>
+    </bpmn:serviceTask>
+    <bpmn:exclusiveGateway id="G_Lunas" name="Sudah lunas?">
+      <bpmn:incoming>F43</bpmn:incoming>
+      <bpmn:outgoing>F44</bpmn:outgoing>
+      <bpmn:outgoing>F45</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+    <bpmn:endEvent id="End_Lunas" name="Tagihan lunas">
+      <bpmn:incoming>F44</bpmn:incoming>
+    </bpmn:endEvent>
+    <bpmn:sequenceFlow id="F01" sourceRef="Start_Harian" targetRef="T_NotaPeriode" />
+    <bpmn:sequenceFlow id="F02" sourceRef="T_NotaPeriode" targetRef="T_SusunDraft" />
+    <bpmn:sequenceFlow id="F03" sourceRef="T_SusunDraft" targetRef="T_TandaiLewat" />
+    <bpmn:sequenceFlow id="F04" sourceRef="T_TandaiLewat" targetRef="P_Cabang" />
+    <bpmn:sequenceFlow id="F05" sourceRef="P_Cabang" targetRef="G_AdaDraft" />
+    <bpmn:sequenceFlow id="F06" name="Ya" sourceRef="G_AdaDraft" targetRef="M_PeriksaDraft" />
+    <bpmn:sequenceFlow id="F07" name="Tidak" sourceRef="G_AdaDraft" targetRef="End_TanpaDraft" />
+    <bpmn:sequenceFlow id="F08" sourceRef="M_PeriksaDraft" targetRef="G_DraftBenar" />
+    <bpmn:sequenceFlow id="F09" name="Ada nota yang belum waktunya" sourceRef="G_DraftBenar" targetRef="M_KeluarkanNota" />
+    <bpmn:sequenceFlow id="F10" sourceRef="M_KeluarkanNota" targetRef="M_PeriksaDraft" />
+    <bpmn:sequenceFlow id="F11" name="Sudah benar" sourceRef="G_DraftBenar" targetRef="M_Terbitkan" />
+    <bpmn:sequenceFlow id="F12" sourceRef="M_Terbitkan" targetRef="S_JatuhTempo" />
+    <bpmn:sequenceFlow id="F13" sourceRef="S_JatuhTempo" targetRef="S_KirimTagihan" />
+    <bpmn:sequenceFlow id="F14" sourceRef="S_KirimTagihan" targetRef="P_TerimaTagihan" />
+    <bpmn:sequenceFlow id="F14b" sourceRef="P_TerimaTagihan" targetRef="End_TagihanDiterima" />
+    <bpmn:sequenceFlow id="F15" sourceRef="P_Cabang" targetRef="Tm_0800" />
+    <bpmn:sequenceFlow id="F16" sourceRef="Tm_0800" targetRef="S_BatalkanLunas" />
+    <bpmn:sequenceFlow id="F17" sourceRef="S_BatalkanLunas" targetRef="S_CariTagihan" />
+    <bpmn:sequenceFlow id="F18" sourceRef="S_CariTagihan" targetRef="G_AdaTagihan" />
+    <bpmn:sequenceFlow id="F19" name="Tidak" sourceRef="G_AdaTagihan" targetRef="End_TanpaTagihan" />
+    <bpmn:sequenceFlow id="F20" name="Ya" sourceRef="G_AdaTagihan" targetRef="S_Ringkasan" />
+    <bpmn:sequenceFlow id="F21" sourceRef="S_Ringkasan" targetRef="G_PerluPengingat" />
+    <bpmn:sequenceFlow id="F22" name="Tidak" sourceRef="G_PerluPengingat" targetRef="End_CukupRingkasan" />
+    <bpmn:sequenceFlow id="F23" name="Ya" sourceRef="G_PerluPengingat" targetRef="S_SiapkanPengingat" />
+    <bpmn:sequenceFlow id="F24" sourceRef="S_SiapkanPengingat" targetRef="M_PeriksaPengingat" />
+    <bpmn:sequenceFlow id="F25" sourceRef="M_PeriksaPengingat" targetRef="G_Keputusan" />
+    <bpmn:sequenceFlow id="F26" name="Tunda" sourceRef="G_Keputusan" targetRef="M_PilihTanggal" />
+    <bpmn:sequenceFlow id="F27" sourceRef="M_PilihTanggal" targetRef="Tm_Tunda" />
+    <bpmn:sequenceFlow id="F28" sourceRef="Tm_Tunda" targetRef="M_PeriksaPengingat" />
+    <bpmn:sequenceFlow id="F29" name="Batalkan" sourceRef="G_Keputusan" targetRef="End_Dibatalkan" />
+    <bpmn:sequenceFlow id="F30" name="Kirim" sourceRef="G_Keputusan" targetRef="S_KirimPengingat" />
+    <bpmn:sequenceFlow id="F31" sourceRef="S_KirimPengingat" targetRef="S_CatatHasil" />
+    <bpmn:sequenceFlow id="F32" sourceRef="S_CatatHasil" targetRef="G_PerluSurat" />
+    <bpmn:sequenceFlow id="F33" name="Ya" sourceRef="G_PerluSurat" targetRef="M_CetakSurat" />
+    <bpmn:sequenceFlow id="F34" sourceRef="M_CetakSurat" targetRef="M_TandaiSurat" />
+    <bpmn:sequenceFlow id="F35" sourceRef="M_TandaiSurat" targetRef="G_GabungSurat" />
+    <bpmn:sequenceFlow id="F36" name="Tidak" sourceRef="G_PerluSurat" targetRef="G_GabungSurat" />
+    <bpmn:sequenceFlow id="F37" sourceRef="G_GabungSurat" targetRef="P_TerimaPengingat" />
+    <bpmn:sequenceFlow id="F38" sourceRef="P_TerimaPengingat" targetRef="G_Bayar" />
+    <bpmn:sequenceFlow id="F39" name="Ya" sourceRef="G_Bayar" targetRef="P_Transfer" />
+    <bpmn:sequenceFlow id="F40" name="Belum bayar" sourceRef="G_Bayar" targetRef="G_GabungLanjut" />
+    <bpmn:sequenceFlow id="F41" sourceRef="P_Transfer" targetRef="M_CatatBayar" />
+    <bpmn:sequenceFlow id="F42" sourceRef="M_CatatBayar" targetRef="S_PerbaruiStatus" />
+    <bpmn:sequenceFlow id="F43" sourceRef="S_PerbaruiStatus" targetRef="G_Lunas" />
+    <bpmn:sequenceFlow id="F44" name="Ya" sourceRef="G_Lunas" targetRef="End_Lunas" />
+    <bpmn:sequenceFlow id="F45" name="Belum (bayar sebagian)" sourceRef="G_Lunas" targetRef="G_GabungLanjut" />
+    <bpmn:sequenceFlow id="F46" sourceRef="G_GabungLanjut" targetRef="Tm_Lanjutan" />
+    <bpmn:sequenceFlow id="F47" name="Pengingat lanjutan" sourceRef="Tm_Lanjutan" targetRef="S_SiapkanPengingat" />
+    <bpmn:dataStoreReference id="DS_1" name="invoices" />
+    <bpmn:dataStoreReference id="DS_2" name="billing_statements, invoices" />
+    <bpmn:dataStoreReference id="DS_3" name="invoices, billing_statements" />
+    <bpmn:dataStoreReference id="DS_4" name="billing_statements" />
+    <bpmn:dataStoreReference id="DS_5" name="billing_reminders" />
+    <bpmn:dataStoreReference id="DS_6" name="billing_reminders" />
+    <bpmn:dataStoreReference id="DS_7" name="payments, invoices, billing_statements" />
+    <bpmn:textAnnotation id="Ann_1"><bpmn:text>Nota kredit berjatuh tempo juga terbit saat check-out instansi (skema jatuh tempo setelah check-out). Lihat BPMN Check-out.</bpmn:text></bpmn:textAnnotation>
+    <bpmn:association id="Assoc_Ann_1" sourceRef="Ann_1" targetRef="T_NotaPeriode" />
+    <bpmn:textAnnotation id="Ann_2"><bpmn:text>Jarak hari diambil dari Pengaturan (sekarang 7 hari sebelum jatuh tempo).</bpmn:text></bpmn:textAnnotation>
+    <bpmn:association id="Assoc_Ann_2" sourceRef="Ann_2" targetRef="S_CariTagihan" />
+    <bpmn:textAnnotation id="Ann_3"><bpmn:text>Manager juga bisa membuat pengingat dari menu Piutang Instansi (Kirim pengingat sekarang).</bpmn:text></bpmn:textAnnotation>
+    <bpmn:association id="Assoc_Ann_3" sourceRef="Ann_3" targetRef="M_PeriksaPengingat" />
+  </bpmn:process>
+  <bpmndi:BPMNDiagram id="Diagram_Penagihan">
+    <bpmndi:BPMNPlane id="Plane_Penagihan" bpmnElement="Collab_Penagihan">
+      <bpmndi:BPMNShape id="Pool_Wisma_di" bpmnElement="Pool_Wisma" isHorizontal="true"><dc:Bounds x="160" y="0" width="3620" height="1140" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_PIC_di" bpmnElement="Lane_PIC" isHorizontal="true"><dc:Bounds x="190" y="0" width="3590" height="180" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Manager_di" bpmnElement="Lane_Manager" isHorizontal="true"><dc:Bounds x="190" y="180" width="3590" height="460" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Lane_Sistem_di" bpmnElement="Lane_Sistem" isHorizontal="true"><dc:Bounds x="190" y="640" width="3590" height="500" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Start_Harian_di" bpmnElement="Start_Harian"><dc:Bounds x="282" y="692" width="36" height="36" /><bpmndi:BPMNLabel><dc:Bounds x="255" y="734" width="90" height="40" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_NotaPeriode_di" bpmnElement="T_NotaPeriode"><dc:Bounds x="370" y="670" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_SusunDraft_di" bpmnElement="T_SusunDraft"><dc:Bounds x="570" y="670" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="T_TandaiLewat_di" bpmnElement="T_TandaiLewat"><dc:Bounds x="770" y="670" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="P_Cabang_di" bpmnElement="P_Cabang"><dc:Bounds x="965" y="685" width="50" height="50" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="G_AdaDraft_di" bpmnElement="G_AdaDraft" isMarkerVisible="true"><dc:Bounds x="1055" y="685" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="1090" y="658" width="90" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_TanpaDraft_di" bpmnElement="End_TanpaDraft"><dc:Bounds x="1167" y="692" width="36" height="36" /><bpmndi:BPMNLabel><dc:Bounds x="1150" y="734" width="70" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="M_PeriksaDraft_di" bpmnElement="M_PeriksaDraft"><dc:Bounds x="1150" y="250" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="G_DraftBenar_di" bpmnElement="G_DraftBenar" isMarkerVisible="true"><dc:Bounds x="1355" y="265" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="1340" y="228" width="80" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="M_KeluarkanNota_di" bpmnElement="M_KeluarkanNota"><dc:Bounds x="1305" y="380" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="M_Terbitkan_di" bpmnElement="M_Terbitkan"><dc:Bounds x="1480" y="250" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="S_JatuhTempo_di" bpmnElement="S_JatuhTempo"><dc:Bounds x="1480" y="670" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="S_KirimTagihan_di" bpmnElement="S_KirimTagihan"><dc:Bounds x="1680" y="670" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="P_TerimaTagihan_di" bpmnElement="P_TerimaTagihan"><dc:Bounds x="1680" y="50" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_TagihanDiterima_di" bpmnElement="End_TagihanDiterima"><dc:Bounds x="1887" y="72" width="36" height="36" /><bpmndi:BPMNLabel><dc:Bounds x="1860" y="112" width="90" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Tm_0800_di" bpmnElement="Tm_0800"><dc:Bounds x="1052" y="912" width="36" height="36" /><bpmndi:BPMNLabel><dc:Bounds x="1040" y="954" width="60" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="S_BatalkanLunas_di" bpmnElement="S_BatalkanLunas"><dc:Bounds x="1140" y="890" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="S_CariTagihan_di" bpmnElement="S_CariTagihan"><dc:Bounds x="1340" y="890" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="G_AdaTagihan_di" bpmnElement="G_AdaTagihan" isMarkerVisible="true"><dc:Bounds x="1545" y="905" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="1540" y="870" width="70" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_TanpaTagihan_di" bpmnElement="End_TanpaTagihan"><dc:Bounds x="1552" y="1012" width="36" height="36" /><bpmndi:BPMNLabel><dc:Bounds x="1440" y="1016" width="110" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="S_Ringkasan_di" bpmnElement="S_Ringkasan"><dc:Bounds x="1650" y="890" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="G_PerluPengingat_di" bpmnElement="G_PerluPengingat" isMarkerVisible="true"><dc:Bounds x="1855" y="905" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="1830" y="864" width="100" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_CukupRingkasan_di" bpmnElement="End_CukupRingkasan"><dc:Bounds x="1862" y="1012" width="36" height="36" /><bpmndi:BPMNLabel><dc:Bounds x="1760" y="1016" width="100" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="S_SiapkanPengingat_di" bpmnElement="S_SiapkanPengingat"><dc:Bounds x="1960" y="890" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="M_PeriksaPengingat_di" bpmnElement="M_PeriksaPengingat"><dc:Bounds x="1960" y="490" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="G_Keputusan_di" bpmnElement="G_Keputusan" isMarkerVisible="true"><dc:Bounds x="2175" y="505" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="2128" y="452" width="66" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="M_PilihTanggal_di" bpmnElement="M_PilihTanggal"><dc:Bounds x="2125" y="340" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Tm_Tunda_di" bpmnElement="Tm_Tunda"><dc:Bounds x="2017" y="362" width="36" height="36" /><bpmndi:BPMNLabel><dc:Bounds x="1935" y="360" width="80" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Dibatalkan_di" bpmnElement="End_Dibatalkan"><dc:Bounds x="2182" y="594" width="36" height="36" /><bpmndi:BPMNLabel><dc:Bounds x="2228" y="598" width="100" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="S_KirimPengingat_di" bpmnElement="S_KirimPengingat"><dc:Bounds x="2290" y="890" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="S_CatatHasil_di" bpmnElement="S_CatatHasil"><dc:Bounds x="2490" y="890" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="G_PerluSurat_di" bpmnElement="G_PerluSurat" isMarkerVisible="true"><dc:Bounds x="2695" y="905" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="2745" y="956" width="110" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="M_CetakSurat_di" bpmnElement="M_CetakSurat"><dc:Bounds x="2645" y="490" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="M_TandaiSurat_di" bpmnElement="M_TandaiSurat"><dc:Bounds x="2845" y="490" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="G_GabungSurat_di" bpmnElement="G_GabungSurat" isMarkerVisible="true"><dc:Bounds x="3055" y="505" width="50" height="50" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="P_TerimaPengingat_di" bpmnElement="P_TerimaPengingat"><dc:Bounds x="3005" y="50" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="G_Bayar_di" bpmnElement="G_Bayar" isMarkerVisible="true"><dc:Bounds x="3215" y="65" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="3205" y="46" width="70" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="P_Transfer_di" bpmnElement="P_Transfer"><dc:Bounds x="3320" y="50" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="G_GabungLanjut_di" bpmnElement="G_GabungLanjut" isMarkerVisible="true"><dc:Bounds x="3215" y="905" width="50" height="50" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Tm_Lanjutan_di" bpmnElement="Tm_Lanjutan"><dc:Bounds x="3222" y="1012" width="36" height="36" /><bpmndi:BPMNLabel><dc:Bounds x="3265" y="1008" width="130" height="42" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="M_CatatBayar_di" bpmnElement="M_CatatBayar"><dc:Bounds x="3320" y="490" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="S_PerbaruiStatus_di" bpmnElement="S_PerbaruiStatus"><dc:Bounds x="3320" y="670" width="150" height="80" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="G_Lunas_di" bpmnElement="G_Lunas" isMarkerVisible="true"><dc:Bounds x="3535" y="685" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="3530" y="658" width="70" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Lunas_di" bpmnElement="End_Lunas"><dc:Bounds x="3652" y="692" width="36" height="36" /><bpmndi:BPMNLabel><dc:Bounds x="3635" y="734" width="70" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DS_1_di" bpmnElement="DS_1"><dc:Bounds x="420" y="785" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="370" y="837" width="150" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DS_2_di" bpmnElement="DS_2"><dc:Bounds x="620" y="785" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="570" y="837" width="150" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DS_3_di" bpmnElement="DS_3"><dc:Bounds x="820" y="785" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="770" y="837" width="150" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DS_4_di" bpmnElement="DS_4"><dc:Bounds x="1530" y="785" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="1480" y="837" width="150" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DS_5_di" bpmnElement="DS_5"><dc:Bounds x="2055" y="990" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="2005" y="1042" width="150" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DS_6_di" bpmnElement="DS_6"><dc:Bounds x="2540" y="990" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="2490" y="1042" width="150" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="DS_7_di" bpmnElement="DS_7"><dc:Bounds x="3370" y="785" width="50" height="50" /><bpmndi:BPMNLabel><dc:Bounds x="3320" y="837" width="150" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Ann_1_di" bpmnElement="Ann_1"><dc:Bounds x="380" y="220" width="260" height="56" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Ann_2_di" bpmnElement="Ann_2"><dc:Bounds x="1250" y="470" width="210" height="42" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Ann_3_di" bpmnElement="Ann_3"><dc:Bounds x="1770" y="396" width="180" height="70" /></bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="F01_di" bpmnElement="F01"><di:waypoint x="318" y="710" /><di:waypoint x="370" y="710" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F02_di" bpmnElement="F02"><di:waypoint x="520" y="710" /><di:waypoint x="570" y="710" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F03_di" bpmnElement="F03"><di:waypoint x="720" y="710" /><di:waypoint x="770" y="710" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F04_di" bpmnElement="F04"><di:waypoint x="920" y="710" /><di:waypoint x="965" y="710" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F05_di" bpmnElement="F05"><di:waypoint x="1015" y="710" /><di:waypoint x="1055" y="710" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F06_di" bpmnElement="F06"><di:waypoint x="1080" y="685" /><di:waypoint x="1080" y="290" /><di:waypoint x="1150" y="290" /><bpmndi:BPMNLabel><dc:Bounds x="1086" y="600" width="20" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F07_di" bpmnElement="F07"><di:waypoint x="1105" y="710" /><di:waypoint x="1167" y="710" /><bpmndi:BPMNLabel><dc:Bounds x="1112" y="692" width="30" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F08_di" bpmnElement="F08"><di:waypoint x="1300" y="290" /><di:waypoint x="1355" y="290" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F09_di" bpmnElement="F09"><di:waypoint x="1380" y="315" /><di:waypoint x="1380" y="380" /><bpmndi:BPMNLabel><dc:Bounds x="1388" y="330" width="80" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F10_di" bpmnElement="F10"><di:waypoint x="1305" y="420" /><di:waypoint x="1225" y="420" /><di:waypoint x="1225" y="330" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F11_di" bpmnElement="F11"><di:waypoint x="1405" y="290" /><di:waypoint x="1480" y="290" /><bpmndi:BPMNLabel><dc:Bounds x="1408" y="270" width="60" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F12_di" bpmnElement="F12"><di:waypoint x="1555" y="330" /><di:waypoint x="1555" y="670" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F13_di" bpmnElement="F13"><di:waypoint x="1630" y="710" /><di:waypoint x="1680" y="710" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F14_di" bpmnElement="F14"><di:waypoint x="1755" y="670" /><di:waypoint x="1755" y="130" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F14b_di" bpmnElement="F14b"><di:waypoint x="1830" y="90" /><di:waypoint x="1887" y="90" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F15_di" bpmnElement="F15"><di:waypoint x="990" y="735" /><di:waypoint x="990" y="930" /><di:waypoint x="1052" y="930" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F16_di" bpmnElement="F16"><di:waypoint x="1088" y="930" /><di:waypoint x="1140" y="930" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F17_di" bpmnElement="F17"><di:waypoint x="1290" y="930" /><di:waypoint x="1340" y="930" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F18_di" bpmnElement="F18"><di:waypoint x="1490" y="930" /><di:waypoint x="1545" y="930" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F19_di" bpmnElement="F19"><di:waypoint x="1570" y="955" /><di:waypoint x="1570" y="1012" /><bpmndi:BPMNLabel><dc:Bounds x="1578" y="966" width="30" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F20_di" bpmnElement="F20"><di:waypoint x="1595" y="930" /><di:waypoint x="1650" y="930" /><bpmndi:BPMNLabel><dc:Bounds x="1602" y="912" width="20" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F21_di" bpmnElement="F21"><di:waypoint x="1800" y="930" /><di:waypoint x="1855" y="930" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F22_di" bpmnElement="F22"><di:waypoint x="1880" y="955" /><di:waypoint x="1880" y="1012" /><bpmndi:BPMNLabel><dc:Bounds x="1888" y="966" width="30" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F23_di" bpmnElement="F23"><di:waypoint x="1905" y="930" /><di:waypoint x="1960" y="930" /><bpmndi:BPMNLabel><dc:Bounds x="1912" y="912" width="20" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F24_di" bpmnElement="F24"><di:waypoint x="2035" y="890" /><di:waypoint x="2035" y="570" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F25_di" bpmnElement="F25"><di:waypoint x="2110" y="530" /><di:waypoint x="2175" y="530" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F26_di" bpmnElement="F26"><di:waypoint x="2200" y="505" /><di:waypoint x="2200" y="420" /><bpmndi:BPMNLabel><dc:Bounds x="2208" y="440" width="30" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F27_di" bpmnElement="F27"><di:waypoint x="2125" y="380" /><di:waypoint x="2053" y="380" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F28_di" bpmnElement="F28"><di:waypoint x="2035" y="398" /><di:waypoint x="2035" y="490" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F29_di" bpmnElement="F29"><di:waypoint x="2200" y="555" /><di:waypoint x="2200" y="594" /><bpmndi:BPMNLabel><dc:Bounds x="2155" y="560" width="40" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F30_di" bpmnElement="F30"><di:waypoint x="2225" y="530" /><di:waypoint x="2365" y="530" /><di:waypoint x="2365" y="890" /><bpmndi:BPMNLabel><dc:Bounds x="2250" y="510" width="30" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F31_di" bpmnElement="F31"><di:waypoint x="2440" y="930" /><di:waypoint x="2490" y="930" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F32_di" bpmnElement="F32"><di:waypoint x="2640" y="930" /><di:waypoint x="2695" y="930" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F33_di" bpmnElement="F33"><di:waypoint x="2720" y="905" /><di:waypoint x="2720" y="570" /><bpmndi:BPMNLabel><dc:Bounds x="2728" y="860" width="20" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F34_di" bpmnElement="F34"><di:waypoint x="2795" y="530" /><di:waypoint x="2845" y="530" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F35_di" bpmnElement="F35"><di:waypoint x="2995" y="530" /><di:waypoint x="3055" y="530" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F36_di" bpmnElement="F36"><di:waypoint x="2745" y="930" /><di:waypoint x="3080" y="930" /><di:waypoint x="3080" y="555" /><bpmndi:BPMNLabel><dc:Bounds x="2860" y="912" width="30" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F37_di" bpmnElement="F37"><di:waypoint x="3080" y="505" /><di:waypoint x="3080" y="130" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F38_di" bpmnElement="F38"><di:waypoint x="3155" y="90" /><di:waypoint x="3215" y="90" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F39_di" bpmnElement="F39"><di:waypoint x="3265" y="90" /><di:waypoint x="3320" y="90" /><bpmndi:BPMNLabel><dc:Bounds x="3272" y="72" width="20" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F40_di" bpmnElement="F40"><di:waypoint x="3240" y="115" /><di:waypoint x="3240" y="905" /><bpmndi:BPMNLabel><dc:Bounds x="3248" y="140" width="60" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F41_di" bpmnElement="F41"><di:waypoint x="3395" y="130" /><di:waypoint x="3395" y="490" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F42_di" bpmnElement="F42"><di:waypoint x="3395" y="570" /><di:waypoint x="3395" y="670" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F43_di" bpmnElement="F43"><di:waypoint x="3470" y="710" /><di:waypoint x="3535" y="710" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F44_di" bpmnElement="F44"><di:waypoint x="3585" y="710" /><di:waypoint x="3652" y="710" /><bpmndi:BPMNLabel><dc:Bounds x="3592" y="692" width="20" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F45_di" bpmnElement="F45"><di:waypoint x="3560" y="735" /><di:waypoint x="3560" y="930" /><di:waypoint x="3265" y="930" /><bpmndi:BPMNLabel><dc:Bounds x="3420" y="936" width="110" height="14" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F46_di" bpmnElement="F46"><di:waypoint x="3240" y="955" /><di:waypoint x="3240" y="1012" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="F47_di" bpmnElement="F47"><di:waypoint x="3240" y="1048" /><di:waypoint x="3240" y="1100" /><di:waypoint x="1995" y="1100" /><di:waypoint x="1995" y="970" /><bpmndi:BPMNLabel><dc:Bounds x="2590" y="1066" width="90" height="28" /></bpmndi:BPMNLabel></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DOA_DS_1_di" bpmnElement="DOA_DS_1"><di:waypoint x="445" y="750" /><di:waypoint x="445" y="785" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DOA_DS_2_di" bpmnElement="DOA_DS_2"><di:waypoint x="645" y="750" /><di:waypoint x="645" y="785" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DOA_DS_3_di" bpmnElement="DOA_DS_3"><di:waypoint x="845" y="750" /><di:waypoint x="845" y="785" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DOA_DS_4_di" bpmnElement="DOA_DS_4"><di:waypoint x="1555" y="750" /><di:waypoint x="1555" y="785" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DOA_DS_5_di" bpmnElement="DOA_DS_5"><di:waypoint x="2080" y="970" /><di:waypoint x="2080" y="990" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DOA_DS_6_di" bpmnElement="DOA_DS_6"><di:waypoint x="2565" y="970" /><di:waypoint x="2565" y="990" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="DOA_DS_7_di" bpmnElement="DOA_DS_7"><di:waypoint x="3395" y="750" /><di:waypoint x="3395" y="785" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Assoc_Ann_1_di" bpmnElement="Assoc_Ann_1"><di:waypoint x="510" y="276" /><di:waypoint x="475" y="670" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Assoc_Ann_2_di" bpmnElement="Assoc_Ann_2"><di:waypoint x="1355" y="512" /><di:waypoint x="1445" y="890" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Assoc_Ann_3_di" bpmnElement="Assoc_Ann_3"><di:waypoint x="1950" y="431" /><di:waypoint x="1960" y="530" /></bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

@@ -672,9 +672,9 @@ class SmartCleaningTest extends TestCase
     {
         // Batas beban tidak diisi lagi: selalu otomatis dari peran
         Livewire::actingAs($this->akun('manager'))->test(KetersediaanStaf::class)
-            ->set('baris.'.self::RINA.'.hadir', false)
-            ->set('baris.'.self::RAHMAT.'.catatan', 'Shift pagi')
-            ->call('simpan')->assertHasNoErrors();
+            ->call('terapkan', self::RINA, today()->toDateString(), 'sakit')
+            ->call('terapkan', self::RAHMAT, today()->toDateString(), 'hadir', 'Shift pagi')
+            ->call('simpan')->assertHasNoErrors()->assertDispatched('toast', teks: 'Ketersediaan hari ini berubah. Tekan Bagi ulang di Pembagian Tugas agar tugas menyesuaikan.');
 
         $staf = app(PembagianTugasService::class)->staf(today())->keyBy('id');
         // Tugas rangkap dibaca dari peran: Rahmat HK murni

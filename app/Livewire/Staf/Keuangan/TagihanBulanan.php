@@ -8,6 +8,8 @@ use App\Models\BillingStatement;
 use App\Models\Institution;
 use App\Models\Invoice;
 use App\Services\Keuangan\PembayaranService;
+use App\Services\Keuangan\PengingatPenagihan;
+use App\Services\Keuangan\PiutangService;
 use App\Services\Keuangan\TagihanBulananService;
 use App\Services\Reservasi\FolioService;
 use Illuminate\Support\Carbon;
@@ -21,8 +23,9 @@ use Livewire\Component;
 use Livewire\WithPagination;
 
 /**
- * Tagihan Bulanan (Manager): draft disusun otomatis setelah tanggal potong (atau "Susun sekarang"), lalu Manager
- * menerbitkan (PDF dikirim ke narahubung), mengeluarkan nota dari draft, membatalkan, dan mencatat pembayaran.
+ * Tagihan Bulanan (Manager): draft disusun otomatis setelah tanggal potong dan saat check-out (atau "Susun sekarang"),
+ * lalu Manager menerbitkan (PDF dikirim ke narahubung), mengeluarkan nota dari draft, membatalkan, dan mencatat
+ * pembayaran. Di atasnya daftar nota jatuh tempo setelah check-out yang menunggu diterbitkan (tautan ke Nota).
  */
 class TagihanBulanan extends Component
 {
@@ -148,6 +151,16 @@ class TagihanBulanan extends Component
         $this->dispatch('toast', teks: 'Nota dikeluarkan; ikut tagihan periode berikutnya.');
     }
 
+    /** Surat tagihan resmi tagihan bulanan yang sudah diterbitkan (total di atas ambang). */
+    public function suratTerkirim(PengingatPenagihan $pengingat): void
+    {
+        Gate::authorize('manage-receivables');
+        $s = $this->terpilih();
+        abort_unless(PengingatPenagihan::suratBoleh($s), 404);
+        $pengingat->suratTerkirim($s, Auth::user());
+        $this->dispatch('toast', teks: 'Surat tagihan dicatat terkirim.');
+    }
+
     public function batalkan(TagihanBulananService $bulanan): void
     {
         Gate::authorize('manage-receivables');
@@ -199,6 +212,8 @@ class TagihanBulanan extends Component
             'instansiBulanan' => Institution::where('default_billing_scheme', 'monthly_fixed_date')->orderBy('name')->get(),
             'urlPdf' => $s ? route('staf.keuangan.tagihan-bulanan.pdf', $s) : null,
             'metodeBayar' => PiutangInstansi::METODE,
+            // Nota jatuh tempo setelah check-out yang belum diterbitkan (diterbitkan dari panel nota di halaman Nota)
+            'menungguTerbit' => PiutangService::notaMenungguTerbit()->with('institution', 'reservation')->get(),
             'rp' => fn ($n) => FolioService::rp($n),
         ])->layout('components.layouts.staf', ['title' => 'Tagihan Bulanan']);
     }

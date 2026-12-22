@@ -195,9 +195,8 @@
 
                 {{-- Ponsel: ringkasan di atas tombol kirim; tombol menempel di bawah layar selama kartu formulir terlihat --}}
                 <div class="px-5 sm:px-6 lg:hidden">@include('tamu.partials.ringkasan-instansi')</div>
-                {{-- Pengajuan belum menahan kamar (ReservasiService::teksBelumMenahanKamar, batas proses JAM_PROSES_PENGAJUAN) --}}
+                {{-- Kamar belum ditahan dijelaskan di poin Pengajuan "Sebelum mengirim" (kotak info terpisah dihapus, keputusan pemilik) --}}
                 <div class="px-5 pt-3 sm:px-6 lg:pt-0">
-                    <p class="m-0 mb-3 rounded-md border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-3 py-2 text-[12px] leading-snug text-[#7A520C]" role="note" data-info-belum-ditahan>{{ \App\Services\Reservasi\ReservasiService::teksBelumMenahanKamar() }}</p>
                     {{-- Sebelum mengirim: poin Pengajuan, Uang muka, Batal dari App\Support\KetentuanReservasi, dan centang wajib --}}
                     <section class="mb-3 rounded-md border border-cream-300 bg-cream-100 px-3.5 py-3" aria-labelledby="judul-sebelum-kirim" data-sebelum-kirim>
                         <h3 id="judul-sebelum-kirim" class="m-0 text-[13px] font-bold text-ink-900">Sebelum mengirim</h3>

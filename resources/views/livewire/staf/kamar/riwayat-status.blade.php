@@ -23,10 +23,12 @@
                       :pilihan="['' => 'Semua status'] + collect(RoomStatus::cases())->mapWithKeys(fn ($s) => [$s->value => ['label' => $s->label(), 'warna' => $s->color()]])->all()" />
         <x-staf.pilih model="$wire.staf" x-on:change="$wire.$commit()" :nilai="$staf" label="Diubah oleh" class="w-[170px] flex-none"
                       :pilihan="['' => 'Semua staf', 'sistem' => 'Sistem'] + collect($stafPilihan)->all()" />
-        <div class="flex flex-none items-center gap-1.5 max-sm:w-full">
-            <x-staf.tanggal wire:model.live="dari" :nilai="$dari" :max="today()->toDateString()" label="Dari tanggal" class="w-[176px]" />
-            <span class="text-ink-500">–</span>
-            <x-staf.tanggal wire:model.live="sampai" :nilai="$sampai" :max="today()->toDateString()" label="Sampai tanggal" class="w-[176px]" />
+        {{-- Satu kotak rentang tanggal ("16 – 22 Des 2026"); wire:key ikut nilai supaya kotak dipasang ulang saat Atur ulang --}}
+        <div wire:ignore wire:key="rentang-{{ $dari }}-{{ $sampai }}" x-data="rentangTanggal({ wire: true })" class="relative w-[240px] flex-none max-sm:w-full" data-rentang-tanggal>
+            <input type="hidden" x-ref="dari" value="{{ $dari }}">
+            <input type="hidden" x-ref="sampai" value="{{ $sampai }}">
+            <svg class="pointer-events-none absolute left-3 top-1/2 z-[1] -translate-y-1/2 text-clay-600" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>
+            <input type="text" x-ref="tampil" placeholder="Pilih rentang tanggal" aria-label="Rentang tanggal perubahan" autocomplete="off" class="wt-input pl-9 tabular-nums">
         </div>
         <button type="button" wire:click="resetSaringan" title="Kembalikan semua penyaring"
                 class="wt-btn-sm inline-flex h-10 flex-none items-center gap-1.5 whitespace-nowrap">

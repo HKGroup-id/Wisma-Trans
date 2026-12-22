@@ -258,11 +258,11 @@ class PesananMakananLengkapTest extends TestCase
         $dapur = route('staf.fnb.cetak', ['pesanan' => $o->id, 'jenis' => 'dapur']);
 
         $this->actingAs($this->akun('fnb'))->get($struk)->assertOk()
-            ->assertSee('size: 58mm auto', false)->assertSee('monospace', false)->assertSee('window.print()', false)
+            ->assertSee('size: 58mm 297mm', false)->assertSee('document.fonts', false)->assertSee('monospace', false)->assertSee('window.print()', false)
             ->assertSeeInOrder([mb_strtoupper(config('wisma.nama')), $o->order_code, 'Nasi Goreng', '1 × Rp35.000', 'TOTAL', 'Rp35.000', 'Tunai', 'Kembali', 'Rp15.000', 'Terima kasih'])
-            ->assertSee('Makan di tempat · Meja 5');
+            ->assertSeeInOrder(['Makan di tempat', 'Meja 5']);
         $this->actingAs($this->akun('manager'))->get($dapur)->assertOk()
-            ->assertSee('TIKET DAPUR')->assertSee('MEJA 5')->assertSee('1 × Nasi Goreng')->assertSee('data-catatan-menu', false)->assertSee('tanpa sambal')
+            ->assertSee('TIKET DAPUR')->assertSee('MEJA 5')->assertSeeInOrder(['1 ×', 'Nasi Goreng'])->assertSee('data-catatan-menu', false)->assertSee('tanpa sambal')
             ->assertDontSee('Rp35.000');
 
         // Tanpa gate view-fnb (FO, Housekeeping) ditolak; jenis lain tidak dikenal

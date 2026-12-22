@@ -35,7 +35,7 @@ class FooterTamuTest extends TestCase
         $f = $this->footer(route('home'));
         foreach ([
             'Simple · Clean · Favour', 'Jelajahi', 'Jam layanan', 'Check-in', '14:00 WITA', 'Check-out', '12:00 WITA', 'Resto', '07:00–22:00 WITA',
-            'Resepsionis', '24 jam', 'Hubungi kami', 'Jln. Soekarno Hatta No. 17', 'Lihat di Google Maps', '0822-9222-4111', 'Telepon atau WhatsApp',
+            'Resepsionis', '24 jam', 'Hubungi kami', 'Jl. Soekarno Hatta No. 17', 'Lihat di Google Maps', '0822-9222-4111', 'Telepon atau WhatsApp',
             'wismatrans@gmail.com', 'Pengajuan untuk instansi', '© '.now()->year.' Wisma Trans. Hak cipta dilindungi.',
         ] as $teks) {
             $this->assertStringContainsString($teks, $f, $teks);

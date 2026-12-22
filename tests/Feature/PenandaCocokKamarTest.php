@@ -11,7 +11,7 @@ use Tests\Concerns\DataContohWisma;
 use Tests\TestCase;
 
 /**
- * Revisi dosen katalog kamar: badge tipe ("Paling hemat", "Terbaik kami", ...) dihapus, diganti satu penanda biru
+ * Revisi dosen katalog kamar: badge tipe ("Paling hemat", "Terbaik kami", ...) dihapus, diganti satu penanda hijau
  * "Cocok untuk susunan tamu" yang hanya muncul setelah pencarian, untuk tipe TERMURAH yang memuat semua tamu dalam 1 kamar
  * dan masih tersedia; kartunya naik ke urutan pertama. Data contoh: STD 10 kamar, DLX 15, FAM 5, VIP 2; hari ini 6 Okt 2026.
  */
@@ -57,7 +57,7 @@ class PenandaCocokKamarTest extends TestCase
             ->assertViewHas('tipe', fn ($t) => $t->first()->code === 'FAM')
             ->assertSee('✓ Cocok untuk 4 dewasa dalam 1 kamar')
             ->assertSeeHtmlInOrder(['data-tipe-kamar="FAM"', 'data-cocok-susunan', 'data-penanda-cocok'])
-            ->assertSee('bg-aksen-700', false)->assertSee('border-2 border-aksen-700', false);
+            ->assertSee('bg-[#1F9D36]', false)->assertSee('border-2 border-[#1F9D36]', false);
         $this->assertSame($this->tipe('FAM')->id, $lw->viewData('penanda')['id']);
         // Hanya satu kartu yang diberi penanda
         $this->assertSame(1, substr_count($lw->html(), 'data-penanda-cocok'));

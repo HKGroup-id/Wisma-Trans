@@ -429,7 +429,7 @@ class CheckIn extends Component
     }
 
     /** Tambahan label pilihan kamar langganan pelanggan. */
-    public const LABEL_LANGGANAN = 'Kamar langganan · sama seperti kunjungan lalu';
+    public const LABEL_LANGGANAN = 'Kamar langganan · paling sering ditempati';
 
     /** Tamu tiba hari ini sebelum jam check-in normal, dalam masa early check-in. */
     private static function early(Reservation $r): bool
@@ -632,14 +632,14 @@ class CheckIn extends Component
      * sudah ditetapkan tetap ditawarkan; early check-in hanya kamar Siap), jenis kasur, status, kapasitas, dan usulan.
      * Usulan per baris: kamar Siap berjenis kasur sama bila kamar yang ditetapkan belum Siap, atau kamar Siap pertama
      * untuk baris yang belum punya kamar.
-     * Satu kamar tidak diusulkan untuk dua baris. Kamar langganan (kamar terakhir pelanggan, tipe dan kasur sama, Siap, bebas)
+     * Satu kamar tidak diusulkan untuk dua baris. Kamar langganan (kamar yang paling sering ditempati pelanggan, tipe dan kasur sama, Siap, bebas)
      * menggantikan usulan dengan label LABEL_LANGGANAN; bila tidak tersedia hanya dicatat untuk keterangan.
      */
     private function opsiKamar(Reservation $r): array
     {
         $o = ['pilihan' => [], 'usulan' => [], 'kasur' => [], 'labelKasur' => [], 'mau' => [], 'kurang' => [], 'status' => [], 'nomor' => [], 'tetap' => [], 'ganti' => [], 'tukar' => [], 'langganan' => []];
         $early = self::early($r);
-        // Kamar langganan: kamar terakhir yang ditempati pelanggan pada kunjungan pribadi (ProfilPelanggan::untuk, kamar)
+        // Kamar langganan: kamar yang paling sering ditempati pelanggan pada kunjungan pribadi (ProfilPelanggan::untuk, kamar)
         $langganan = $r->customer && ProfilPelanggan::pribadi($r) ? (app(ProfilPelanggan::class)->untuk($r->customer)['kamar'] ?? null) : null;
         $barisan = $r->rooms->where('status', 'booked');
         $instansi = $r->instansi();

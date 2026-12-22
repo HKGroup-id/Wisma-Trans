@@ -276,9 +276,12 @@
             <section class="{{ $kartu }} p-4 sm:p-5" aria-labelledby="judul-info-rsv">
                 <h3 id="judul-info-rsv" class="{{ $judulKartu }} mb-3">Data reservasi</h3>
                 <dl class="m-0 grid grid-cols-2 gap-x-6 gap-y-3 text-[13px] sm:grid-cols-4">
-                    <div><dt class="wt-field-label">Check-in</dt><dd class="m-0 mt-1">{{ $m?->translatedFormat('D, j M Y') ?? '—' }}</dd></div>
-                    <div><dt class="wt-field-label">Check-out</dt><dd class="m-0 mt-1">{{ $k?->translatedFormat('D, j M Y') ?? '—' }}</dd></div>
-                    <div><dt class="wt-field-label">Lama</dt><dd class="m-0 mt-1">{{ $m && $k ? $m->diffInDays($k).' malam' : '—' }}</dd></div>
+                    {{-- Waktu aktual bila sudah ada; selain itu tanggal rencana. Lama = malam yang dipesan (ditagih). --}}
+                    @php $inAktual = $r->checkInAktual(); $outAktual = $r->checkOutAktual(); @endphp
+                    <div><dt class="wt-field-label">Check-in</dt><dd class="m-0 mt-1" data-check-in-aktual="{{ $inAktual ? 1 : 0 }}">{{ $inAktual ? $inAktual->translatedFormat('D, j M Y').' · '.$inAktual->format('H.i') : ($m?->translatedFormat('D, j M Y') ?? '—') }}</dd></div>
+                    <div><dt class="wt-field-label">Check-out</dt><dd class="m-0 mt-1" data-check-out-aktual="{{ $outAktual ? 1 : 0 }}">{{ $outAktual ? $outAktual->translatedFormat('D, j M Y').' · '.$outAktual->format('H.i') : ($k?->translatedFormat('D, j M Y') ?? '—') }}</dd></div>
+                    <div><dt class="wt-field-label">Lama</dt><dd class="m-0 mt-1">{{ $m && $k ? $m->diffInDays($k).' malam' : '—' }}
+                        @if ($r->keluarLebihAwal())<span class="mt-0.5 block text-[12px] text-ink-500" data-keluar-lebih-awal>(keluar lebih awal, rencana s.d. {{ $k->translatedFormat('j M Y') }})</span>@endif</dd></div>
                     <div><dt class="wt-field-label">Token tamu</dt><dd class="m-0 mt-1 font-semibold tabular-nums tracking-[.06em]">{{ $r->token() ?: '—' }}</dd></div>
                     @if ($r->request)
                         <div class="col-span-2"><dt class="wt-field-label">Kegiatan</dt><dd class="m-0 mt-1">{{ $r->request->event_name ?: '—' }} · {{ $r->request->room_count }} kamar diajukan</dd></div>
@@ -374,11 +377,43 @@
                 @if ($folio)
                     <x-tagihan-sementara :folio="$folio" :staf="true" />
                 @elseif ($nota)
-                    <dl class="m-0 flex flex-col gap-2.5 px-4 py-4 text-[13px]">
-                        <div class="flex items-baseline justify-between gap-3"><dt class="text-ink-500">Total nota <span class="tabular-nums">{{ $nota->invoice_number }}</span></dt><dd class="m-0 font-semibold tabular-nums">{{ $rp($nota->total_amount) }}</dd></div>
-                        <div class="flex items-baseline justify-between gap-3"><dt class="text-ink-500">Dibayar{{ $r->dp_amount_required ? ' (uang muka '.$rp($r->dp_amount_required).')' : '' }}</dt><dd class="m-0 font-semibold tabular-nums">{{ $rp($nota->paid_amount) }}</dd></div>
-                        <div class="flex items-baseline justify-between gap-3 border-t border-cream-200 pt-2.5"><dt class="font-semibold text-ink-900">Sisa</dt><dd class="m-0 font-display text-[17px] font-bold tabular-nums">{{ $rp(max(0, (float) $nota->total_amount - (float) $nota->paid_amount)) }}</dd></div>
-                    </dl>
+                    {{-- Total, sudah dibayar (hijau, dikurangkan), bilah persen terbayar, lalu kotak Sisa (kuning) atau Lunas (hijau) --}}
+                    @php
+                        $totalNota = (float) $nota->total_amount;
+                        $bayarNota = (float) $nota->paid_amount;
+                        $sisaNota = max(0, $totalNota - $bayarNota);
+                        $persenBayar = $totalNota > 0 ? (int) min(100, round($bayarNota / $totalNota * 100)) : 0;
+                    @endphp
+                    <div class="px-4 py-4 text-[13px]">
+                        <dl class="m-0 flex flex-col gap-2.5">
+                            <div class="flex items-baseline justify-between gap-3">
+                                <dt class="text-ink-500">Total nota<span class="block text-[11px] tabular-nums">{{ $nota->invoice_number }}</span></dt>
+                                <dd class="m-0 font-semibold tabular-nums text-ink-900">{{ $rp($totalNota) }}</dd>
+                            </div>
+                            <div class="flex items-baseline justify-between gap-3" data-sudah-dibayar>
+                                <dt class="text-ink-500">
+                                    Sudah dibayar
+                                    @if ($r->dp_amount_required)<span class="block text-[11px]">uang muka {{ $rp($r->dp_amount_required) }}</span>@endif
+                                </dt>
+                                <dd @class(['m-0 font-semibold tabular-nums', 'text-status-available' => $bayarNota > 0, 'text-ink-500' => $bayarNota <= 0])>{{ $bayarNota > 0 ? '-' : '' }}{{ $rp($bayarNota) }}</dd>
+                            </div>
+                        </dl>
+                        <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-cream-200" role="progressbar" aria-label="Persen terbayar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ $persenBayar }}">
+                            <div class="h-full rounded-full bg-status-available" style="width: {{ $persenBayar }}%"></div>
+                        </div>
+                        <p class="m-0 mt-1 text-[11px] text-ink-500">{{ $persenBayar }}% terbayar</p>
+                        @if ($sisaNota > 0)
+                            <div class="mt-3 flex items-center justify-between gap-3 rounded-lg border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-3 py-2.5" data-sisa-tagihan>
+                                <span class="font-semibold text-[#7A520C]">Sisa</span>
+                                <span class="font-display text-[17px] font-bold tabular-nums text-[#7A520C]">{{ $rp($sisaNota) }}</span>
+                            </div>
+                        @else
+                            <div class="mt-3 flex items-center justify-between gap-3 rounded-lg border border-[rgba(92,158,103,.35)] bg-[rgba(92,158,103,.08)] px-3 py-2.5" data-sisa-tagihan>
+                                <span class="font-semibold text-status-available">Lunas</span>
+                                <span class="font-display text-[17px] font-bold tabular-nums text-status-available">{{ $rp(0) }}</span>
+                            </div>
+                        @endif
+                    </div>
                 @else
                     <p class="m-0 px-4 py-4 text-[13px] text-ink-500">Belum ada nota.</p>
                 @endif

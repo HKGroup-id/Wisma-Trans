@@ -63,8 +63,9 @@ class PengingatPengajuanInstansiTest extends TestCase
     public function test_PP01_formulir_dan_halaman_status_memberi_tahu_kamar_belum_ditahan(): void
     {
         $this->tamuMasuk();
-        $this->get(route('instansi'))->assertOk()->assertSee('data-info-belum-ditahan', false)
-            ->assertSee('Pengajuan belum menahan kamar. Kamar baru ditahan setelah disetujui pengelola, paling lambat 1 × 24 jam. Setelah disetujui, Anda membayar uang muka untuk mengamankan kamar.');
+        // Formulir: cukup poin Pengajuan di "Sebelum mengirim"; kotak info terpisah dihapus
+        $this->get(route('instansi'))->assertOk()->assertDontSee('data-info-belum-ditahan', false)
+            ->assertSee('Kamar belum kami simpan sampai pengajuan disetujui');
 
         $r = $this->pengajuan();
         $this->get($r->urlStatus())->assertOk()->assertSee('data-kamar-belum-ditahan', false)

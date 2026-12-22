@@ -51,6 +51,30 @@
         </form>
     @endif
 
+    @if ($menungguTerbit->isNotEmpty())
+        <section class="wt-card mb-4 overflow-x-auto shadow-wt-xs" data-nota-menunggu-terbit>
+            <div class="border-b border-cream-300 px-4 py-3">
+                <div class="font-display text-[14px] font-bold">Nota menunggu diterbitkan</div>
+                <div class="text-[12px] text-ink-500">Jatuh tempo setelah check-out. Belum dikirim ke instansi; buka notanya lalu tekan Terbitkan dan kirim.</div>
+            </div>
+            <table class="w-full min-w-[720px] border-collapse">
+                <thead><tr><th class="wt-th">Nota</th><th class="wt-th">Instansi</th><th class="wt-th">Reservasi</th><th class="wt-th text-right">Total</th><th class="wt-th text-right">Sisa</th><th class="wt-th"></th></tr></thead>
+                <tbody>
+                    @foreach ($menungguTerbit as $n)
+                        <tr wire:key="mt-{{ $n->id }}">
+                            <td class="wt-td whitespace-nowrap font-semibold tabular-nums">{{ $n->invoice_number }}</td>
+                            <td class="wt-td">{{ $n->institution?->name }}</td>
+                            <td class="wt-td whitespace-nowrap text-[13px]">{{ $n->reservation?->reservation_code ?? '—' }}</td>
+                            <td class="wt-td text-right tabular-nums">{{ $rp($n->total_amount) }}</td>
+                            <td class="wt-td text-right tabular-nums">{{ $rp($n->sisa()) }}</td>
+                            <td class="wt-td text-right"><a href="{{ route('staf.keuangan.nota', ['lihat' => $n->id]) }}" class="text-[13px] font-semibold text-clay-600">Periksa</a></td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </section>
+    @endif
+
     <div class="wt-card overflow-x-auto shadow-wt-xs">
         <table class="w-full min-w-[920px] border-collapse">
             <thead><tr><th class="wt-th">Nomor</th><th class="wt-th">Instansi</th><th class="wt-th">Periode</th><th class="wt-th text-right">Total</th><th class="wt-th text-right">Sisa</th><th class="wt-th">Jatuh tempo</th><th class="wt-th">Status</th></tr></thead>
@@ -119,6 +143,10 @@
                                 @endforeach
                             </ul>
                         </div>
+                    @endif
+
+                    @if (\App\Services\Keuangan\PengingatPenagihan::suratBoleh($s))
+                        @include('livewire.staf.keuangan.partials.surat-tagihan', ['t' => $s, 'jenis' => 'bulanan'])
                     @endif
 
                     @if ($formBayar)

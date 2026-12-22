@@ -9,6 +9,7 @@ use App\Models\Reservation;
 use App\Notifications\PesanReservasi;
 use App\Services\Keuangan\NotaPdf;
 use App\Services\Keuangan\PengembalianDana;
+use App\Services\Keuangan\PiutangService;
 use App\Services\Keuangan\TagihanBulananService;
 use App\Services\Layanan\JadwalResto;
 use App\Services\Reservasi\BuktiInstansi;
@@ -809,6 +810,10 @@ Batas kedatangan: '.$r->teksBatasNoShow(' pukul ').'. Reservasi otomatis batal b
 
     private function kirimNotaTanpaKunci(Invoice $nota): array
     {
+        // Pengaman: nota instansi yang menunggu diterbitkan tidak dikirim ke instansi (PiutangService::terbitkanNota)
+        if (PiutangService::menungguTerbit($nota)) {
+            return ['kanal' => [], 'tujuan' => (string) $nota->institution?->name];
+        }
         $nota->loadMissing('customer', 'institution.primaryContact');
         $c = $nota->customer;
         $inst = $nota->institution_id ? $nota->institution : null;

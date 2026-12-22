@@ -3,6 +3,7 @@
     use App\Models\Reservation;
     use App\Models\Room;
     use App\Services\Reservasi\ReservasiService;
+    use Illuminate\Support\Arr;
 
     $rp = fn ($n) => 'Rp'.number_format((float) $n, 0, ',', '.');
     $galat = fn ($f) => $errors->has($f) ? 'is-invalid' : '';
@@ -30,12 +31,37 @@
             @endif
         </div>
     </div>
+    {{-- Baris saringan: cari (kedua tab), status (tab Sudah terkonfirmasi), rentang tanggal menginap --}}
+    @php $adaSaringan = trim($cari) !== '' || ($tab === 'diputuskan' && $status !== '') || $dari !== '' || $sampai !== ''; @endphp
+    <div class="mb-4 flex flex-wrap items-center gap-3" data-saringan-pengajuan>
+        <label class="relative block min-w-0 flex-[1_1_240px] sm:max-w-[320px]">
+            <span class="sr-only">Cari pengajuan</span>
+            <x-staf.ikon nama="cari" ukuran="16" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" />
+            <input type="search" wire:model.live.debounce.400ms="cari" maxlength="100" placeholder="Kode, instansi, nama, atau HP" class="wt-input pl-9" data-cari-pengajuan>
+        </label>
+        @if ($tab === 'diputuskan')
+            <x-staf.pilih model="$wire.status" x-on:change="$wire.$commit()" label="Saring status" class="w-[210px]" :nilai="$status"
+                          :pilihan="['' => 'Semua status'] + Arr::except(Reservation::STATUS, ['waiting_approval'])" />
+        @endif
+        <div wire:ignore x-data="rentangTanggal({ wire: true })" class="relative w-[240px]" data-rentang-tanggal>
+            <input type="hidden" x-ref="dari" value="{{ $dari }}">
+            <input type="hidden" x-ref="sampai" value="{{ $sampai }}">
+            <svg class="pointer-events-none absolute left-3 top-1/2 z-[1] -translate-y-1/2 text-clay-600" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>
+            <input type="text" x-ref="tampil" placeholder="Semua tanggal menginap" aria-label="Rentang tanggal menginap" autocomplete="off" class="wt-input pl-9 pr-8 tabular-nums">
+            <button type="button" x-show="$refs.dari.value || $refs.sampai.value" x-cloak @click="kosongkan()" class="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded border-0 bg-transparent text-ink-500 hover:text-ink-900" aria-label="Kosongkan rentang tanggal">
+                <x-staf.ikon nama="tutup" ukuran="14" />
+            </button>
+        </div>
+        @if ($adaSaringan)
+            <button type="button" wire:click="resetSaringan" x-on:click="$root.querySelector('[data-rentang-tanggal]')?._x_dataStack?.[0]?.fp?.clear()" class="border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-600 hover:underline" data-reset-saringan>Reset</button>
+        @endif
+    </div>
     @unless ($bolehPutuskan)
         <p class="mb-4 rounded bg-cream-200 px-4 py-3 text-[13px]">Pengajuan disetujui atau ditolak oleh Manager.</p>
     @endunless
 
     @if ($daftar->isEmpty())
-        <div class="wt-card px-6 py-12 text-center text-sm text-ink-500">{{ $tab === 'menunggu' ? 'Tidak ada pengajuan yang menunggu.' : 'Belum ada pengajuan yang terkonfirmasi.' }}</div>
+        <div class="wt-card px-6 py-12 text-center text-sm text-ink-500">{{ $adaSaringan ? 'Tidak ada pengajuan yang cocok dengan pencarian atau saringan.' : ($tab === 'menunggu' ? 'Tidak ada pengajuan yang menunggu.' : 'Belum ada pengajuan yang terkonfirmasi.') }}</div>
     @else
         <div class="grid gap-3 lg:grid-cols-2">
             @foreach ($daftar as $x)
@@ -59,9 +85,6 @@
                             {{-- Menunggu persetujuan: lama menunggu; lewat ReservasiService::JAM_PROSES_PENGAJUAN jam lencana merah --}}
                             @if ($x->status === 'waiting_approval')
                                 <div class="mt-1 font-semibold text-ink-900" data-lama-menunggu>{{ ReservasiService::teksLamaMenunggu($x) }}</div>
-                                @if (ReservasiService::pengajuanLewatBatasProses($x))
-                                    <span class="wt-lencana mt-1 h-auto max-w-[220px] whitespace-normal bg-[rgba(212,81,74,.12)] py-1 text-left text-status-dirty" data-lewat-batas-proses>{{ \App\Support\KetentuanReservasi::pengajuanLewat() }}</span>
-                                @endif
                             @endif
                         </div>
                     </div>
@@ -72,6 +95,12 @@
                         <div><dt class="text-[11px] text-ink-500">Kamar diajukan</dt><dd class="m-0 font-semibold">{{ $q->room_count }}</dd></div>
                         @if ($peserta)<div data-peserta-instansi><dt class="text-[11px] text-ink-500">Jumlah tamu</dt><dd class="m-0 font-semibold">{{ $peserta }} orang</dd></div>@endif
                     </dl>
+                    {{-- Menunggu persetujuan: tanggal masuk sudah lewat (Setujui ditolak server), atau lewat batas proses 24 jam --}}
+                    @if ($x->status === 'waiting_approval' && ReservasiService::pengajuanLewatTanggal($x))
+                        <p class="m-0 mt-2 rounded border border-[rgba(212,81,74,.35)] bg-[rgba(212,81,74,.06)] px-3 py-2 text-[13px] text-status-dirty" role="alert" data-lewat-tanggal>{{ ReservasiService::pesanLewatTanggal($x) }}</p>
+                    @elseif ($x->status === 'waiting_approval' && ReservasiService::pengajuanLewatBatasProses($x))
+                        <p class="m-0 mt-2 rounded border border-[rgba(212,81,74,.35)] bg-[rgba(212,81,74,.06)] px-3 py-2 text-[13px] text-status-dirty" data-lewat-batas-proses>{{ \App\Support\KetentuanReservasi::pengajuanLewat() }}</p>
+                    @endif
                     {{-- Disetujui, menunggu uang muka: nominal dan sisa waktu bayar (lewat batas dibatalkan otomatis) --}}
                     @if ($x->status === 'pending_payment' && $x->dp_due_at)
                         <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-3 py-2 text-[13px] text-[#7A520C]" data-menunggu-uang-muka>
@@ -103,8 +132,13 @@
                         </div>
                     @elseif ($bolehPutuskan)
                         <div class="mt-auto flex gap-2 pt-4">
-                            <button type="button" wire:click="open({{ $x->id }}, 'setuju')" class="h-9 flex-1 rounded border-0 bg-clay-500 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Tinjau dan setujui</button>
-                            <button type="button" wire:click="open({{ $x->id }}, 'tolak')" class="wt-btn-sm h-9 !text-status-dirty">Tolak</button>
+                            {{-- Tanggal masuk lewat: tidak bisa disetujui lagi, jadi tombol utamanya Tolak --}}
+                            @if (ReservasiService::pengajuanLewatTanggal($x))
+                                <button type="button" wire:click="open({{ $x->id }}, 'tolak')" class="h-9 flex-1 rounded border-0 bg-status-dirty font-display text-xs font-bold text-cream-50 hover:opacity-90" data-tolak-lewat-tanggal>Tolak pengajuan</button>
+                            @else
+                                <button type="button" wire:click="open({{ $x->id }}, 'setuju')" class="h-9 flex-1 rounded border-0 bg-clay-500 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Tinjau dan setujui</button>
+                                <button type="button" wire:click="open({{ $x->id }}, 'tolak')" class="wt-btn-sm h-9 !text-status-dirty">Tolak</button>
+                            @endif
                         </div>
                     @endif
                 </div>
@@ -371,8 +405,14 @@
                     {{-- Penagihan --}}
                     <section class="grid gap-4 sm:grid-cols-2">
                         <x-staf.isian nama="skema" label="Skema penagihan kamar" wajib tag="div">
-                            <x-staf.pilih model="$wire.skema" x-on:change="$wire.$commit()" label="Skema penagihan" :nilai="$skema" :pilihan="$bolehKredit ? Institution::SKEMA : Arr::except(Institution::SKEMA, Institution::SKEMA_KREDIT)" wajib />
-                            @if ($ketSkema = Institution::KETERANGAN_SKEMA[$skema] ?? null)
+                            {{-- Pilihan menurut hak kredit dan lama menginap (Institution::skemaUntukMalam); kosong = lebih dari batas tanpa hak kredit --}}
+                            @if ($pilihanSkema !== [])
+                                <x-staf.pilih model="$wire.skema" x-on:change="$wire.$commit()" label="Skema penagihan" :nilai="$skema" :pilihan="$pilihanSkema" wajib />
+                            @endif
+                            @if ($pesanSkemaMalam)
+                                <p class="mb-0 mt-1 text-[12px] text-ink-500" data-skema-malam>{{ $pesanSkemaMalam }}</p>
+                            @endif
+                            @if ($pilihanSkema !== [] && $ketSkema = Institution::KETERANGAN_SKEMA[$skema] ?? null)
                                 <p class="mb-0 mt-1 text-[12px] text-ink-500" data-keterangan-skema>{{ $ketSkema }}</p>
                             @endif
                             @unless ($bolehKredit)
@@ -581,6 +621,10 @@
                         <button type="submit" wire:loading.attr="disabled" @disabled($batasInstansiBaru) class="h-11 flex-1 rounded border-0 bg-clay-500 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70" data-tombol-setujui>
                             {{ $langsung ? ($uangMukaLangsung === 'nanti' && $perkiraanUangMuka > 0 ? 'Simpan, menunggu uang muka' : 'Simpan dan konfirmasi') : 'Setujui dan tetapkan kamar' }}
                         </button>
+                        @unless ($langsung)
+                            {{-- Tolak dari panel tinjau: membuka dialog Tolak pengajuan yang sama dengan tombol Tolak di kartu --}}
+                            <button type="button" wire:click="open({{ $r->id }}, 'tolak')" class="h-11 rounded border-0 bg-status-dirty px-6 font-display text-[13px] font-bold text-cream-50 hover:opacity-90" data-tolak-dari-panel>Tolak</button>
+                        @endunless
                         <button type="button" wire:click="close" class="h-11 rounded border border-cream-300 bg-transparent px-5 text-[13px] text-brown-800 hover:bg-cream-200">Batal</button>
                     </div>
                 </div>

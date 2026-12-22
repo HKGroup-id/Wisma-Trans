@@ -46,7 +46,7 @@ class PengaturanController extends MasterController
             'cancellation_refund_percent' => ['Uang muka dikembalikan', '% uang muka', 0, 100, 'Bila dibatalkan sebelum batas. Setelah batas atau tidak datang, uang muka tidak dikembalikan.'],
         ],
         'Tagihan instansi' => [
-            'reminder_days_before' => ['Pengingat tagihan', 'hari', 0, 60, 'Manager mulai diingatkan sekian hari sebelum tagihan jatuh tempo.'],
+            'reminder_days_before' => ['Pengingat tagihan', 'hari', 0, 60, 'Pengingat pertama ke instansi sekian hari sebelum jatuh tempo, lalu tepat hari jatuh tempo dan tiap 7 hari sesudahnya sampai lunas.'],
             'institution_letter_threshold' => ['Batas surat tagihan resmi', 'Rp', 0, 10000000000, 'Tagihan di atas nilai ini juga dibuatkan surat tagihan resmi.'],
             // Rekening tujuan yang tercetak di PDF tagihan bulanan dan surat tagihan (baris dari database/sql/struktur-dan-data-tetap.sql)
             'bank_name' => ['Nama bank', 'teks', 0, 60, 'Bank rekening tujuan yang tercetak di tagihan bulanan dan surat tagihan.'],

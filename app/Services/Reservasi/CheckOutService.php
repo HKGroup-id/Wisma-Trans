@@ -11,6 +11,8 @@ use App\Services\Dashboard\RingkasanDashboard;
 use App\Services\Kamar\RoomStatusService;
 use App\Services\Keuangan\NotaService;
 use App\Services\Keuangan\PembayaranService;
+use App\Services\Keuangan\PiutangService;
+use App\Services\Keuangan\TagihanBulananService;
 use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Services\Pelanggan\ProfilPelanggan;
 use App\Services\SmartCleaning\TugasHousekeepingService;
@@ -191,15 +193,36 @@ class CheckOutService
             } catch (Throwable $e) {
                 Log::warning('Pesan terima kasih check-out gagal dikirim', ['reservasi' => $r->reservation_code, 'pesan' => $e->getMessage()]);
             }
+            $this->tagihanInstansi($r->fresh('institution'));
         }
 
         return $hasil;
     }
 
     /**
+     * Setelah check-out terakhir instansi kredit: tagihan bulanan langsung disusun ke draft periode berjalan; jatuh tempo
+     * setelah check-out menunggu diterbitkan. Keduanya baru dikirim ke instansi setelah Manager menekan Terbitkan, dan
+     * Manager diberi tahu. Gagal di sini tidak membatalkan check-out: nota tetap ikut draft tanggal tagih berikutnya.
+     */
+    private function tagihanInstansi(Reservation $r): void
+    {
+        try {
+            match (FolioService::terminMenginap($r) === 'credit' || FolioService::terminLayanan($r) === 'credit' ? FolioService::skemaTagih($r) : null) {
+                'monthly_fixed_date' => $r->institution ? app(TagihanBulananService::class)->susunSaatCheckOut($r->institution) : null,
+                'due_after_checkout' => app(PiutangService::class)->kabariMenungguTerbit($r),
+                default => null,
+            };
+        } catch (Throwable $e) {
+            Log::warning('Tagihan instansi setelah check-out gagal disiapkan', ['reservasi' => $r->reservation_code, 'pesan' => $e->getMessage()]);
+        }
+    }
+
+    /**
      * Nota folio yang dipakai check-out, dibuat bila belum ada. Nota menginap instansi mengikuti skema penagihan:
-     * jatuh tempo setelah check-out (kredit, due_date = hari ini + due_days), tagihan bulanan (kredit, due_date kosong),
-     * atau bayar langsung/upfront (seperti tamu umum, harus lunas). Panggil di dalam transaksi.
+     * jatuh tempo setelah check-out (kredit, status open dan due_date kosong = menunggu diterbitkan Manager; jatuh tempo
+     * = tanggal terbit + TagihanBulananService::hariJatuhTempo, lihat PiutangService::terbitkanNota), tagihan bulanan
+     * (kredit, due_date kosong, masuk draft), atau bayar langsung/upfront (seperti tamu umum, harus lunas).
+     * Nota yang sudah diterbitkan atau sudah masuk tagihan bulanan tidak diubah lagi. Panggil di dalam transaksi.
      *
      * @param  string  $jenis  stay | service
      */
@@ -212,10 +235,15 @@ class CheckOutService
         $data = [
             'institution_id' => $instansi,
             'payment_term' => $termin,
-            'due_date' => $termin === 'credit' && FolioService::skemaTagih($r) === 'due_after_checkout'
-                ? today()->addDays((int) $r->institution?->due_days)->toDateString() : null,
+            'due_date' => null,
         ];
+        if ($termin === 'credit' && FolioService::skemaTagih($r) === 'due_after_checkout') {
+            $data['status'] = 'open';
+        }
 
+        if ($nota && $nota->payment_term === 'credit' && ($nota->due_date !== null || $nota->billing_statement_id !== null)) {
+            return $nota;
+        }
         if ($nota) {
             if ($r->institution_id) {
                 $nota->update($data);

@@ -23,9 +23,10 @@ use Tests\Concerns\DataContohWisma;
 use Tests\TestCase;
 
 /**
- * Uang muka instansi pada menginap panjang: nota periode (per 30 malam untuk jatuh tempo setelah check-out, atau periode
- * tanggal tagih untuk tagihan bulanan) terbit selama menginap. Uang muka dikurangkan dari nota periode pertama (dan
- * berikutnya bila masih bersisa), sehingga instansi tidak membayar dua kali dan tidak ada kelebihan bayar saat check-out.
+ * Uang muka instansi pada menginap panjang: nota periode (periode tanggal tagih untuk tagihan bulanan) terbit selama
+ * menginap. Uang muka dikurangkan dari nota periode pertama (dan berikutnya bila masih bersisa), sehingga instansi tidak
+ * membayar dua kali dan tidak ada kelebihan bayar saat check-out. Jatuh tempo setelah check-out tidak lagi ditagih per
+ * 30 malam: satu nota saat check-out, dikurangi seluruh uang muka.
  * Kamar 107 Rp300.000/malam, uang muka biaya 7 malam pertama (UP01 menyetel 36 malam supaya uang muka melewati nota periode pertama).
  */
 class UangMukaPeriodeTest extends TestCase
@@ -57,7 +58,7 @@ class UangMukaPeriodeTest extends TestCase
         $layanan = app(ReservasiService::class);
         $r = $layanan->ajukanInstansi($pic, $i, CarbonImmutable::parse($masuk), CarbonImmutable::parse($keluar), 1, 'Proyek jaringan', null);
         $this->lampirkanSurat($r);
-        $layanan->setujui($r->load('request'), $i, [['room_id' => $this->kamar('107')->id, 'price' => 300000]], null, 'satu_nota', null, $this->akun('manager'));
+        $this->setujuiInstansi($r->load('request'), $i, [['room_id' => $this->kamar('107')->id, 'price' => 300000]]);
         $r = $this->bayarUangMukaInstansi($r);
         $layanan->checkIn($r, [], false, null, $this->akun('fo'), $r->kodeBuktiMentah());
 
@@ -69,9 +70,9 @@ class UangMukaPeriodeTest extends TestCase
         return app(FolioService::class)->notaMenginap($r->fresh());
     }
 
-    public function test_UP01_jatuh_tempo_per_30_malam_uang_muka_dikurangkan_dari_nota_periode_pertama_lalu_berikutnya(): void
+    public function test_UP01_jatuh_tempo_menginap_panjang_tanpa_nota_per_30_malam_uang_muka_dikurangkan_saat_check_out(): void
     {
-        // 1 Jan – 15 Mar 2027: 73 malam = Rp21.900.000, uang muka 36 malam pertama = Rp10.800.000 (lebih dari satu nota periode)
+        // 1 Jan – 15 Mar 2027: 73 malam = Rp21.900.000, uang muka 36 malam pertama = Rp10.800.000
         DB::table('settings')->insert(['setting_key' => 'dp_instansi_nights', 'value' => '36', 'type' => 'integer']);
         cache()->forget('settings.all');
         $r = $this->menginap(['default_billing_scheme' => 'due_after_checkout', 'due_days' => 14], '2027-01-01', '2027-03-15');
@@ -79,35 +80,23 @@ class UangMukaPeriodeTest extends TestCase
         $this->assertSame(10800000.0, (float) $r->dp_amount_required);
         $this->assertSame(10800000.0, (float) $this->utama($r)->paid_amount);
 
-        // Malam ke-1–30 (Rp9.000.000): seluruhnya tertutup uang muka; sisa uang muka Rp1.800.000 tetap di nota utama
-        Carbon::setTestNow('2027-01-31 00:10:00');
-        Artisan::call('penagihan:harian');
-        Artisan::call('penagihan:harian');
-        $n1 = app(FolioService::class)->notaPeriode($r)->sole();
-        $this->assertSame([9000000.0, 9000000.0, 'paid', 0.0], [(float) $n1->total_amount, (float) $n1->paid_amount, $n1->status, (float) $n1->sisa()]);
-        $this->assertSame(1800000.0, (float) $this->utama($r)->paid_amount);
-        $this->assertSame(['down_payment'], Payment::where('invoice_id', $n1->id)->pluck('payment_purpose')->unique()->values()->all());
-        // Uang yang diterima tidak berubah, hanya dialokasikan
-        $this->assertSame(10800000.0, $r->fresh()->dpDibayar());
-        $this->assertTrue($r->logs()->where('note', 'like', 'Uang muka Rp9.000.000 dikurangkan dari nota periode '.$n1->invoice_number.'%')->exists());
+        // Selama menginap tidak ada nota periode; uang muka tetap di nota utama
+        foreach (['2027-01-31 00:00:00', '2027-03-05 00:00:00'] as $saat) {
+            Carbon::setTestNow($saat);
+            Artisan::call('penagihan:harian');
+        }
+        $this->assertCount(0, app(FolioService::class)->notaPeriode($r));
+        $this->assertSame(10800000.0, (float) $this->utama($r)->paid_amount);
 
-        // Malam ke-31–60: sisa uang muka Rp1.800.000 dikurangkan, sisanya Rp7.200.000 ditagih
-        Carbon::setTestNow('2027-03-05 00:10:00');
-        Artisan::call('penagihan:harian');
-        $n2 = app(FolioService::class)->notaPeriode($r)[1];
-        $this->assertSame([9000000.0, 1800000.0, 'partially_paid', 7200000.0], [(float) $n2->total_amount, (float) $n2->paid_amount, $n2->status, (float) $n2->sisa()]);
-        $this->assertSame(0.0, (float) $this->utama($r)->paid_amount);
-
-        // Check-out: nota utama (13 malam terakhir) ditagih penuh; tidak ada kelebihan bayar maupun pengembalian dana
+        // Check-out: satu nota semua malam dikurangi uang muka; tidak ada kelebihan bayar maupun pengembalian dana
         Carbon::setTestNow('2027-03-15 10:00:00');
         app(CheckOutService::class)->proses($r->fresh(), [$r->rooms->first()->id], [], $this->akun('fo'));
         $semua = Invoice::where('reservation_id', $r->id)->where('invoice_type', 'stay')->where('status', '!=', 'cancelled')->get();
-        $this->assertCount(3, $semua);
-        $this->assertSame($malam * 300000.0, (float) $semua->sum('total_amount'));
-        $this->assertSame(10800000.0, (float) $semua->sum('paid_amount'));
-        $this->assertSame($malam * 300000.0 - 10800000.0, (float) $semua->sum(fn (Invoice $n) => $n->sisa()));
+        $this->assertCount(1, $semua);
+        $this->assertSame(10800000.0, $r->fresh()->dpDibayar());
         $this->assertSame(0, Payment::whereIn('invoice_id', $semua->pluck('id'))->where('transaction_type', 'refund')->count());
-        $this->assertSame([3900000.0, 0.0, 'credit'], [(float) $this->utama($r)->total_amount, (float) $this->utama($r)->paid_amount, $this->utama($r)->payment_term]);
+        $this->assertSame([$malam * 300000.0, 10800000.0, $malam * 300000.0 - 10800000.0, 'credit', 'open'],
+            [(float) $this->utama($r)->total_amount, (float) $this->utama($r)->paid_amount, $this->utama($r)->sisa(), $this->utama($r)->payment_term, $this->utama($r)->status]);
     }
 
     public function test_UP02_tagihan_bulanan_uang_muka_dipecah_ke_nota_periode_pertama_dan_ikut_tagihan_bulanan(): void

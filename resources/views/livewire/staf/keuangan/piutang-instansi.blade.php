@@ -61,7 +61,7 @@
                                             <td class="wt-td text-right tabular-nums">{{ $rp($t['total']) }}</td>
                                             <td class="wt-td text-right tabular-nums">{{ $rp($t['terbayar']) }}</td>
                                             <td class="wt-td text-right font-semibold tabular-nums">{{ $rp($t['sisa']) }}</td>
-                                            <td @class(['wt-td whitespace-nowrap', 'font-semibold text-status-dirty' => $t['umur'] > 0])>{{ $t['jatuh_tempo']?->translatedFormat('j M Y') ?? 'Tagihan bulanan' }}{{ $t['umur'] > 0 ? ' · lewat '.$t['umur'].' hari' : '' }}</td>
+                                            <td @class(['wt-td whitespace-nowrap', 'font-semibold text-status-dirty' => $t['umur'] > 0])>{{ $t['jatuh_tempo']?->translatedFormat('j M Y') ?? ($t['status'] === 'open' ? 'Menunggu diterbitkan' : 'Tagihan bulanan') }}{{ $t['umur'] > 0 ? ' · lewat '.$t['umur'].' hari' : '' }}</td>
                                             <td class="wt-td whitespace-nowrap text-right">
                                                 <button type="button" wire:click="mulaiBayar('{{ $t['jenis'] }}', {{ $t['model']->id }})" class="h-8 rounded border-0 bg-brown-800 px-3 text-xs font-bold text-cream-50 hover:bg-brown-900">Catat pembayaran</button>
                                                 @if ($t['jatuh_tempo'])

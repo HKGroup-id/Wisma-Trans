@@ -89,8 +89,9 @@ class NotaService
                 $total > 0 && $dibayar >= $total => 'paid',
                 // Kredit lewat jatuh tempo tetap overdue walau dibayar sebagian (penyaring Nota dan kartu Dashboard)
                 $nota->payment_term === 'credit' && $nota->due_date?->lt(today()) && $total > $dibayar => 'overdue',
-                $dibayar > 0 => 'partially_paid',
+                // open = nota instansi jatuh tempo setelah check-out yang menunggu diterbitkan (walau uang muka sudah masuk)
                 $nota->status === 'open' => 'open',
+                $dibayar > 0 => 'partially_paid',
                 default => 'issued',
             };
         }

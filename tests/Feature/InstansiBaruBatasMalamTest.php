@@ -102,6 +102,8 @@ class InstansiBaruBatasMalamTest extends TestCase
     {
         $i = $this->baru();
         $r = $this->pengajuan($i, '2026-10-20', '2026-12-04');
+        // Lebih dari 30 malam hanya tagihan bulanan (kredit): pengajuan bersurat
+        $this->lampirkanSurat($r);
 
         // Kartu pengajuan: lencana perlu verifikasi
         $lw = Livewire::actingAs($this->akun('manager'))->test(PengajuanInstansi::class)->assertSee('Perlu verifikasi (lebih dari 7 malam)');
@@ -118,7 +120,9 @@ class InstansiBaruBatasMalamTest extends TestCase
         // Verifikasi dari kotak itu (PIC pengajuan ikut dikonfirmasi, centang bawaan), lalu Setujui terbuka
         $lw->call('mulaiVerifikasi', $i->id, $r->id)->assertSee('data-form-verifikasi-batas', false)->assertSee('Pastikan juga Fajar Nugroho pegawai instansi ini')
             ->set('catatanVerifikasi', 'Telepon 0474-321456 (nomor dari situs resmi), dijawab bagian umum')->call('simpanVerifikasi')->assertHasNoErrors()
-            ->assertDontSee('data-batas-instansi-baru', false);
+            ->assertDontSee('data-batas-instansi-baru', false)
+            // Kredit terbuka: hanya tagihan bulanan untuk 45 malam, tanggal tagih diisi
+            ->assertSet('skema', 'monthly_fixed_date')->set('tanggalTagih', '25');
         $this->assertTrue($i->fresh()->terverifikasi());
         $lw->call('setujui')->assertHasNoErrors();
         $this->assertSame('pending_payment', $r->fresh()->status);

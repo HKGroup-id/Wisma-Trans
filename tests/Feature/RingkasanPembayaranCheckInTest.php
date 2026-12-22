@@ -104,9 +104,10 @@ class RingkasanPembayaranCheckInTest extends TestCase
         // Langkah 3 memakai kalimat yang sama
         $this->assertStringContainsString('Sisa '.$this->rp($sisa).' dilunasi saat check-out.', str($lw->html())->after('data-sisa-bayar')->toString());
 
-        // Kartu daftar: uang muka dan sisa
+        // Kartu daftar: lencana sisa, uang muka di baris kecil di bawahnya
         $kartu = str(Livewire::actingAs($this->akun('fo'))->test(CheckIn::class)->html())->after('data-kartu-checkin="'.$r->reservation_code.'"')->before('</article>')->toString();
-        $this->assertStringContainsString('Uang muka '.$this->rp(150000).' · sisa '.$this->rp($sisa), $kartu);
+        $this->assertStringContainsString('Sisa '.$this->rp($sisa).'</span>', $kartu);
+        $this->assertStringContainsString('Uang muka '.$this->rp(150000).' dibayar', $kartu);
     }
 
     public function test_RP02_uang_muka_lalu_sebagian_dikembalikan_mengurangi_dan_sisa_benar(): void

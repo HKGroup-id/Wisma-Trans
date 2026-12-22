@@ -396,11 +396,11 @@ class DemoSeeder extends Seeder
                     app(ReservasiService::class)->tandaiTidakDatang();
                 });
             }
-            // 00.10 penagihan harian (nota aula instansi, nota periode, draft tagihan bulanan, overdue)
-            $this->pada($this->h($d, '00:10'), 'penagihan harian', fn () => app(PiutangService::class)->harian());
-            // 07.30 pengingat penagihan (20 hari terakhir)
+            // 00.00 penagihan harian (nota aula instansi, nota periode, draft tagihan bulanan, overdue)
+            $this->pada($this->h($d, '00:00'), 'penagihan harian', fn () => app(PiutangService::class)->harian());
+            // 00.10 pengingat penagihan, setelah penagihan harian (20 hari terakhir)
             if ($d >= -20) {
-                $this->pada($this->h($d, '07:30'), 'pengingat penagihan', fn () => app(PengingatPenagihan::class)->jalankan());
+                $this->pada($this->h($d, '00:10'), 'pengingat penagihan', fn () => app(PengingatPenagihan::class)->jalankan());
             }
             // 09.00 Manager menerbitkan draft tagihan bulanan
             $this->pada($this->h($d, '09:00'), 'terbitkan tagihan bulanan', function () {
@@ -784,7 +784,7 @@ class DemoSeeder extends Seeder
 
         // Manager memeriksa dan mengirim pengingat ke instansi pada H-10
         $this->pada($this->h(-10, '10:30'), 'manager kirim pengingat instansi', function () {
-            BillingReminder::where('status', 'pending')->where('reminder_stage', 'to_institution')->get()->each(function (BillingReminder $p) {
+            BillingReminder::where('status', 'pending')->where('reminder_stage', 'to_institution')->whereDate('scheduled_date', '<=', today())->get()->each(function (BillingReminder $p) {
                 $t = $p->tagihan();
                 $i = $t instanceof BillingStatement ? $t->institution : $t->institution;
                 $kontak = $i?->primaryContact;

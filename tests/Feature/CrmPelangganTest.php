@@ -185,10 +185,11 @@ class CrmPelangganTest extends TestCase
         $this->pesan($rudi, $this->barisKamar($k), $this->laundry, 3);
 
         $p = $this->profil($rudi);
-        // Segmen, kunjungan, dan kamar terakhir (kamar langganan); tanpa menu, laundry, permintaan, rata-rata, dan tipe tersering
+        // Segmen, kunjungan, dan kamar langganan (paling sering ditempati); tanpa menu, laundry, permintaan, rata-rata, dan tipe tersering
         $this->assertSame(['segmen', 'kunjungan', 'kamar'], array_keys($p));
         $this->assertSame(['jumlah' => 6, 'terakhir' => '2026-09-06', 'pribadi' => 6, 'rombongan' => 0, 'terakhir_pribadi' => '2026-09-06'], $p['kunjungan']);
-        $this->assertSame('102', $p['kamar']['nomor']);
+        // 205 di 5 reservasi (termasuk kamar lama yang dipindah), 102 hanya sekali walaupun paling akhir
+        $this->assertSame(['205', 5], [$p['kamar']['nomor'], $p['kamar']['jumlah']]);
         $this->assertSame(['Perorangan', 'Perorangan'], [$p['segmen']['label'], $p['segmen']['rincian']]);
         $this->assertSame('Kunjungan ke-7', ProfilPelanggan::labelBerikutnya($p));
 
@@ -607,11 +608,12 @@ class CrmPelangganTest extends TestCase
             'check_in_date' => $masuk, 'check_out_date' => $keluar, 'price_per_night' => 460000, 'status' => $status]);
     }
 
-    public function test_CRM18_kamar_terakhir_dan_terakhir_menginap_dari_kunjungan_pribadi(): void
+    public function test_CRM18_kamar_langganan_dan_terakhir_menginap_dari_kunjungan_pribadi(): void
     {
         $p = $this->profil($this->rina());
-        // Kamar terakhir = kunjungan pribadi terakhir (106), bukan kamar rombongan; terakhir menginap pribadi 2 Agt 2026
-        $this->assertSame(['106', 'queen', $this->tipe('STD')->id], [$p['kamar']['nomor'], $p['kamar']['kasur'], $p['kamar']['tipe_id']]);
+        // Kamar langganan = paling sering ditempati pada kunjungan pribadi (204, 2 kali; 106 hanya sekali walaupun paling akhir),
+        // bukan kamar rombongan; terakhir menginap pribadi tetap 2 Agt 2026
+        $this->assertSame(['204', 'king', $this->tipe('DLX')->id, 2], [$p['kamar']['nomor'], $p['kamar']['kasur'], $p['kamar']['tipe_id'], $p['kamar']['jumlah']]);
         $this->assertSame(['2026-08-02', '2026-09-06'], [$p['kunjungan']['terakhir_pribadi'], $p['kunjungan']['terakhir']]);
         $this->assertArrayNotHasKey('kebiasaan', $p);
 

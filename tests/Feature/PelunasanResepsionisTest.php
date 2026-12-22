@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Livewire\Staf\Keuangan\Pembayaran;
-use App\Livewire\Staf\Reservasi\DetailReservasi;
 use App\Livewire\Staf\Reservasi\ProsesCheckOut;
 use App\Models\Customer;
 use App\Models\Institution;
@@ -108,7 +107,7 @@ class PelunasanResepsionisTest extends TestCase
         $this->picOtomatisDikonfirmasi($i);
         $this->lampirkanSurat($r);
         $r->load('request');
-        $layanan->setujui($r, $i, [['room_id' => $this->kamar('107')->id, 'price' => 300000]], null, 'satu_nota', null, $this->akun('manager'));
+        $this->setujuiInstansi($r, $i, [['room_id' => $this->kamar('107')->id, 'price' => 300000]]);
         // Semua reservasi instansi membayar uang muka setelah disetujui
         $this->bayarUangMukaInstansi($r);
         $r = $r->fresh();
@@ -233,9 +232,13 @@ class PelunasanResepsionisTest extends TestCase
 
         $nota = $r->fresh()->stayInvoice;
         $this->assertSame('checked_out', $r->fresh()->status);
-        // Uang muka instansi (1 malam) dibayar setelah disetujui; sisanya piutang
-        $this->assertSame(['credit', today()->addDays(14)->toDateString(), 600000.0, 300000.0],
-            [$nota->payment_term, $nota->due_date->toDateString(), (float) $nota->total_amount, (float) $nota->paid_amount]);
+        // Uang muka instansi (1 malam) dibayar setelah disetujui; sisanya piutang, menunggu diterbitkan Manager
+        $this->assertSame(['credit', null, 'open', 600000.0, 300000.0],
+            [$nota->payment_term, $nota->due_date, $nota->status, (float) $nota->total_amount, (float) $nota->paid_amount]);
+        // Diterbitkan: jatuh tempo = tanggal terbit + due_days
+        app(PiutangService::class)->terbitkanNota($nota, $this->akun('manager'));
+        $nota->refresh();
+        $this->assertSame(today()->addDays(14)->toDateString(), $nota->due_date->toDateString());
 
         // Nota PDF kredit: keterangan penagihan dan jatuh tempo, bukan ajakan membayar di resepsionis
         $html = app(NotaPdf::class)->html($nota);
@@ -281,79 +284,48 @@ class PelunasanResepsionisTest extends TestCase
         $this->assertNull((new Institution(['default_billing_scheme' => 'upfront']))->deskripsiSkema());
     }
 
-    /* ---------------- D. Nota per 30 malam ---------------- */
+    /* ---------------- D. Menginap panjang jatuh tempo setelah check-out ---------------- */
 
-    public function test_PR09_jatuh_tempo_menginap_panjang_ditagih_per_30_malam_tanpa_tagih_dobel(): void
+    public function test_PR09_jatuh_tempo_menginap_panjang_ditagih_sekali_saat_check_out_tanpa_nota_per_30_malam(): void
     {
         Carbon::setTestNow('2027-01-01 15:00:00');
         $i = $this->lembaga(['default_billing_scheme' => 'due_after_checkout', 'due_days' => 14]);
-        // Uang muka 36 malam pertama supaya uang muka menutup penuh nota periode pertama
+        // Uang muka 36 malam pertama
         $r = $this->instansi($i, '2027-01-01', '2027-03-15', 36);
         $malam = 31 + 28 + 14;
-        $this->assertTrue(PiutangService::ditagihPerPeriode($r));
-        $this->get($r->urlStatus())->assertOk()->assertSee('Ditagihkan ke instansi, jatuh tempo 14 hari setelah check-out. Ditagih setiap 30 malam selama menginap.');
+        $this->assertFalse(PiutangService::ditagihPerPeriode($r));
+        $this->get($r->urlStatus())->assertOk()->assertSee('Ditagihkan ke instansi, jatuh tempo 14 hari setelah check-out.')
+            ->assertDontSee('Ditagih setiap 30 malam selama menginap.');
 
-        // Malam ke-30 belum berakhir: belum ada nota periode
-        Carbon::setTestNow('2027-01-30 00:10:00');
-        Artisan::call('penagihan:harian');
+        // Nota per 30 malam dihentikan: penjadwal tidak membuat nota periode selama menginap
+        foreach (['2027-01-31 00:00:00', '2027-03-05 00:00:00'] as $saat) {
+            Carbon::setTestNow($saat);
+            Artisan::call('penagihan:harian');
+        }
         $this->assertCount(0, app(FolioService::class)->notaPeriode($r));
+        $this->assertSame($malam * 300000.0, (float) app(FolioService::class)->rincian($r->fresh())['kamar']->sum('subtotal'));
 
-        // Malam ke-1–30 selesai: satu nota, dijalankan dua kali tetap satu
-        Carbon::setTestNow('2027-01-31 00:10:00');
-        Artisan::call('penagihan:harian');
-        Artisan::call('penagihan:harian');
-        $periode = app(FolioService::class)->notaPeriode($r);
-        $this->assertCount(1, $periode);
-        $n1 = $periode->first();
-        // Uang muka (36 malam = Rp10.800.000) menutup nota periode pertama: lunas (UangMukaPeriodeTest)
-        $this->assertSame(['credit', '2027-01-01', '2027-01-30', '2027-01-31', '2027-02-14', 9000000.0, 30.0, 'paid'],
-            [$n1->payment_term, $n1->period_start->toDateString(), $n1->period_end->toDateString(), $n1->issue_date->toDateString(),
-                $n1->due_date->toDateString(), (float) $n1->total_amount, (float) $n1->items()->sole()->quantity, $n1->status]);
-        $this->assertSame('Menginap '.$r->reservation_code.' malam ke-1–30 (1 Jan – 30 Jan 2027)', $n1->note);
-        $this->assertSame($i->id, $n1->institution_id);
-        // Dikirim ke narahubung instansi (WhatsApp lewat Fonnte palsu)
-        Http::assertSent(fn ($req) => str_contains((string) ($req['message'] ?? ''), $n1->invoice_number));
-
-        // Tagihan sementara tidak lagi memuat malam yang sudah ditagih
-        $this->assertSame(($malam - 30) * 300000.0, (float) app(FolioService::class)->rincian($r->fresh())['kamar']->sum('subtotal'));
-
-        // Penjadwal sempat mati: malam ke-31–60 menyusul
-        Carbon::setTestNow('2027-03-05 00:10:00');
-        Artisan::call('penagihan:harian');
-        Artisan::call('penagihan:harian');
-        $periode = app(FolioService::class)->notaPeriode($r);
-        $this->assertSame([['2027-01-01', '2027-01-30'], ['2027-01-31', '2027-03-01']],
-            $periode->map(fn ($n) => [$n->period_start->toDateString(), $n->period_end->toDateString()])->all());
-        $n2 = $periode[1];
-        $this->assertSame(['2027-03-19', 9000000.0], [$n2->due_date->toDateString(), (float) $n2->total_amount]);
-        $this->assertStringContainsString('malam ke-31–60', $n2->note);
-
-        // Detail reservasi staf dan halaman tamu menampilkan daftar nota periode
-        Livewire::actingAs($this->akun('fo'))->test(DetailReservasi::class, ['kode' => $r->reservation_code])
-            // Nota periode pertama lunas dari uang muka (tanpa jatuh tempo); yang kedua bersisa dengan jatuh temponya
-            ->assertSee('data-nota-periode', false)->assertSee($n1->invoice_number)->assertSee($n2->invoice_number)->assertDontSee('jatuh tempo 14 Feb 2027')->assertSee('jatuh tempo 19 Mar 2027');
-        $this->sebagaiTamu()->get($r->urlStatus())->assertOk()->assertSee('data-nota-periode', false)->assertSee($n2->invoice_number)->assertSee('Lunas')->assertSee('Dibayar sebagian');
-
-        // Check-out: nota utama hanya malam ke-61 sampai terakhir, jatuh tempo + due_days, tanpa form pembayaran
+        // Check-out: satu nota utama berisi semua malam, dikurangi uang muka, menunggu diterbitkan (belum dikirim ke instansi)
         Carbon::setTestNow('2027-03-15 10:00:00');
         $this->layar($r->fresh())->assertDontSee('data-isian-bayar', false)->assertViewHas('bolehCheckOut', true);
         app(CheckOutService::class)->proses($r->fresh(), [$r->rooms->first()->id], [], $this->akun('fo'));
         $akhir = app(FolioService::class)->notaMenginap($r->fresh());
-        $kamar = $akhir->items()->where('item_type', 'room')->get();
-        $this->assertSame([(float) ($malam - 60)], $kamar->map(fn ($k) => (float) $k->quantity)->all());
-        $this->assertStringContainsString('(2–15 Mar 2027)', $kamar->first()->description);
-        $this->assertSame(['credit', '2027-03-29', ($malam - 60) * 300000.0], [$akhir->payment_term, $akhir->due_date->toDateString(), (float) $akhir->total_amount]);
+        $this->assertSame([(float) $malam], $akhir->items()->where('item_type', 'room')->pluck('quantity')->map(fn ($q) => (float) $q)->all());
+        $this->assertSame(['credit', 'open', null, $malam * 300000.0, 36 * 300000.0],
+            [$akhir->payment_term, $akhir->status, $akhir->due_date, (float) $akhir->total_amount, (float) $akhir->paid_amount]);
+        $this->assertSame(1, Invoice::where('reservation_id', $r->id)->where('invoice_type', 'stay')->count());
+        Http::assertNotSent(fn ($req) => str_contains((string) ($req['message'] ?? ''), 'berikut nota'));
 
-        // Total semua nota = total malam; tidak ada malam tertagih dua kali
-        $semua = Invoice::where('reservation_id', $r->id)->where('invoice_type', 'stay')->where('status', '!=', 'cancelled')->get();
-        $this->assertCount(3, $semua);
-        $this->assertSame($malam * 300000.0, (float) $semua->sum('total_amount'));
-        $this->assertSame((float) $malam, (float) $semua->sum(fn ($n) => $n->items()->where('item_type', 'room')->sum('quantity')));
+        // Terbit: jatuh tempo dari tanggal terbit, lalu dikirim ke instansi
+        Carbon::setTestNow('2027-03-16 09:00:00');
+        app(PiutangService::class)->terbitkanNota($akhir, $this->akun('manager'));
+        $akhir->refresh();
+        $this->assertSame(['partially_paid', '2027-03-16', '2027-03-30'], [$akhir->status, $akhir->issue_date->toDateString(), $akhir->due_date->toDateString()]);
 
-        // Setelah check-out penjadwal tidak membuat nota periode lagi
-        Carbon::setTestNow('2027-04-01 00:10:00');
+        // Setelah check-out penjadwal tidak membuat nota periode
+        Carbon::setTestNow('2027-04-01 00:00:00');
         Artisan::call('penagihan:harian');
-        $this->assertSame(3, Invoice::where('reservation_id', $r->id)->where('invoice_type', 'stay')->count());
+        $this->assertSame(1, Invoice::where('reservation_id', $r->id)->where('invoice_type', 'stay')->count());
     }
 
     public function test_PR10_jatuh_tempo_30_malam_atau_kurang_dan_tagihan_bulanan_tidak_berubah(): void
