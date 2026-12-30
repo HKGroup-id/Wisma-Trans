@@ -26,7 +26,8 @@ class SampingDashboard
     /** Butir jadwal yang langsung tampil; sisanya dibuka lewat "Lihat semua". */
     public const JADWAL_TAMPIL = 8;
 
-    public const AKTIVITAS = 8;
+    /** Kejadian terbaru di kartu "Aktivitas terakhir" (gabungan log reservasi, status kamar, dan pengaturan). */
+    public const AKTIVITAS = 5;
 
     /** Kata kerja log reservasi per status. */
     private const KATA_STATUS = [
@@ -79,22 +80,24 @@ class SampingDashboard
     /**
      * Perubahan terbaru: "Rina · check-in RSV-0279", "Rahmat · Kamar 203 menjadi Siap", "Hendra · ubah pengaturan Jam check-out".
      *
-     * @return list<array{siapa: string, apa: string, waktu: Carbon}>
+     * @return list<array{siapa: string, inisial: string, apa: string, waktu: Carbon}>
      */
     public function aktivitas(): array
     {
         $nama = fn (?User $u) => $u ? Str::before($u->name, ' ') : 'Sistem';
+        // Inisial lingkaran Dashboard Manager: huruf pertama dua kata nama pertama ("Dewi Sartika" = DS)
+        $inisial = fn (?User $u) => $u ? Str::upper(collect(preg_split('/\s+/', trim($u->name)))->take(2)->map(fn ($k) => mb_substr($k, 0, 1))->join('')) : 'SI';
         $reservasi = ReservationLog::with('changedBy:id,name', 'reservation:id,reservation_code')->latest('changed_at')->latest('id')->limit(self::AKTIVITAS)->get()
-            ->map(fn ($l) => ['siapa' => $nama($l->changedBy), 'waktu' => $l->changed_at, 'apa' => match ($l->event_type) {
+            ->map(fn ($l) => ['siapa' => $nama($l->changedBy), 'inisial' => $inisial($l->changedBy), 'waktu' => $l->changed_at, 'apa' => match ($l->event_type) {
                 'id_card_received' => 'KTP diterima '.$l->reservation?->reservation_code,
                 'id_card_returned' => 'KTP dikembalikan '.$l->reservation?->reservation_code,
                 default => (self::KATA_STATUS[(string) $l->status] ?? 'perubahan').' '.$l->reservation?->reservation_code,
             }]);
         $kamar = RoomStatusLog::with('changedBy:id,name', 'room:id,room_number')->latest('changed_at')->latest('id')->limit(self::AKTIVITAS)->get()
-            ->map(fn ($l) => ['siapa' => $nama($l->changedBy), 'waktu' => $l->changed_at,
+            ->map(fn ($l) => ['siapa' => $nama($l->changedBy), 'inisial' => $inisial($l->changedBy), 'waktu' => $l->changed_at,
                 'apa' => 'Kamar '.$l->room?->room_number.' menjadi '.$l->status->label()]);
         $pengaturan = Setting::whereNotNull('updated_by')->latest('updated_at')->limit(self::AKTIVITAS)->get()
-            ->map(fn ($s) => ['siapa' => $nama(User::find($s->updated_by)), 'waktu' => Carbon::parse($s->updated_at),
+            ->map(fn ($s) => ['siapa' => $nama($u = User::find($s->updated_by)), 'inisial' => $inisial($u), 'waktu' => Carbon::parse($s->updated_at),
                 'apa' => 'ubah pengaturan '.Str::limit(Str::lcfirst((string) ($s->description ?: $s->setting_key)), 40)]);
 
         return $reservasi->concat($kamar)->concat($pengaturan)->sortByDesc('waktu')->take(self::AKTIVITAS)->values()->all();

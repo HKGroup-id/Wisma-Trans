@@ -1,12 +1,12 @@
 {{-- Bilah "Anda sedang offline" (atas) dan toast koneksi/sesi (bawah) untuk layout tamu dan staf; diisi resources/js/koneksi.js --}}
 <div x-data="{ offline: ! navigator.onLine }" @online.window="offline = false" @offline.window="offline = true">
     <div x-show="offline" x-cloak x-transition.opacity
-         class="fixed inset-x-0 top-0 z-[1100] bg-ink-900 px-4 py-1.5 text-center text-xs font-semibold tracking-[.02em] text-cream-50" role="status" data-bilah-offline>
+         class="fixed inset-x-0 top-0 {{ ($tamu ?? false) ? 'z-[70]' : 'z-[1100]' }} bg-ink-900 px-4 py-1.5 text-center text-xs font-semibold tracking-[.02em] text-cream-50" role="status" data-bilah-offline>
         Anda sedang offline
     </div>
 </div>
 <div x-data x-show="$store.koneksi.pesan" x-cloak x-transition.opacity
-     class="fixed inset-x-4 bottom-4 z-[1100] mx-auto flex max-w-[480px] items-center gap-3 rounded-lg bg-brown-900 py-3 pl-4 pr-2 text-sm text-cream-50 shadow-wt-lg sm:bottom-6"
+     class="fixed inset-x-4 bottom-4 {{ ($tamu ?? false) ? 'z-[70]' : 'z-[1100]' }} mx-auto flex max-w-[480px] items-center gap-3 rounded-lg bg-brown-900 py-3 pl-4 pr-2 text-sm text-cream-50 shadow-wt-lg sm:bottom-6"
      role="alert" data-toast-koneksi>
     <span class="min-w-0 flex-1 leading-snug" x-text="$store.koneksi.pesan"></span>
     <button type="button" x-show="$store.koneksi.tombol" @click="$store.koneksi.jalankan()" x-text="$store.koneksi.tombol"

@@ -75,7 +75,7 @@
         </section>
     @endif
 
-    <div class="wt-card overflow-x-auto shadow-wt-xs">
+    <div class="wt-card @container overflow-x-auto shadow-wt-xs">
         <table class="w-full min-w-[920px] border-collapse">
             <thead><tr><th class="wt-th">Nomor</th><th class="wt-th">Instansi</th><th class="wt-th">Periode</th><th class="wt-th text-right">Total</th><th class="wt-th text-right">Sisa</th><th class="wt-th">Jatuh tempo</th><th class="wt-th">Status</th></tr></thead>
             <tbody>
@@ -90,7 +90,7 @@
                         <td class="wt-td"><span class="wt-lencana {{ $warna[$x->status] ?? 'wt-lencana-netral' }}">{{ $x->label() }}</span></td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="wt-td py-16 text-center text-sm text-ink-500">Belum ada tagihan bulanan.</td></tr>
+                    <x-staf.baris-kosong kolom="7">Belum ada tagihan bulanan.</x-staf.baris-kosong>
                 @endforelse
             </tbody>
         </table>

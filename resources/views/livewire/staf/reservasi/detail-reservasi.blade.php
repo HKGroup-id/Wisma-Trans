@@ -33,7 +33,7 @@
     {{-- Kembali ke daftar dengan saringan dan halaman terakhir (disimpan saat baris di daftar diklik) --}}
     <a href="{{ $urlDaftar }}" wire:navigate data-kembali-daftar
        x-data x-init="(() => { try { const u = sessionStorage.getItem('wt.daftarReservasi'); if (u && new URL(u).pathname === new URL($el.href).pathname) $el.href = u; } catch {} })()"
-       class="mb-3 inline-flex items-center gap-1 text-[13px] font-semibold text-clay-600 hover:text-clay-500 hover:no-underline">← Kembali ke daftar reservasi</a>
+       class="mb-3 inline-flex items-center gap-1 pointer-coarse:min-h-11 text-[13px] font-semibold text-clay-600 hover:text-clay-500 hover:no-underline">← Kembali ke daftar reservasi</a>
 
     {{-- Kepala --}}
     <div class="mb-4 min-w-0">

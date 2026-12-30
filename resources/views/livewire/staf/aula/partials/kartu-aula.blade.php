@@ -50,13 +50,13 @@
     {{-- Tengah --}}
     <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-2">
-            <button type="button" wire:click="open({{ $x->id }})" class="border-0 bg-transparent p-0 text-[12px] font-semibold tabular-nums text-ink-500 hover:text-clay-600">{{ $x->booking_code }}</button>
+            <button type="button" wire:click="open({{ $x->id }})" class="border-0 bg-transparent p-0 pointer-coarse:-my-3.5 pointer-coarse:py-3.5 text-[12px] font-semibold tabular-nums text-ink-500 hover:text-clay-600">{{ $x->booking_code }}</button>
             <span class="inline-flex items-center gap-1.5 rounded-full border bg-transparent px-2 py-0.5 text-[11px] font-semibold {{ $nada[$nadaStatus][0] }}" data-status-kartu>
                 <span class="h-1.5 w-1.5 rounded-full {{ $nada[$nadaStatus][1] }}" aria-hidden="true"></span>{{ $labelStatus }}
             </span>
             <span class="rounded-full bg-cream-200 px-2 py-0.5 text-[11px] font-semibold text-brown-800">{{ $instansi ? 'Instansi' : 'Perorangan' }}</span>
         </div>
-        <button type="button" wire:click="open({{ $x->id }})" class="mt-1.5 block border-0 bg-transparent p-0 text-left font-display text-[16px] font-bold leading-snug text-ink-900 hover:text-clay-600">
+        <button type="button" wire:click="open({{ $x->id }})" class="mt-1.5 block border-0 bg-transparent p-0 pointer-coarse:-mb-3 pointer-coarse:mt-[-6px] pointer-coarse:py-3 text-left font-display text-[16px] font-bold leading-snug text-ink-900 hover:text-clay-600">
             {{ \Illuminate\Support\Str::ucfirst($x->purpose ?: 'Acara') }}
         </button>
         <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-ink-900">

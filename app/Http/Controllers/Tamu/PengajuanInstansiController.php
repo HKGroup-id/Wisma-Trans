@@ -119,7 +119,7 @@ class PengajuanInstansiController extends Controller
             'surat' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
             'name' => ['required', 'string', 'min:3', 'max:100', PersonName::rule()],
             'phone' => ['required', new NomorHp],
-            'email' => ['nullable', 'max:150', new EmailWajar],
+            'email' => ['required', 'max:150', new EmailWajar],
             'masuk' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
             'keluar' => ['required', 'date_format:Y-m-d', 'after:masuk', function (string $atribut, mixed $nilai, \Closure $gagal) use ($request) {
                 $masuk = CarbonImmutable::createFromFormat('!Y-m-d', (string) $request->input('masuk'));
@@ -151,6 +151,7 @@ class PengajuanInstansiController extends Controller
             'name.min' => 'Minimal 3 huruf.',
             'name.regex' => PersonName::MESSAGE,
             'phone.required' => 'Isi nomor WhatsApp penanggung jawab.',
+            'email.required' => 'Wajib diisi.',
             'masuk.required' => 'Pilih tanggal check-in.',
             'masuk.after_or_equal' => 'Tanggal check-in tidak boleh sebelum hari ini.',
             'keluar.required' => 'Pilih tanggal check-out.',

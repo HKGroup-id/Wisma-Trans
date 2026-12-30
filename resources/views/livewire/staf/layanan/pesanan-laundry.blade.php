@@ -136,7 +136,7 @@
             @endforeach
         </div>
     @else
-    <div class="wt-card overflow-x-auto shadow-wt-xs">
+    <div class="wt-card @container overflow-x-auto shadow-wt-xs">
         <table class="wt-tabel-kartu w-full min-w-[860px] border-collapse">
             <thead><tr><th class="wt-th">Kode</th><th class="wt-th">Tamu</th><th class="wt-th">Masuk</th><th class="wt-th">Berat</th><th class="wt-th">Tahap</th><th class="wt-th">Pembayaran</th><th class="wt-th text-right">Tagihan</th></tr></thead>
             <tbody>
@@ -152,11 +152,11 @@
                         <td class="wt-td text-right tabular-nums" data-label="Tagihan">{{ $x->status === 'pending' ? '—' : $rp($item?->subtotal) }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="wt-td py-16 text-center text-sm text-ink-500">@if ($tanggalDipilih)
+                    <x-staf.baris-kosong kolom="7">@if ($tanggalDipilih)
                             Tidak ada cucian {{ $tab === 'selesai' ? 'diserahkan' : 'dibatalkan' }} yang masuk {{ $tanggalDipilih->translatedFormat('j F Y') }}.
                         @else
                             {{ $tab === 'selesai' ? 'Belum ada cucian yang diserahkan.' : 'Tidak ada pesanan yang dibatalkan.' }}
-                        @endif</td></tr>
+                        @endif</x-staf.baris-kosong>
                 @endforelse
             </tbody>
         </table>

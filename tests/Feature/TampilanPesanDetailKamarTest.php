@@ -52,16 +52,17 @@ class TampilanPesanDetailKamarTest extends TestCase
                 'data-info-kamar', 'Kapasitas', '6 orang', 'Pilihan kasur', '3 jenis', 'Sarapan', '4 orang',
                 'data-bagian="pilih-kasur"', 'Pilih jenis kasur', 'data-bagian="tentang"', 'Fasilitas kamar',
                 'Yang perlu diketahui', 'Selama menginap', 'Lokasi', 'data-kotak-pesan', 'Masih menimbang?', 'Tipe kamar lain'], false)
-            // Desktop 5 petak (grid 2fr 1fr 1fr) setinggi 460px, HP satu foto bergeser dengan penanda 1/13
-            ->assertSee('lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]', false)->assertSee('lg:h-[460px]', false)->assertSee('1/13')
+            // Desktop 5 petak (grid 2fr 1fr 1fr) setinggi 460px, HP satu foto bergeser dengan titik dan pil "13 foto"
+            ->assertSee('lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]', false)->assertSee('lg:h-[460px]', false)->assertSee('13 foto')
             // Strip fakta, baris "Check-in 14.00 – 12.00", deretan keunggulan, dan bagian Fasilitas/Selama menginap/Lokasi lama tidak ada
             ->assertDontSee('data-fakta-kamar', false)->assertDontSee('14.00 – 12.00')->assertDontSee('data-keunggulan', false)
             ->assertDontSee('id="judul-fasilitas"', false)->assertDontSee('Ketentuan menginap')
             ->getContent();
         // Tombol "Lihat semua foto" di foto kecil terakhir tablet (petak 3) dan desktop (petak 5)
         $this->assertSame(2, substr_count($html, 'data-lihat-semua-foto'));
-        // Nama tipe tidak kapital semua
-        $this->assertDoesNotMatchRegularExpression('/<h1 class="[^"]*uppercase/', $html);
+        // Nama tipe tidak kapital semua di md ke atas (HP memakai max-md:uppercase sesuai rancangan lembar isi)
+        $this->assertDoesNotMatchRegularExpression('/<h1 class="(?:[^"]*\s)?uppercase[\s"]/', $html);
+        $this->assertMatchesRegularExpression('/<h1 class="[^"]*max-md:uppercase/', $html);
     }
 
     public function test_TP02_galeri_menyesuaikan_jumlah_foto_dan_tanpa_foto_memakai_foto_bangunan(): void
@@ -153,7 +154,7 @@ class TampilanPesanDetailKamarTest extends TestCase
         $html = $lw->html();
         // Tombol kotak dan tombol bar menuju URL yang sama
         $this->assertStringContainsString('<a href="'.e($r['urlLanjut']).'" class="wt-btn-primary mt-4 h-12 w-full text-xs tracking-[.14em]" data-lanjutkan-kotak>', $html);
-        $this->assertStringContainsString('<a href="'.e($r['urlLanjut']).'" class="wt-btn-primary h-12 w-full px-6 text-xs tracking-[.12em] md:w-auto" data-lanjutkan>', $html);
+        $this->assertStringContainsString('<a href="'.e($r['urlLanjut']).'" class="wt-btn-primary h-12 w-full px-6 text-xs tracking-[.12em] max-md:col-start-2 max-md:row-span-2 max-md:row-start-1 max-md:w-auto max-md:px-5 md:w-auto" data-lanjutkan>', $html);
         // Bar disembunyikan di lg (ringkasan sudah di kotak); panel rincian dibuka dari "Ubah rincian"
         $this->assertMatchesRegularExpression('/class="[^"]*lg:hidden[^"]*" data-bar-ringkasan/', $html);
         $this->assertStringContainsString('@buka-rincian.window="rincian = true"', $html);

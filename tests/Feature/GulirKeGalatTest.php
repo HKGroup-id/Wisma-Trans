@@ -34,8 +34,8 @@ class GulirKeGalatTest extends TestCase
     {
         $this->pastikanTamuMasuk();
 
-        // Masuk (wajib sebelum membayar); isian pemesan dikosongkan seperti formulir baru
-        return Livewire::withQueryParams(self::CARI)->test(PesanKamar::class, ['kode' => 'dlx'])->set('nama', '')->set('hp', '')->set('email', '');
+        // Masuk (wajib sebelum membayar); nama dan nomor dikosongkan seperti formulir baru, email tetap terisi dari akun
+        return Livewire::withQueryParams(self::CARI)->test(PesanKamar::class, ['kode' => 'dlx'])->set('nama', '')->set('hp', '')->set('email', 'rizky.pratama@contoh.id');
     }
 
     public function test_GG01_nomor_hp_salah_menandai_isian_dan_ringkasan_di_dekat_tombol_bayar(): void

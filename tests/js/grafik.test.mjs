@@ -30,14 +30,18 @@ test('batang bertumpuk: sumbu x dan y bertumpuk, satu sumbu y, legenda bawaan di
     assert.equal(k.options.scales.y.stacked, true);
     assert.deepEqual(Object.keys(k.options.scales), ['x', 'y']);
     assert.equal(k.options.plugins.legend.display, false);
-    assert.deepEqual(k.data.datasets.map((d) => d.backgroundColor), ['#B5714A', '#2a78d6']);
+    assert.deepEqual(k.data.datasets.map((d) => d.backgroundColor({ dataIndex: 0 })), ['#B5714A', '#2a78d6']);
+    assert.equal(k.data.datasets[0].maxBarThickness, 18);
 });
 
-test('garis: 2px tanpa titik, tooltip indeks', () => {
-    const k = konfigurasiGrafik(data('garis'));
+test('garis: 2,5px monotone tanpa menyambung null, titik hanya di titik berjalan terakhir, tooltip indeks', () => {
+    const k = konfigurasiGrafik({ ...data('garis'), label: ['1 Okt', '2 Okt', '3 Okt'], seri: [{ nama: 'Okupansi', warna: '#B5714A', nilai: [10, 20, null] }], berjalan: 2 });
     assert.equal(k.type, 'line');
-    assert.equal(k.data.datasets[0].borderWidth, 2);
-    assert.equal(k.data.datasets[0].pointRadius, 0);
+    assert.equal(k.data.datasets[0].borderWidth, 2.5);
+    assert.equal(k.data.datasets[0].cubicInterpolationMode, 'monotone');
+    assert.equal(k.data.datasets[0].spanGaps, false);
+    assert.deepEqual(k.data.datasets[0].pointRadius, [0, 3, 0]);
+    assert.deepEqual(k.data.datasets[0].data, [10, 20, null]);
     assert.equal(k.options.interaction.mode, 'index');
     assert.equal(k.options.scales.y.stacked, false);
 });

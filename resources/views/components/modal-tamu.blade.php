@@ -40,7 +40,7 @@
      @keydown.escape.window="buka && tutup()"
      x-effect="document.documentElement.style.overflow = buka ? 'hidden' : ''">
     <template x-teleport="body">
-        <div x-show="buka" x-cloak x-transition.opacity.duration.150ms {{ $attributes->merge(['class' => 'fixed inset-0 z-[370] flex justify-center '.($lembar ? 'items-end sm:items-center sm:p-4' : 'items-center p-4')]) }}>
+        <div x-show="buka" x-cloak x-transition.opacity.duration.150ms {{ $attributes->merge(['class' => 'fixed inset-0 z-[60] flex justify-center '.($lembar ? 'items-end sm:items-center sm:p-4' : 'items-center p-4')]) }}>
             <div class="absolute inset-0 bg-[rgba(40,27,18,.55)]" @click="tutup()" aria-hidden="true"></div>
             <div id="{{ $id }}-dialog" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="{{ $id }}-judul" @keydown.tab="jebak($event)"
                  @class(['relative flex w-full flex-col overflow-hidden bg-cream-50 shadow-wt-lg outline-none', $lebar,
@@ -49,7 +49,7 @@
                 <div class="flex flex-none items-start gap-3 border-b border-cream-300 px-5 py-4 sm:px-6">
                     <h2 id="{{ $id }}-judul" class="m-0 min-w-0 flex-1 pt-1 text-[17px] font-bold leading-snug text-ink-900">{{ $judul }}</h2>
                     <button type="button" @click="tutup()" aria-label="Tutup"
-                            class="flex h-9 w-9 flex-none items-center justify-center rounded-full border-0 bg-cream-200 text-brown-800 hover:bg-cream-300">
+                            class="flex h-9 w-9 flex-none items-center justify-center rounded-full border-0 bg-cream-200 pointer-coarse:h-11 pointer-coarse:w-11 text-brown-800 hover:bg-cream-300">
                         <x-tamu.ikon nama="tutup" ukuran="16" />
                     </button>
                 </div>

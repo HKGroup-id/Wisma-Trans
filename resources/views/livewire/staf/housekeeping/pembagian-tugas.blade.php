@@ -43,7 +43,7 @@
     @if (! $usulan['batch'])
         <div class="wt-card px-6 py-12 text-center text-sm text-ink-500" data-belum-dibagi>
             Tugas dibagi otomatis setiap hari pukul 06.00 WITA dan saat ada kamar perlu dibersihkan. Belum ada kamar yang dihitung hari ini.
-            <a href="{{ route('staf.housekeeping.prioritas') }}" class="font-semibold">Buka Prioritas Pembersihan</a>
+            <a href="{{ route('staf.housekeeping.prioritas') }}" class="font-semibold pointer-coarse:py-3.5">Buka Prioritas Pembersihan</a>
         </div>
     @else
         <div class="mb-3 flex flex-wrap items-center gap-3">
@@ -62,7 +62,7 @@
                 @else
                     Prioritas dihitung ulang {{ $usulan['batch']->generated_at->format('H.i') }} WITA
                 @endif
-                · <a href="{{ route('staf.housekeeping.prioritas') }}">lihat prioritas</a></span>
+                · <a href="{{ route('staf.housekeeping.prioritas') }}" class="pointer-coarse:py-3">lihat prioritas</a></span>
         </div>
 
         {{-- Ringkasan papan: kamar kotor, yang sudah terbagi, kapasitas tim (jumlah batas staf hadir) dan poin terpakai --}}
@@ -274,6 +274,18 @@
                                     {{-- Tanpa seret: kembalikan ke Belum terbagi --}}
                                     <button type="button" wire:click="kembalikan({{ $t->id }})" class="ml-auto h-7 rounded border-0 bg-transparent px-1.5 text-[12px] font-semibold text-clay-600 hover:underline pointer-coarse:h-11"
                                             aria-label="Kembalikan kamar {{ $t->room->room_number }} ke Belum terbagi" title="Kembalikan ke Belum terbagi" data-kembalikan-tugas>Lepas</button>
+                                    {{-- Tanpa seret (layar sentuh): aksi pindahkan yang sama dengan seret ke kolom staf lain --}}
+                                    @php $tujuan = $pilihanStaf->where('id', '!=', $s['id']); @endphp
+                                    @if ($tujuan->isNotEmpty())
+                                        <select aria-label="Pindahkan kamar {{ $t->room->room_number }} ke staf lain"
+                                                @change="const ke = Number($event.target.value); $event.target.value = ''; if (ke) $wire.pindahkan({{ $t->id }}, ke)"
+                                                class="h-8 w-full rounded border border-cream-300 bg-cream-50 px-2 text-[12px] text-brown-800 pointer-coarse:h-11">
+                                            <option value="">Pindahkan ke…</option>
+                                            @foreach ($tujuan as $p)
+                                                <option value="{{ $p['id'] }}">{{ $p['nama'] }} · sisa {{ $angka($p['sisa']) }} poin</option>
+                                            @endforeach
+                                        </select>
+                                    @endif
                                 @endif
                             </li>
                         @endforeach

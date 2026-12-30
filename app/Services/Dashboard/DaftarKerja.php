@@ -85,10 +85,12 @@ class DaftarKerja
                 ->whereHas('rooms', fn ($q) => $q->whereIn('status', ['booked', 'checked_in', 'checked_out'])->whereDate('check_in_date', $hari));
             $sudah = (clone $datang)->whereHas('rooms', fn ($q) => $q->whereDate('actual_check_in_at', $hari))->count();
             $berangkat = ReservationRoom::whereIn('status', ['checked_in', 'checked_out'])->whereDate('check_out_date', $hari);
+            $keluar = (clone $berangkat)->where('status', 'checked_out')->count();
+            // 'sudah': bilangan dari ket, untuk ubin Dashboard Manager ("0 kamar keluar")
             $kartu[] = ['kunci' => 'kedatangan', 'label' => 'Kedatangan hari ini', 'nilai' => (string) $datang->count(),
-                'ket' => $sudah.' sudah check-in', 'url' => route('staf.check-in')];
+                'ket' => $sudah.' sudah check-in', 'url' => route('staf.check-in'), 'sudah' => $sudah];
             $kartu[] = ['kunci' => 'keberangkatan', 'label' => 'Keberangkatan hari ini', 'nilai' => (string) (clone $berangkat)->count(),
-                'ket' => (clone $berangkat)->where('status', 'checked_out')->count().' kamar sudah keluar', 'url' => route('staf.check-out')];
+                'ket' => $keluar.' kamar sudah keluar', 'url' => route('staf.check-out'), 'sudah' => $keluar];
         }
         if ($user->can('view-rooms') || $user->can('view-cleaning-priority')) {
             $kotor = Room::active()->whereIn('status', [RoomStatus::VacantDirty->value, RoomStatus::OccupiedDirty->value])->count();

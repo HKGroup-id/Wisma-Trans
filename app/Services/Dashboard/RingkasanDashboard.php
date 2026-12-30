@@ -2,9 +2,11 @@
 
 namespace App\Services\Dashboard;
 
+use App\Enums\RoomStatus;
 use App\Models\Payment;
 use App\Models\Reservation;
 use App\Models\ReservationRoom;
+use App\Models\Room;
 use App\Models\User;
 use App\Services\Keuangan\PiutangService;
 use App\Services\Keuangan\RekapKas;
@@ -121,8 +123,12 @@ class RingkasanDashboard
     }
 
     /**
-     * Kartu "Transaksi hari ini": jumlah dan total pembayaran berhasil hari ini, dengan rincian per metode (Tunai, VA,
-     * QRIS, lalu metode lain yang dipakai). Angkanya dari RekapKas, sama dengan Keuangan › Pembayaran.
+     * Kartu "Uang masuk hari ini": jumlah dan total pembayaran berhasil hari ini. Angkanya dari RekapKas, sama dengan
+     * Keuangan › Pembayaran. 'rincian' = teks per metode (Tunai, VA, QRIS, lalu metode lain; kartu Operasional Admin);
+     * 'kelompok' = tiga kelompok Dashboard Manager menurut DetailBayar::kelompok: Tunai (cash), Midtrans online (kanal
+     * online), dan Langsung (semua pembayaran manual selain tunai), masing-masing nominal masuk, jumlah pembayaran
+     * masuk, dan porsi; Langsung dengan rincian Transfer, QRIS meja, EDC (debit + kredit), dan Lainnya bila ada metode
+     * manual lain. Ketiga nominal berjumlah sama dengan total masuk.
      */
     public function transaksiHariIni(?User $user): array
     {
@@ -133,8 +139,64 @@ class RingkasanDashboard
             ->merge($masuk->except(array_keys($singkat))->filter()->map(fn ($n, $k) => (Payment::METHODS[$k] ?? $k).' '.FolioService::rp($n)))
             ->values()->all();
 
-        return ['label' => 'Transaksi hari ini', 'nilai' => FolioService::rp($rekap['masuk']), 'ket' => $rekap['jumlahMasuk'].' pembayaran berhasil',
-            'rincian' => $rincian, 'url' => route('staf.keuangan.pembayaran', ['tanggal' => today()->toDateString()]), 'awas' => false, 'kunci' => 'transaksi'];
+        $k = $rekap['kelompok'];
+        $isi = fn (array $kunci) => ['nominal' => (float) collect($kunci)->sum(fn ($x) => $k[$x]['masuk'] ?? 0),
+            'jumlah' => (int) collect($kunci)->sum(fn ($x) => $k[$x]['jumlahMasuk'] ?? 0)];
+        $sub = [
+            'Transfer' => $isi(['bank_transfer']),
+            'QRIS meja' => $isi(['qris']),
+            'EDC' => $isi(['debit_card', 'credit_card']),
+        ];
+        // Metode manual di luar DetailBayar::KELOMPOK (mis. virtual account dicatat manual) ikut Langsung
+        $tercatat = collect($k)->sum('masuk');
+        $lain = ['nominal' => max(0.0, $rekap['masuk'] - $tercatat), 'jumlah' => max(0, $rekap['jumlahMasuk'] - (int) collect($k)->sum('jumlahMasuk'))];
+        if ($lain['nominal'] > 0 || $lain['jumlah'] > 0) {
+            $sub['Lainnya'] = $lain;
+        }
+        $porsi = fn (float $n) => $rekap['masuk'] > 0 ? (int) round($n / $rekap['masuk'] * 100) : 0;
+        $kelompok = [
+            'tunai' => ['label' => 'Tunai', 'ket' => 'Diterima di kasir', ...$isi(['cash'])],
+            'midtrans' => ['label' => 'Midtrans online', 'ket' => 'VA, QRIS, kartu online', ...$isi(['midtrans'])],
+            'langsung' => ['label' => 'Langsung', 'ket' => 'Transfer, QRIS meja, EDC',
+                'nominal' => (float) collect($sub)->sum('nominal'), 'jumlah' => (int) collect($sub)->sum('jumlah'), 'rincian' => $sub],
+        ];
+        foreach ($kelompok as $kunci => $g) {
+            $kelompok[$kunci]['porsi'] = $porsi($g['nominal']);
+        }
+
+        return ['label' => 'Uang masuk hari ini', 'nilai' => FolioService::rp($rekap['masuk']), 'ket' => $rekap['jumlahMasuk'].' pembayaran berhasil',
+            'rincian' => $rincian, 'kelompok' => $kelompok, 'total' => $rekap['masuk'], 'jumlah' => $rekap['jumlahMasuk'], 'refund' => $rekap['refund'],
+            'bersih' => $rekap['bersih'], 'url' => route('staf.keuangan.pembayaran', ['tanggal' => today()->toDateString()]), 'awas' => false, 'kunci' => 'transaksi'];
+    }
+
+    /**
+     * Kartu "Kamar hari ini" Dashboard Manager: terisi malam ini dan okupansi (LaporanHunian, sama dengan kartu
+     * "Kamar terisi"), jumlah kamar aktif per status (RoomStatus) untuk batang dan legenda, proyeksi bila semua tamu
+     * hari ini datang, kamar lewat jam check-out, dan tamu menginap (reservasi dan kamar).
+     *
+     * @return array{terisi: int, tersedia: int, okupansi: float, kotor: int, kotorKosong: int, dibersihkan: int, siap: int,
+     *     akanDatang: int, proyeksi: string, terlambat: int, tamu: array{reservasi: int, kamar: int}}
+     */
+    public function kamarHariIni(): array
+    {
+        $h = $this->hunian->ringkas(Periode::buat('hari-ini'));
+        $a = $this->arusHariIni();
+        $status = Room::active()->selectRaw('status, COUNT(*) AS n')->groupBy('status')->pluck('n', 'status')->map(fn ($n) => (int) $n);
+        $n = fn (RoomStatus ...$s) => collect($s)->sum(fn (RoomStatus $x) => $status[$x->value] ?? 0);
+
+        return [
+            'terisi' => $h['terisi'],
+            'tersedia' => $h['tersedia'],
+            'okupansi' => $h['okupansi'],
+            'kotor' => $n(RoomStatus::VacantDirty, RoomStatus::OccupiedDirty),
+            'kotorKosong' => $n(RoomStatus::VacantDirty),
+            'dibersihkan' => $n(RoomStatus::Cleaning),
+            'siap' => $n(RoomStatus::Available),
+            'akanDatang' => $a['akanDatang'],
+            'proyeksi' => self::persen($h['tersedia'] > 0 ? ($h['terisi'] + $a['akanDatang']) / $h['tersedia'] * 100 : 0.0),
+            'terlambat' => $a['terlambat']->count(),
+            'tamu' => ['reservasi' => Reservation::where('status', 'checked_in')->count(), 'kamar' => ReservationRoom::where('status', 'checked_in')->count()],
+        ];
     }
 
     /** Dari tanggal 1 sampai hari ini, dibanding tanggal yang sama bulan lalu (Periode::sebelumnya). @return list<array> */

@@ -36,6 +36,31 @@
                 const anak = this.kamar.reduce((a, k) => a + k.anak, 0);
                 return dewasa + ' dewasa' + (anak ? ' · ' + anak + ' anak' : '') + ' · ' + this.kamar.length + ' kamar';
             },
+            // Bilah cari ringkas HP: "29–30 Des" (beda bulan "30 Des – 2 Jan"), "Sel–Rab · 1 malam", "2 dewasa", "1 kamar"
+            get rentangSingkat() {
+                if (! this.masuk || ! this.keluar) return 'Pilih tanggal';
+                const T = window.wtTanggal, a = T.tanggal(this.masuk), b = T.tanggal(this.keluar);
+                const bln = (d) => d.toLocaleDateString('id-ID', { month: 'short', timeZone: 'UTC' });
+                return a.getUTCMonth() === b.getUTCMonth() && a.getUTCFullYear() === b.getUTCFullYear()
+                    ? a.getUTCDate() + '–' + b.getUTCDate() + ' ' + bln(b)
+                    : a.getUTCDate() + ' ' + bln(a) + ' – ' + b.getUTCDate() + ' ' + bln(b);
+            },
+            get hariSingkat() {
+                return this.masuk && this.keluar ? this.hariPendek(this.masuk) + '–' + this.hariPendek(this.keluar) + ' · ' + this.malam + ' malam' : '';
+            },
+            get tamuSingkat() {
+                const dewasa = this.kamar.reduce((a, k) => a + k.dewasa, 0);
+                const anak = this.kamar.reduce((a, k) => a + k.anak, 0);
+                return dewasa + ' dewasa' + (anak ? ' · ' + anak + ' anak' : '');
+            },
+            // Kolom Tamu bilah cari ringkas HP: "3 dewasa" lalu "2 anak · 1 kamar" (tanpa anak: "1 kamar")
+            get dewasaSingkat() {
+                return this.kamar.reduce((a, k) => a + k.dewasa, 0) + ' dewasa';
+            },
+            get anakKamarSingkat() {
+                const anak = this.kamar.reduce((a, k) => a + k.anak, 0);
+                return (anak ? anak + ' anak · ' : '') + this.kamar.length + ' kamar';
+            },
             // Satu baris per kamar, kosong bila hanya 1 kamar (sama dengan PilihanKamar::rincianSusunan)
             get rincianTamu() {
                 if (this.kamar.length < 2) return [];

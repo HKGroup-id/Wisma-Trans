@@ -14,7 +14,7 @@
 <div x-data="dataMaster(@js(['baris' => $baris, 'kosong' => $kosong, 'urlSimpan' => route('staf.fasilitas.store')]))">
     <x-staf.toolbar tambah="Tambah fasilitas" cari="Cari fasilitas" />
 
-    <div class="wt-card overflow-x-auto">
+    <div class="wt-card @container overflow-x-auto">
         <table class="w-full min-w-[720px] border-collapse">
             <thead>
                 <tr>
@@ -35,7 +35,7 @@
                         </td>
                         <td class="wt-td tabular-nums">
                             @if ($f->is_maintainable)
-                                <a href="{{ route('staf.unit-fasilitas.index') }}" class="text-olive-600">{{ $jumlahUnit[$f->id] ?? 0 }} unit</a>
+                                <a href="{{ route('staf.unit-fasilitas.index') }}" class="text-olive-600 pointer-coarse:-mx-2 pointer-coarse:px-2 pointer-coarse:py-3.5">{{ $jumlahUnit[$f->id] ?? 0 }} unit</a>
                             @else
                                 <span class="text-ink-500">—</span>
                             @endif
@@ -43,7 +43,7 @@
                         <td class="wt-td"><x-staf.aksi :i="$i" /></td>
                     </tr>
                 @endforeach
-                <tr x-show="jumlah === 0" x-cloak><td colspan="5" class="wt-td py-10 text-center text-sm text-ink-500">Tidak ada fasilitas yang cocok dengan pencarian.</td></tr>
+                <x-staf.baris-kosong kolom="5" jarak="py-10" x-show="jumlah === 0" x-cloak>Tidak ada fasilitas yang cocok dengan pencarian.</x-staf.baris-kosong>
             </tbody>
         </table>
     </div>

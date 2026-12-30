@@ -41,7 +41,7 @@
             </label>
             <x-staf.pilih name="lokasi" :nilai="$saring['lokasi']" kirim label="Saring lokasi" class="w-[170px]"
                           :pilihan="['' => 'Semua lokasi', 'kamar' => 'Kamar', 'area' => 'Area umum']" />
-            <label class="flex items-center gap-2 text-[13px]">
+            <label class="flex items-center gap-2 pointer-coarse:min-h-11 text-[13px]">
                 <input type="checkbox" name="menahan" value="1" @checked($saring['menahan']) onchange="this.form.requestSubmit()" class="accent-brown-800">
                 Hanya yang membuat kamar tidak bisa dipakai
             </label>

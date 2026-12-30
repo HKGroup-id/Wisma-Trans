@@ -34,12 +34,12 @@
                 <x-input-tanggal wire:model.live="sampai" :value="$sampai" kosong label="Sampai" class="w-full min-w-0 flex-1 sm:w-[170px] sm:flex-none" />
             </div>
         @endif
-        <button type="button" wire:click="mulaiTambah" class="ml-auto flex h-10 items-center gap-2 rounded border-0 bg-brown-800 px-4 font-display text-xs font-bold text-cream-50 hover:bg-brown-900">
+        <button type="button" wire:click="mulaiTambah" class="ml-auto flex h-10 items-center gap-2 rounded border-0 bg-brown-800 px-4 font-display text-[13px] font-bold sm:text-xs text-cream-50 hover:bg-brown-900">
             <x-staf.ikon nama="tambah" ukuran="16" /> Tambah instansi
         </button>
     </div>
 
-    <div class="wt-card overflow-x-auto shadow-wt-xs">
+    <div class="wt-card @container overflow-x-auto shadow-wt-xs">
         <table class="w-full min-w-[1040px] border-collapse">
             <thead><tr>
                 <th class="wt-th">Instansi</th><th class="wt-th">Status</th><th class="wt-th">Skema</th><th class="wt-th">Narahubung utama</th>
@@ -51,7 +51,7 @@
                 @forelse ($daftar as $x)
                     @php $ins = $x['instansi']; @endphp
                     <tr wire:key="ins-{{ $ins->id }}" class="hover:bg-row-hover">
-                        <td class="wt-td"><button type="button" wire:click="open({{ $ins->id }})" class="border-0 bg-transparent p-0 text-left font-semibold text-ink-900 hover:text-clay-600">{{ $ins->name }}</button>
+                        <td class="wt-td"><button type="button" wire:click="open({{ $ins->id }})" class="border-0 bg-transparent p-0 pointer-coarse:min-h-11 text-left font-semibold text-ink-900 hover:text-clay-600">{{ $ins->name }}</button>
                             @if ($ins->code)<div class="text-[11px] text-ink-500">{{ $ins->code }}</div>@endif</td>
                         <td class="wt-td"><x-staf.status-instansi :instansi="$ins" /></td>
                         <td class="wt-td text-[13px]">{{ $ins->ringkasSkema() }}</td>
@@ -68,7 +68,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="8" class="wt-td py-16 text-center text-sm text-ink-500">Belum ada instansi.</td></tr>
+                    <x-staf.baris-kosong kolom="8">Belum ada instansi.</x-staf.baris-kosong>
                 @endforelse
             </tbody>
         </table>

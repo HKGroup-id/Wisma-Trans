@@ -88,19 +88,19 @@
                  class="absolute left-0 top-full z-50 mt-2 w-[308px] rounded-lg border border-cream-300 bg-cream-50 p-4 shadow-wt-lg">
                 <div class="mb-3 flex items-center gap-2">
                     <button type="button" @click="geser(-1)" aria-label="Bulan sebelumnya"
-                            class="flex h-8 w-8 items-center justify-center rounded-md border-0 bg-transparent text-brown-800 hover:bg-cream-200">
+                            class="flex h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-md border-0 bg-transparent text-brown-800 hover:bg-cream-200">
                         <x-staf.ikon nama="panah" ukuran="16" class="rotate-90" />
                     </button>
                     <div class="flex-1 text-center font-display text-sm font-bold uppercase tracking-[.08em] text-ink-900" x-text="judul" aria-live="polite"></div>
                     <button type="button" @click="geser(1)" aria-label="Bulan berikutnya"
-                            class="flex h-8 w-8 items-center justify-center rounded-md border-0 bg-transparent text-brown-800 hover:bg-cream-200">
+                            class="flex h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-md border-0 bg-transparent text-brown-800 hover:bg-cream-200">
                         <x-staf.ikon nama="panah" ukuran="16" class="-rotate-90" />
                     </button>
                 </div>
 
                 <div class="grid grid-cols-7 pb-1">
                     @foreach (['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'] as $h)
-                        <div @class(['py-1 text-center font-display text-[10px] font-semibold uppercase tracking-[.1em]', 'text-clay-600' => $h === 'Min', 'text-ink-500' => $h !== 'Min'])>{{ $h }}</div>
+                        <div @class(['py-1 text-center font-display text-[10.5px] font-semibold uppercase tracking-[.1em] sm:text-[10px]', 'text-clay-600' => $h === 'Min', 'text-ink-500' => $h !== 'Min'])>{{ $h }}</div>
                     @endforeach
                 </div>
                 <div class="grid grid-cols-7 gap-y-1" @mouseleave="sorot = null">
@@ -142,9 +142,9 @@
                     @foreach ($kalender['hari'] as $h)
                         @php $hariIniKah = $h->isSameDay($hariIni); @endphp
                         <div @class(['border-l border-cream-300 px-1 py-1.5 text-center', 'bg-[rgba(181,113,74,.16)]' => $hariIniKah])>
-                            <div @class(['text-[10px] font-semibold uppercase tracking-[.08em]', 'text-clay-600' => $hariIniKah, 'text-ink-500' => ! $hariIniKah])>{{ $h->translatedFormat('D') }}</div>
+                            <div @class(['text-[10.5px] font-semibold uppercase tracking-[.08em] sm:text-[10px]', 'text-clay-600' => $hariIniKah, 'text-ink-500' => ! $hariIniKah])>{{ $h->translatedFormat('D') }}</div>
                             <div @class(['font-display text-sm font-bold tabular-nums', 'text-clay-600' => $hariIniKah, 'text-ink-900' => ! $hariIniKah])>
-                                {{ $h->format('j') }}@if ($loop->first || $h->day === 1)<span class="ml-0.5 text-[10px] font-semibold text-ink-500">{{ $h->translatedFormat('M') }}</span>@endif
+                                {{ $h->format('j') }}@if ($loop->first || $h->day === 1)<span class="ml-0.5 text-[11px] font-semibold text-ink-500 sm:text-[10px]">{{ $h->translatedFormat('M') }}</span>@endif
                             </div>
                         </div>
                     @endforeach
@@ -185,7 +185,7 @@
                                 @if ($perbaikan && $hariIniKah)
                                     {{-- Kamar yang sekarang Perbaikan: arsir dan label di kolom hari ini --}}
                                     <div style="grid-row: 1; grid-column: {{ $loop->iteration }}; {{ $arsir }}" data-perbaikan="{{ $room->room_number }}"
-                                         class="flex items-center justify-center border-l border-cream-300/70 text-[10px] font-bold uppercase tracking-[.06em]" style="color: {{ $perbaikanW['teks'] }}">Perbaikan</div>
+                                         class="flex items-center justify-center border-l border-cream-300/70 text-[11px] font-bold uppercase tracking-[.06em] sm:text-[10px]" style="color: {{ $perbaikanW['teks'] }}">Perbaikan</div>
                                 @elseif ($bolehPesan && ! $h->lt($hariIni))
                                     <a href="{{ route('staf.reservasi-langsung', ['kamar' => $room->id, 'masuk' => $h->toDateString()]) }}" style="grid-row: 1; grid-column: {{ $loop->iteration }}"
                                        title="Reservasi langsung kamar {{ $room->room_number }} mulai {{ $h->translatedFormat('j M') }}" data-sel-kosong
@@ -273,7 +273,7 @@
                             style="{{ $room->status->gaya() }}" data-status-kamar="{{ $room->status->value }}">
                         <span class="flex items-start justify-between gap-2">
                             <span class="font-display text-[26px] font-extrabold leading-none tabular-nums text-ink-900">{{ $room->room_number }}</span>
-                            <span class="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold tracking-[.06em] text-ink-900 shadow-wt-xs">{{ $room->roomType?->code }}</span>
+                            <span class="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold tracking-[.06em] text-ink-900 sm:text-[10px] shadow-wt-xs">{{ $room->roomType?->code }}</span>
                         </span>
                         <span class="wt-st-teks mt-1 text-[11px]" data-kasur-kamar>{{ $room->bedTypeLabel() }}</span>
                         <span class="mt-auto flex pt-2"><span class="wt-st-badge text-[11px] leading-tight">{{ $room->status->label() }}</span></span>
@@ -281,7 +281,7 @@
                             <span class="wt-st-teks mt-1 text-[11px] font-medium leading-tight">{{ $lama }}</span>
                         @endif
                         @if (isset($rusak[$room->id]) && $room->status !== RoomStatus::Maintenance)
-                            <span class="mt-1.5 inline-flex self-start rounded bg-[rgba(212,81,74,.12)] px-1.5 py-0.5 text-[10px] font-semibold leading-tight text-status-dirty"
+                            <span class="mt-1.5 inline-flex self-start rounded bg-[rgba(212,81,74,.12)] px-1.5 py-0.5 text-[11px] font-semibold leading-tight text-status-dirty sm:text-[10px]"
                                   title="{{ $rusak[$room->id] }}: kamar tidak bisa dipakai. Setelah dibersihkan, kamar langsung ditandai Perbaikan.">Ada laporan kerusakan</span>
                         @endif
                     </button>

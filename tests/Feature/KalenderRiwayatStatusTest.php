@@ -252,6 +252,6 @@ class KalenderRiwayatStatusTest extends TestCase
         $this->assertStringContainsString("gotoPage(2, 'page')", $html);
 
         $l->call('gotoPage', 2, 'page')->assertSet('dari', '2026-09-30')->assertSet('sampai', '2026-10-06')
-            ->assertSee('Menampilkan 26–');
+            ->assertSeeText('Menampilkan 26–');
     }
 }

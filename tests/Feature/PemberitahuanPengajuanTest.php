@@ -151,7 +151,7 @@ class PemberitahuanPengajuanTest extends TestCase
     {
         Livewire::actingAs($this->akun('customer'))->test(SewaAula::class)->set('tanggal', '2026-10-17')->set('jamMulai', '18:00')->set('jamSelesai', '22:00')
             ->set('peserta', '120')->set('keperluan', 'Syukuran keluarga')->set('instansi', '')
-            ->set('nama', 'Abdul Rahman')->set('hp', '081244556677')->call('kirim')->assertHasNoErrors();
+            ->set('nama', 'Abdul Rahman')->set('hp', '081244556677')->set('email', 'abdul.rahman@contoh.id')->call('kirim')->assertHasNoErrors();
 
         $this->keManager("*PENGAJUAN AULA BARU · HB-0001*\n\n"
             ."Aula: Aula Utama\nJadwal: Sab, 17 Okt 2026 · acara 18.00–22.00 WITA\nPeserta: 120 orang\nKeperluan: Syukuran keluarga\n\n"
@@ -163,7 +163,7 @@ class PemberitahuanPengajuanTest extends TestCase
         Http::fake(['api.fonnte.com/*' => fn () => throw new \RuntimeException('Fonnte mati')]);
         Livewire::actingAs($this->akun('customer'))->test(SewaAula::class)->set('tanggal', '2026-10-24')->set('jamMulai', '08:00')->set('jamSelesai', '12:00')
             ->set('peserta', '50')->set('keperluan', 'Rapat')->set('instansi', '')
-            ->set('nama', 'Abdul Rahman')->set('hp', '081244556677')->call('kirim')->assertHasNoErrors();
+            ->set('nama', 'Abdul Rahman')->set('hp', '081244556677')->set('email', 'abdul.rahman@contoh.id')->call('kirim')->assertHasNoErrors();
         $this->assertSame(2, HallBooking::count());
     }
 

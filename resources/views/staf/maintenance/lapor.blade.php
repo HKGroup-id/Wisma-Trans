@@ -121,14 +121,14 @@
                     </div>
                 </template>
                 <button type="button" x-show="foto.length < {{ LaporRequest::MAKS_FOTO }}" @click="$refs.foto.click()"
-                        class="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-cream-400 bg-cream-100 text-[11px] text-ink-500 hover:border-clay-500 hover:text-clay-600">
+                        class="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-cream-400 bg-cream-100 text-[13px] text-ink-500 sm:text-[11px] hover:border-clay-500 hover:text-clay-600">
                     <x-staf.ikon nama="foto" ukuran="20" />Tambah
                 </button>
             </div>
         </x-staf.field>
 
         <div x-show="lokasi === 'kamar'" class="rounded-md border border-cream-300 bg-cream-100 p-4">
-            <label class="flex cursor-pointer items-start gap-3">
+            <label class="flex cursor-pointer items-start gap-3 pointer-coarse:min-h-11">
                 <input type="checkbox" name="tidak_bisa_dipakai" value="1" x-model="tidakBisa" class="mt-0.5 h-4 w-4 accent-clay-500">
                 <span>
                     <span class="block text-[13px] font-semibold">Kamar tidak bisa dipakai</span>
@@ -143,7 +143,7 @@
         <div class="flex flex-wrap items-center gap-3 border-t border-cream-300 pt-5">
             <button type="submit" :disabled="proses" :aria-busy="proses" class="h-11 rounded border-0 bg-clay-500 px-6 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70"
                     x-text="proses ? 'Mengirim…' : 'Kirim laporan'">Kirim laporan</button>
-            <a href="{{ route('staf.maintenance.saya', ['tab' => 'saya']) }}" class="text-[13px] font-semibold">Lihat laporan saya</a>
+            <a href="{{ route('staf.maintenance.saya', ['tab' => 'saya']) }}" class="wt-sentuh text-[13px] font-semibold">Lihat laporan saya</a>
         </div>
     </form>
 </div>

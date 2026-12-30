@@ -24,7 +24,7 @@
     <section class="wt-card rounded-xl" aria-labelledby="judul-menu-habis" data-menu-habis>
         <header class="flex items-baseline justify-between gap-3 border-b border-cream-300 px-4 py-3">
             <h2 id="judul-menu-habis" class="{{ $judulKartu }}">Menu habis</h2>
-            <a href="{{ route('staf.fnb.ketersediaan', ['saring' => 'habis']) }}" class="text-[13px] font-semibold text-clay-600 hover:no-underline">Kelola ›</a>
+            <a href="{{ route('staf.fnb.ketersediaan', ['saring' => 'habis']) }}" class="wt-sentuh text-[13px] font-semibold text-clay-600 hover:no-underline">Kelola ›</a>
         </header>
         @forelse ($menuHabis as $m)
             <div wire:key="mh-{{ $m->id }}" class="flex min-w-0 items-center gap-3 border-t border-cream-200 px-4 py-2 first-of-type:border-t-0" data-menu-habis-butir="{{ $m->id }}">

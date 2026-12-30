@@ -38,14 +38,14 @@
                     <x-staf.pilih name="menu_group" model="isi.menu_group" x-on:change="hapus('menu_group')" galat="pesan('menu_group')" label="Kelompok menu"
                                   :pilihan="['' => 'Pilih kelompok'] + $grupMenu" />
                     <button type="button" @click="isi.grupBaru = true; isi.menu_group = ''; $nextTick(() => $refs.panel.querySelector('input[name=menu_group]')?.focus())"
-                            class="mt-1.5 border-0 bg-transparent p-0 text-xs font-semibold text-clay-600 hover:text-clay-500">+ Kelompok baru</button>
+                            class="wt-sentuh mt-1.5 border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-600 sm:text-xs hover:text-clay-500">+ Kelompok baru</button>
                 </div>
             </template>
             <template x-if="isi.category !== 'fnb' || isi.grupBaru">
                 <div>
                     <input type="text" name="menu_group" list="daftar-kelompok" x-model="isi.menu_group" @input="hapus('menu_group')" maxlength="50" placeholder="Nama kelompok baru" class="{{ $isian }}" :class="pesan('menu_group') && 'is-invalid'">
                     <button type="button" x-show="isi.category === 'fnb'" @click="isi.grupBaru = false; isi.menu_group = ''"
-                            class="mt-1.5 border-0 bg-transparent p-0 text-xs font-semibold text-clay-600 hover:text-clay-500">Pilih dari daftar</button>
+                            class="mt-1.5 border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-600 sm:text-xs hover:text-clay-500">Pilih dari daftar</button>
                 </div>
             </template>
         </x-staf.baris-form>

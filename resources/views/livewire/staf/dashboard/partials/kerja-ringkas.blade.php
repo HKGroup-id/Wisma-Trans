@@ -42,7 +42,7 @@
                         <span class="block text-[14px] font-semibold">{{ $hanyaAdmin ? 'Semua pekerjaan data master beres' : 'Semua pekerjaan hari ini beres' }}</span>
                         <span class="block text-[12px] text-ink-500">Daftar diperbarui otomatis bila ada pekerjaan baru</span>
                     </span>
-                    <button type="button" @click="ubah()" class="flex-none border-0 bg-transparent p-0 text-[12px] font-semibold text-clay-600 hover:underline pointer-coarse:py-2"
+                    <button type="button" @click="ubah()" class="flex-none border-0 bg-transparent p-0 text-[12px] font-semibold text-clay-600 hover:underline pointer-coarse:min-h-11 pointer-coarse:py-2"
                             x-text="tampil ? 'Sembunyikan yang beres' : 'Tampilkan yang beres'" data-tampil-beres>Tampilkan yang beres</button>
                 </div>
             @endif

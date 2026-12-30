@@ -86,7 +86,7 @@ class LencanaSisaKamarTest extends TestCase
         $this->pakai(['109']);
         $detail = $this->detail();
         $this->assertSame('Penuh', $this->lencanaKasur($detail)[$queen]);
-        $detail->assertSeeHtml('disabled class="wt-btn-outline h-10 cursor-not-allowed px-4 text-xs tracking-[.06em] opacity-60" data-sisa-kasur>Penuh</button>');
+        $detail->assertSeeHtml('disabled class="wt-btn-outline h-10 cursor-not-allowed px-4 text-xs tracking-[.06em] opacity-60 max-md:hidden" data-sisa-kasur>Penuh</button>');
     }
 
     public function test_LS02_stepper_mencapai_sisa_menampilkan_maksimal(): void

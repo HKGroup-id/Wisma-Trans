@@ -11,8 +11,10 @@
     --font-sans: 'Inter', 'Helvetica Neue', Arial, sans-serif;
     --font-display: 'Montserrat', 'Helvetica Neue', Arial, sans-serif;
 
+    --color-brown-950: #2B1D14;
     --color-brown-900: #3E2A1C;
     --color-brown-800: #4E3423;
+    --color-brown-700: #5E4130;
     --color-brown-600: #6E5233;
     --color-clay-600: #9C5D3B;
     --color-clay-500: #B5714A;
@@ -52,6 +54,8 @@
     --animate-wt-masuk: wt-masuk .24s cubic-bezier(.2, .6, .3, 1);
     --animate-wt-fade: wt-fade .2s ease;
     --animate-wt-kanan: wt-kanan .22s cubic-bezier(.2, .6, .3, 1);
+    --animate-wt-naik: wt-naik .32s cubic-bezier(.2, .6, .3, 1);
+    --animate-wt-pudar: wt-pudar .22s ease;
 
     @keyframes wt-masuk {
         from { opacity: 0; transform: translateY(10px); }
@@ -65,6 +69,15 @@
     @keyframes wt-kanan {
         from { opacity: 0; transform: translateX(32px); }
         to { opacity: 1; transform: none; }
+    }
+    /* Lembar yang naik dari bawah (jendela akun di HP) */
+    @keyframes wt-naik {
+        from { transform: translateY(100%); }
+        to { transform: none; }
+    }
+    @keyframes wt-pudar {
+        from { opacity: 0; }
+        to { opacity: 1; }
     }
 }
 
@@ -171,6 +184,11 @@
         color: var(--color-brown-800); background: transparent; border: 1px solid var(--color-cream-300); border-radius: 4px;
     }
     .wt-btn-sm:hover { background: var(--color-cream-200); }
+    /* HP (< 640px): label mikro minimal 10,5px, tombol kecil minimal 13px; sm ke atas tetap 10px dan 12px */
+    @media (max-width: 639.98px) {
+        .wt-micro-label { font-size: 10.5px; }
+        .wt-btn-sm { font-size: 13px; }
+    }
 
     .wt-lencana { display: inline-block; padding: 3px 8px; font-size: 11px; font-weight: 700; line-height: 1.2; white-space: nowrap; border-radius: 999px; }
     /*
@@ -213,9 +231,11 @@
     .wt-sidebar { width: 256px; }
     .wt-label { min-width: 0; overflow: hidden; white-space: nowrap; transition: opacity .2s var(--ease-wt) .12s; }
     .wt-logo-kecil { opacity: 0; transition: opacity .15s var(--ease-wt); }
-    .wt-anim .wt-sidebar { transition: width .3s var(--ease-wt), transform .3s var(--ease-wt); }
+    /* Laci HP: -translate-x-full Tailwind v4 memakai properti translate, jadi translate ikut ditransisikan */
+    .wt-anim .wt-sidebar { transition: width .3s var(--ease-wt), transform .3s var(--ease-wt), translate .3s var(--ease-wt); }
+    @media (prefers-reduced-motion: reduce) { .wt-anim .wt-sidebar { transition: none; } }
     .wt-anim .wt-konten { transition: padding-left .3s var(--ease-wt); }
-    @media (min-width: 768px) {
+    @media (min-width: 1024px) {
         .wt-sidebar.is-ciut { width: 72px; }
         .wt-sidebar.is-ciut .wt-label { opacity: 0; pointer-events: none; transition-duration: .1s; transition-delay: 0s; }
         .wt-sidebar.is-ciut .wt-logo-kecil { opacity: 1; transition-delay: .15s; }
@@ -246,6 +266,9 @@ select:-webkit-autofill {
 input:autofill {
     box-shadow: 0 0 0 1000px var(--color-cream-50) inset;
 }
+/* Jendela akun (desktop, latar cream-50 sama dengan bayangan di atas): Chrome kadang mengganti huruf saat isi otomatis */
+.wt-akun .wt-line-field input:-webkit-autofill,
+.wt-akun .wt-line-field input:-webkit-autofill::first-line { font-family: inherit; font-size: 14px; font-weight: 400; }
 
 /*
  * Indikator proses (lihat resources/js/app.js): bilah di atas layar dan pemutar pada tombol yang sedang memproses.
@@ -322,7 +345,9 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* Layar sentuh: target sentuh minimal 44px untuk tombol, isian, dan tautan berbentuk tombol bersama */
 @media (pointer: coarse) {
     .wt-input:not(textarea), .wt-btn-primary, .wt-btn-outline, .wt-btn-sm { min-height: 44px; }
-    .wt-btn-sm { padding-inline: 14px; }
+    .wt-btn-sm { padding-inline: 14px; min-width: 44px; }
+    /* Tombol, tab, dan chip bertinggi tetap 32–40px (h-8, h-9, h-10) menjadi 44px di layar sentuh; tombol ikon persegi (w-9/w-10, misalnya + Resto sesuai rancangan) tidak diubah */
+    :is(button, a[href], [role="button"]):is(.h-8, .h-9, .h-10):not(.w-8, .w-9, .w-10) { min-height: 44px; }
     :is([role="tablist"], .wt-geser) > :is(button, a) { min-height: 44px; }
 }
 
@@ -363,6 +388,23 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     .wt-tabel-kartu td[colspan] { text-align: center; }
 }
 
+/*
+ * Tabel lebar (min-w-[…]) di dalam pembungkus geser: kolom identitas pertama menempel di kiri saat tabel digeser,
+ * supaya baris tetap terbaca. Tidak berpengaruh bila tabel muat. Tabel kartu (.wt-tabel-kartu) hanya di 768px ke atas.
+ */
+.overflow-x-auto > table[class*="min-w-"]:not(.wt-tabel-kartu) > :is(thead, tbody) > tr > :first-child,
+.overflow-x-auto > table.wt-tabel-kartu > thead > tr > :first-child {
+    position: sticky; left: 0; z-index: 1;
+}
+@media (min-width: 768px) {
+    .overflow-x-auto > table.wt-tabel-kartu > tbody > tr > td:first-child { position: sticky; left: 0; z-index: 1; }
+}
+/* Latar dasar baris di layer base: kelas latar baris (bg-row-hover, hover:, sorotan) tetap menang; sel menempel mewarisinya */
+@layer base {
+    .overflow-x-auto > table[class*="min-w-"] > tbody > tr { background-color: var(--color-cream-50); }
+    .overflow-x-auto > table[class*="min-w-"] > tbody > tr > td:first-child { background-color: inherit; }
+}
+
 /* Isian tanggal, jam, dan pilihan panel staf (x-staf.tanggal/jam/pilih): selebar wadah di HP, lebar tetapnya mulai 640px */
 @media (max-width: 639.98px) {
     .wt-isian-lebar { width: 100%; max-width: 100%; min-width: 0; flex: 1 1 100%; }
@@ -374,6 +416,10 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     .wt-geser { overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; }
     .wt-geser::-webkit-scrollbar { display: none; }
     .wt-geser > * { scroll-snap-align: start; flex: none; }
+    /* Target sentuh minimal 44×44px untuk tombol/tautan teks kecil; hanya di layar sentuh, tampilan mouse tidak berubah */
+    @media (pointer: coarse) {
+        .wt-sentuh { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
+    }
 }
 
 /*
@@ -421,3 +467,78 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body:has([data-bar-pilihan]) > footer { padding-bottom: 9rem; }
 @media (min-width: 768px) { body:has([data-bar-pilihan]) > footer { padding-bottom: 7rem; } }
 @media (max-width: 1023.98px) { body:has([data-bilah-ringkas]) > footer { padding-bottom: 7rem; } }
+/* Resto: bilah keranjang tetap di bawah; ruang setinggi bilah di bawah footer supaya isi terakhir tidak tertutup */
+body.wt-ada-keranjang > footer { padding-bottom: calc(6.5rem + env(safe-area-inset-bottom)); }
+@media (min-width: 640px) { body.wt-ada-keranjang > footer { padding-bottom: 7.5rem; } }
+/* Bilah bawah HP (x-tamu.bilah-bawah, hanya < sm): ruang di bawah footer supaya bilah tidak menutupi isinya */
+@media (max-width: 639.98px) { body.wt-ada-bilah > footer { padding-bottom: 6.5rem; } }
+
+/*
+ * Jendela akun (partials/auth-modal, .wt-akun) di bawah 768px: lembar gelap dari bawah. Isian bergaris bawah
+ * menjadi kotak gelap, label kecil biasa, ikon di dalam isian disembunyikan. Di 768px ke atas tidak berlaku.
+ * Isian tetap 16px (aturan HP di atas) supaya Safari iOS tidak memperbesar halaman.
+ */
+@media (max-width: 767.98px) {
+    .wt-akun {
+        background: radial-gradient(ellipse 80% 40% at 100% 0%, rgba(226, 180, 138, .14), transparent 70%), linear-gradient(180deg, var(--color-brown-900), var(--color-brown-950));
+        color: #FFFDF6;
+    }
+    .wt-akun :is(button, a, input[type="checkbox"]):focus-visible { outline: 1.5px solid #E2B48A; outline-offset: 2px; box-shadow: none; }
+    .wt-akun .wt-field-label {
+        display: block; margin-bottom: 6px; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none;
+        color: rgba(242, 235, 220, .62);
+    }
+    .wt-akun .wt-field-label .text-status-dirty { color: #F0A29C; }
+    /* Input mengisi penuh kotaknya (padding di input, bukan di pembungkus), jadi warna isi otomatis browser menutupi seluruh kotak */
+    .wt-akun .wt-line-field {
+        position: relative; height: 52px; gap: 8px; padding: 0; border: 1px solid rgba(242, 235, 220, .14); border-radius: 14px;
+        background: rgba(255, 253, 246, .05); transition: border-color 150ms var(--ease-wt), box-shadow 150ms var(--ease-wt);
+    }
+    .wt-akun [data-panel-daftar] .wt-line-field { height: 50px; }
+    .wt-akun .wt-line-field:focus-within { border-color: #E2B48A; box-shadow: inset 0 0 0 .5px #E2B48A, 0 0 0 4px rgba(226, 180, 138, .12); }
+    .wt-akun .wt-line-field.is-invalid { border-color: #F0A29C; }
+    .wt-akun .wt-line-field > img { display: none; }
+    .wt-akun .wt-line-field input {
+        width: 100%; height: 100%; padding: 0 16px; border: 0; border-radius: 13px; background: transparent;
+        color: #FFFDF6; caret-color: #E2B48A;
+    }
+    .wt-akun .wt-line-field:has([data-mata]) input { padding-right: 52px; }
+    .wt-akun .wt-line-field input::placeholder { color: rgba(242, 235, 220, .4); opacity: 1; }
+    .wt-akun .wt-line-field input:focus-visible { box-shadow: none; }
+    /* Tombol mata: area ketuk 44px yang menjorok ke padding kanan, ikon terang 17px */
+    .wt-akun [data-mata] {
+        position: absolute; top: 50%; right: 4px; transform: translateY(-50%);
+        width: 44px; height: 44px; margin: 0; flex: none; align-items: center; justify-content: center;
+    }
+    .wt-akun [data-mata] img { width: 17px; height: 17px; filter: brightness(0) invert(1); opacity: .62; }
+    .wt-akun [data-google] svg { width: 17px; height: 17px; }
+    /* Isi otomatis (autofill Chrome): sama dengan isian kosong. #3E2F25 = latar isian rgba(255,253,246,.05) di atas lembar gelap
+       (diukur #3D2E23–#413125 mengikuti gradasi). Garis fokus ada di pembungkus (:focus-within), jadi tetap tampil. */
+    .wt-akun .wt-line-field input:-webkit-autofill,
+    .wt-akun .wt-line-field input:-webkit-autofill:hover,
+    .wt-akun .wt-line-field input:-webkit-autofill:focus,
+    .wt-akun .wt-line-field input:-webkit-autofill:active {
+        -webkit-text-fill-color: var(--color-cream-50); caret-color: var(--color-cream-50);
+        -webkit-box-shadow: 0 0 0 1000px #3E2F25 inset; box-shadow: 0 0 0 1000px #3E2F25 inset;
+        transition: background-color 9999s ease-out 0s; font-family: inherit; font-size: 16px; font-weight: 400;
+    }
+    .wt-akun .wt-line-field input:autofill { box-shadow: 0 0 0 1000px #3E2F25 inset; }
+    .wt-akun .wt-line-field input:-webkit-autofill::first-line { font-family: inherit; font-size: 16px; font-weight: 400; }
+
+    /* Perpindahan Masuk/Daftar/Lupa: isi panel yang baru tampil bergeser masuk dan memudar, berurutan sedikit */
+    .wt-akun [data-anim-akun="kiri"] > * { animation: wt-akun-kiri .3s cubic-bezier(.2, .6, .3, 1) both; }
+    .wt-akun [data-anim-akun="kanan"] > * { animation: wt-akun-kanan .3s cubic-bezier(.2, .6, .3, 1) both; }
+    .wt-akun [data-anim-akun] > :nth-child(2) { animation-delay: 25ms; }
+    .wt-akun [data-anim-akun] > :nth-child(3) { animation-delay: 50ms; }
+    .wt-akun [data-anim-akun] > :nth-child(4) { animation-delay: 75ms; }
+    .wt-akun [data-anim-akun] > :nth-child(n+5) { animation-delay: 100ms; }
+    /* Saat ditutup: lembar turun, latar memudar (kelas dipasang x-transition:leave-end) */
+    .wt-akun-tutup > div:first-child { opacity: 0; transition: opacity .2s ease; }
+    .wt-akun-tutup .wt-akun { transform: translateY(100%); transition: transform .2s cubic-bezier(.4, 0, 1, 1); }
+}
+@keyframes wt-akun-kiri { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+@keyframes wt-akun-kanan { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+    .wt-akun [data-anim-akun] > * { animation: none; }
+    .wt-akun-tutup .wt-akun, .wt-akun-tutup > div:first-child { transition: none; }
+}

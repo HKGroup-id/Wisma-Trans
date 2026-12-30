@@ -102,8 +102,28 @@ abstract class TestCase extends BaseTestCase
             $pemilik = $hp !== '' ? Customer::where('phone', $hp)->whereNotNull('user_id')->value('user_id') : null;
             $pemilik ? $this->actingAs(User::findOrFail($pemilik)) : $this->tamuMasuk();
         }
+        // Email penanggung jawab wajib (sama dengan form Daftar); tes yang mengujinya mengirim nilai kosong sendiri
+        if ($uri === route('instansi.store') && ! array_key_exists('email', $data)) {
+            $data['email'] = $this->emailIsianTes();
+        }
 
         return parent::post($uri, $data, $headers);
+    }
+
+    public function postJson($uri, array $data = [], array $headers = [], $options = 0)
+    {
+        // Pesan makanan tamu luar (bukan tamu menginap): email wajib; tes yang mengujinya mengirim nilai kosong sendiri
+        if ($uri === route('resto.pesan') && blank($data['reservation_room_id'] ?? null) && ! array_key_exists('email', $data)) {
+            $data['email'] = $this->emailIsianTes();
+        }
+
+        return parent::postJson($uri, $data, $headers, $options);
+    }
+
+    /** Email isian kontak tamu di tes: email akun yang sedang masuk (seperti isian otomatis), selain itu alamat contoh. */
+    protected function emailIsianTes(): string
+    {
+        return auth()->user()?->email ?: 'pemesan@contoh.id';
     }
 
     /**

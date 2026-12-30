@@ -14,8 +14,10 @@
         'Tambahan' => 'Pelengkap untuk menu utama.',
     ];
     // Isi penampil foto (ketuk foto menu): foto besar, nama, deskripsi, harga, dan tombol pesan bila bisa dipesan
-    $dataFoto = fn ($m) => ['id' => $m->id, 'url' => $m->fotoUrl(), 'nama' => $m->name, 'ket' => (string) $m->description,
-        'harga' => $harga($m) ?? 'Sesuai ukuran', 'pesan' => ! $m->habis() && $m->price !== null, 'habis' => $m->habis()];
+    $dataFoto = fn ($m) => ['id' => $m->id, 'url' => $m->fotoUrl(), 'nama' => $m->name, 'ket' => (string) $m->description, 'grup' => (string) $m->menu_group,
+        'harga' => $harga($m) ?? 'Sesuai ukuran', 'nilai' => (int) $m->price, 'pesan' => ! $m->habis() && $m->price !== null, 'habis' => $m->habis()];
+    // Foto kategori = menu ber-foto yang paling banyak terjual di kategori itu (Service::jumlahTerjual)
+    $terjual = \App\Models\Service::jumlahTerjual();
     $tanyaWa = 'https://wa.me/'.$wisma['whatsapp'].'?text='.rawurlencode('Halo Wisma Trans, saya ingin bertanya tentang menu restoran.');
     // Teks yang dicocokkan pencarian: nama dan deskripsi menu (sama dengan x-show tiap menu)
     $daftarGrup = $grup->map(fn ($isi, $nama) => ['nama' => $nama, 'slug' => Str::slug($nama), 'chef' => $nama === $namaChef, 'menu' => $isi->map(fn ($m) => Str::lower($m->name.' '.$m->description))->values()])->values();
@@ -28,71 +30,93 @@
         'bayar' => ['sekarang' => \App\Services\Layanan\JadwalResto::menitBayarSekarang(), 'nanti' => \App\Services\Layanan\JadwalResto::menitBayarNanti(),
             'siapkan' => \App\Services\Layanan\JadwalResto::MENIT_SIAPKAN, 'kini' => now()->getTimestampMs(), 'zona' => now()->format('P')],
         'urlToken' => route('resto.token'), 'urlVerifikasiHp' => route('resto.verifikasi-hp'), 'urlLupakanToken' => route('resto.token.lupakan'), 'tamu' => auth()->guest()]))"
-     x-effect="document.body.style.overflow = (panel || foto) ? 'hidden' : ''"
+     x-effect="document.body.style.overflow = (panel || foto) ? 'hidden' : ''; document.body.classList.toggle('wt-ada-keranjang', totalItem > 0)"
      @tawar-akun-buka.window="tawarAkun = true" @tawar-akun-tutup.window="tawarAkun = false" @tanpa-akun.window="lanjutTanpaAkun($event.detail.varian)">
 
     {{-- Datang lewat tautan reservasi bertoken (AksesReservasi) --}}
+    {{-- HP: rata kiri dengan ikon kecil di kiri; sm ke atas tetap satu baris rata tengah tanpa ikon --}}
+    @php
+        $pita = 'px-4 py-2.5 text-[13px] font-medium max-sm:flex max-sm:items-start max-sm:gap-2.5 max-sm:py-3 max-sm:text-left max-sm:leading-snug sm:text-center';
+        $ikonPita = 'flex h-6 w-6 flex-none items-center justify-center rounded-full sm:hidden';
+    @endphp
     @if ($aksesGalat)
-        <div class="bg-[rgba(212,81,74,.08)] px-4 py-2.5 text-center text-[13px] font-medium text-status-dirty" role="alert" data-akses-galat>{{ $aksesGalat }}</div>
+        <div class="{{ $pita }} bg-[rgba(212,81,74,.08)] text-status-dirty" role="alert" data-akses-galat>
+            <span class="{{ $ikonPita }} bg-[rgba(212,81,74,.14)]" aria-hidden="true"><x-tamu.ikon nama="info" ukuran="13" /></span><span>{{ $aksesGalat }}</span>
+        </div>
     @elseif ($aksesInfo)
-        <div class="bg-[rgba(232,172,69,.12)] px-4 py-2.5 text-center text-[13px] font-medium text-ink-900" role="status" data-akses-info>{{ $aksesInfo }}</div>
+        <div class="{{ $pita }} bg-[rgba(232,172,69,.12)] text-ink-900" role="status" data-akses-info>
+            <span class="{{ $ikonPita }} bg-[rgba(232,172,69,.22)] text-[#7A520C]" aria-hidden="true"><x-tamu.ikon nama="info" ukuran="13" /></span><span>{{ $aksesInfo }}</span>
+        </div>
     @elseif (($awal = $reservasi->firstWhere('kode', $reservasiAwal)) && $jenisAwal === 'menginap')
         @if ($awal['tahap'] === 'prapesan')
-            <div class="bg-[rgba(92,158,103,.1)] px-4 py-2.5 text-center text-[13px] font-medium text-status-available" role="status" data-banner-prapesan>
-                Pra-pesan untuk {{ $awal['kode'] }} · {{ $awal['tanggal'] }}. Pesanan disiapkan sesuai jadwal; antar ke kamar dikirim setelah Anda check-in.
+            <div class="{{ $pita }} bg-[rgba(92,158,103,.1)] text-status-available" role="status" data-banner-prapesan>
+                <span class="{{ $ikonPita }} bg-[rgba(92,158,103,.16)]" aria-hidden="true"><x-tamu.ikon nama="kalender" ukuran="13" /></span>
+                <span><span class="max-sm:font-bold">Pra-pesan untuk {{ $awal['kode'] }}</span> · {{ $awal['tanggal'] }}. Pesanan disiapkan sesuai jadwal; antar ke kamar dikirim setelah Anda check-in.</span>
             </div>
         @else
-            <div class="bg-[rgba(92,158,103,.1)] px-4 py-2.5 text-center text-[13px] font-medium text-status-available" role="status" data-banner-menginap>
-                {{ $awal['kode'] }} · Sedang menginap. Pesanan bisa diantar dan ditagihkan ke kamar.
+            <div class="{{ $pita }} bg-[rgba(92,158,103,.1)] text-status-available" role="status" data-banner-menginap>
+                <span class="{{ $ikonPita }} bg-[rgba(92,158,103,.16)]" aria-hidden="true"><x-tamu.ikon nama="kasur" ukuran="13" /></span>
+                <span><span class="max-sm:font-bold">{{ $awal['kode'] }} · Sedang menginap.</span> Pesanan bisa diantar dan ditagihkan ke kamar.</span>
             </div>
         @endif
     @endif
 
     {{-- Kepala halaman --}}
+    {{-- HP (< sm): rata kiri dan lebih pendek supaya Menu terlaris sudah terlihat di layar pertama; sm ke atas tidak berubah. --}}
     <section class="relative isolate overflow-hidden bg-brown-900">
         <img src="{{ asset('ds/img/resto-header.jpg') }}" alt="" class="absolute inset-0 -z-10 h-full w-full object-cover opacity-45">
-        <div class="absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgba(40,27,18,.55)_0%,rgba(40,27,18,.72)_55%,rgba(40,27,18,.94)_100%)]"></div>
-        <div class="wt-container flex min-h-[300px] flex-col items-center justify-center py-10 text-center sm:min-h-[340px] sm:py-12">
+        <div class="absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgba(40,27,18,.55)_0%,rgba(40,27,18,.72)_55%,rgba(40,27,18,.94)_100%)] max-sm:bg-[linear-gradient(180deg,rgba(40,27,18,.6)_0%,rgba(40,27,18,.8)_45%,rgba(40,27,18,.97)_100%)]"></div>
+        <div class="wt-container flex flex-col items-start justify-center py-6 text-left sm:min-h-[340px] sm:items-center sm:py-12 sm:text-center">
             <div class="flex items-center gap-3 font-display text-[11px] font-semibold uppercase tracking-[.32em] text-sand-300">
-                <span class="h-px w-8 bg-sand-300/60"></span>Wisma Trans · Malili<span class="h-px w-8 bg-sand-300/60"></span>
+                <span class="h-px w-8 bg-sand-300/60"></span>Wisma Trans · Malili<span class="h-px w-8 bg-sand-300/60 max-sm:hidden"></span>
             </div>
-            <h1 class="mb-0 mt-5 font-display text-[40px] font-extrabold uppercase leading-[1.05] tracking-[.04em] text-cream-50 sm:text-[60px]">
+            <h1 class="mb-0 mt-3 whitespace-nowrap font-display text-[30px] font-extrabold uppercase leading-[1.05] tracking-[.04em] text-cream-50 sm:mt-5 sm:whitespace-normal sm:text-[60px]">
                 Resto <span class="text-sand-300">&amp;</span> Kafe
             </h1>
-            <x-resto.ornamen terang class="mt-4" />
-            <p class="mb-0 mt-4 max-w-[560px] text-[15px] leading-relaxed text-[rgba(242,235,220,.82)] sm:text-base">
-                Kopi, jus, dan masakan rumahan khas Malili. Pesan dan bayar online, lalu ambil pesanan Anda atau nikmati langsung di restoran kami.
+            <x-resto.ornamen terang class="mt-4 max-sm:hidden" />
+            <p class="mb-0 mt-2.5 max-w-[560px] text-[14px] leading-snug text-[rgba(242,235,220,.82)] sm:mt-4 sm:text-base sm:leading-relaxed">
+                <span class="sm:hidden">Kopi, jus, dan masakan rumahan khas Malili. Pesan dan bayar online, ambil atau santap di tempat.</span>
+                <span class="max-sm:hidden">Kopi, jus, dan masakan rumahan khas Malili. Pesan dan bayar online, lalu ambil pesanan Anda atau nikmati langsung di restoran kami.</span>
             </p>
-            {{-- Jam operasional dari App\Services\Layanan\JadwalResto (pengaturan resto_open_time / resto_close_time) --}}
-            <p class="mb-0 mt-3 inline-flex items-center gap-2 font-display text-[11px] font-semibold uppercase tracking-[.18em] text-sand-300" data-jam-buka>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-                {{ $jamBuka }}
+            {{-- Jam operasional dari App\Services\Layanan\JadwalResto (pengaturan resto_open_time / resto_close_time).
+                 HP: chip; titik hijau bila pesan sekarang tersedia (JadwalResto::sekarangBisa), abu bila tidak. --}}
+            <p @class(['mb-0 mt-3 inline-flex items-center gap-2 font-display text-[11px] font-semibold uppercase tracking-[.18em] text-sand-300',
+                       'max-sm:rounded-full max-sm:px-3 max-sm:py-1 max-sm:font-sans max-sm:text-[12px] max-sm:font-medium max-sm:normal-case max-sm:tracking-normal',
+                       'max-sm:bg-[rgba(92,158,103,.22)] max-sm:text-[#BFE3C4]' => $sekarangBisa,
+                       'max-sm:bg-[rgba(242,235,220,.10)] max-sm:text-[rgba(242,235,220,.82)]' => ! $sekarangBisa]) data-jam-buka>
+                <span @class(['h-1.5 w-1.5 flex-none rounded-full sm:hidden', 'bg-status-available' => $sekarangBisa, 'bg-status-occupied' => ! $sekarangBisa]) aria-hidden="true"></span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="max-sm:hidden"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                <span class="sm:hidden">{{ $sekarangBisa ? 'Buka sekarang' : 'Tutup' }} · {{ \App\Services\Layanan\JadwalResto::rentangJam() }}</span><span class="max-sm:hidden">{{ $jamBuka }}</span>
             </p>
-            <div class="mt-6 flex flex-wrap justify-center gap-3">
+            {{-- HP: dua tombol berdampingan 44px; sm ke atas tetap seperti semula --}}
+            <div class="mt-5 grid w-full grid-cols-2 gap-2.5 sm:mt-6 sm:flex sm:w-auto sm:flex-wrap sm:justify-center sm:gap-3">
                 <button type="button" @click="lompat(grup[0].slug)"
-                        class="inline-flex h-12 w-full max-w-[260px] items-center justify-center gap-2.5 rounded-sm border-0 bg-clay-500 px-7 font-display text-xs font-semibold uppercase tracking-[.16em] text-cream-50 transition-colors hover:bg-clay-600 sm:w-auto">
+                        class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-sm border-0 bg-clay-500 px-3 font-display text-[13px] font-semibold uppercase tracking-[.16em] text-cream-50 transition-colors hover:bg-clay-600 sm:h-12 sm:text-xs sm:w-auto sm:max-w-[260px] sm:gap-2.5 sm:px-7">
                     Lihat menu
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
                 </button>
-                <a href="{{ $tanyaWa }}" target="_blank" rel="noopener"
-                   class="inline-flex h-12 w-full max-w-[260px] items-center justify-center gap-2.5 rounded-sm border border-[rgba(242,235,220,.38)] px-7 sm:w-auto font-display text-xs font-semibold uppercase tracking-[.16em] text-cream-50 transition-colors hover:bg-[rgba(242,235,220,.10)] hover:text-cream-50 hover:no-underline">
+                <a href="{{ $tanyaWa }}" target="_blank" rel="noopener" aria-label="Tanya menu lewat WhatsApp"
+                   class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-sm border border-[rgba(242,235,220,.38)] px-3 sm:h-12 sm:w-auto sm:max-w-[260px] sm:gap-2.5 sm:px-7 font-display text-xs font-semibold uppercase tracking-[.16em] text-cream-50 transition-colors hover:bg-[rgba(242,235,220,.10)] hover:text-cream-50 hover:no-underline">
                     <img src="{{ asset('ds/icons/whatsapp.svg') }}" alt="" width="16" height="16" class="brightness-0 invert">
-                    Tanya menu
+                    <span>Tanya<span class="max-sm:hidden"> menu</span></span>
                 </a>
             </div>
         </div>
 
-        {{-- Keunggulan singkat --}}
-        <div class="border-t border-[rgba(242,235,220,.12)] bg-[rgba(20,13,8,.28)]">
-            <div class="wt-container grid grid-cols-1 divide-y divide-[rgba(242,235,220,.10)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        {{-- Keunggulan singkat: grid 3 kolom bergaris tegak. HP: strip menempel di dasar kepala halaman dengan judul dan keterangan pendek --}}
+        <div class="border-t border-[rgba(242,235,220,.12)] bg-[rgba(20,13,8,.28)] max-sm:bg-[rgba(20,13,8,.42)]" data-strip-keunggulan>
+            <div class="wt-container grid grid-cols-3 divide-x divide-[rgba(242,235,220,.10)] max-sm:px-0">
                 @foreach ([
-                    ['Pesan dari mana saja', 'Bayar praktis dengan QRIS, e-wallet, atau transfer bank'],
-                    ['Santap di tempat atau dibawa pulang', 'Hidangan segera disiapkan begitu pembayaran diterima'],
-                    ['Layanan antar ke kamar', 'Tamu menginap memesan lewat tautan reservasi dari WhatsApp atau email, biaya masuk tagihan kamar.'],
-                ] as [$judulInfo, $isiInfo])
-                    <div class="px-4 py-5 text-center">
-                        <div class="font-display text-[10px] font-semibold uppercase tracking-[.24em] text-sand-300">{{ $judulInfo }}</div>
-                        <div class="mt-1.5 text-[13px] text-[rgba(242,235,220,.74)]">{{ $isiInfo }}</div>
+                    ['Pesan dari mana saja', 'Bayar praktis dengan QRIS, e-wallet, atau transfer bank', 'kartu', 'Bayar online', 'QRIS, e-wallet, transfer'],
+                    ['Santap di tempat atau dibawa pulang', 'Hidangan segera disiapkan begitu pembayaran diterima', 'tas', 'Di tempat / bawa', 'Disiapkan setelah bayar'],
+                    ['Layanan antar ke kamar', 'Tamu menginap memesan lewat tautan reservasi dari WhatsApp atau email, biaya masuk tagihan kamar.', 'antar', 'Antar ke kamar', 'Untuk tamu menginap'],
+                ] as [$judulInfo, $isiInfo, $ikonInfo, $judulPendek, $isiPendek])
+                    <div class="min-w-0 px-4 py-5 text-center max-sm:flex max-sm:flex-col max-sm:items-center max-sm:gap-1.5 max-sm:px-1.5 max-sm:py-3">
+                        <span class="flex h-7 w-7 flex-none items-center justify-center rounded-full border border-[rgba(242,235,220,.18)] bg-[rgba(242,235,220,.06)] text-sand-300 sm:hidden" aria-hidden="true"><x-tamu.ikon :nama="$ikonInfo" ukuran="13" /></span>
+                        <div class="min-w-0">
+                            <div class="font-display text-[10.5px] font-semibold uppercase tracking-[.24em] text-sand-300 sm:text-[10px] max-sm:leading-snug max-sm:tracking-[.08em]"><span class="sm:hidden">{{ $judulPendek }}</span><span class="max-sm:hidden">{{ $judulInfo }}</span></div>
+                            <div class="mt-1.5 text-[13px] text-[rgba(242,235,220,.74)] max-sm:mt-0.5 max-sm:text-[11px] max-sm:leading-snug"><span class="sm:hidden">{{ $isiPendek }}</span><span class="max-sm:hidden">{{ $isiInfo }}</span></div>
+                        </div>
                     </div>
                 @endforeach
             </div>
@@ -109,19 +133,26 @@
         ['kunci' => 'terlaris', 'menu' => $terlaris, 'peringkat' => true, 'eyebrow' => 'Paling sering dipesan', 'judul' => 'Menu terlaris', 'sub' => 'Lima menu yang paling banyak dipesan tamu.'],
     ] as $bagian)
         @if ($bagian['menu']->isNotEmpty())
-        <section @class(['py-14 sm:py-16', 'bg-cream-100' => $bagian['kunci'] === 'terlaris' && $rekomendasi->isNotEmpty(), 'bg-cream-50' => ! ($bagian['kunci'] === 'terlaris' && $rekomendasi->isNotEmpty())]) data-bagian-menu="{{ $bagian['kunci'] }}">
+        <section @class(['pb-8 pt-[22px] sm:py-16', 'bg-cream-100' => $bagian['kunci'] === 'terlaris' && $rekomendasi->isNotEmpty(), 'bg-cream-50' => ! ($bagian['kunci'] === 'terlaris' && $rekomendasi->isNotEmpty())]) data-bagian-menu="{{ $bagian['kunci'] }}"
+                 x-data="{ posisi: 0 }">
             <div class="wt-container">
-                <div class="mb-8 flex flex-wrap items-end justify-between gap-3">
-                    <div>
+                <div class="mb-8 flex flex-wrap items-end justify-between gap-3 max-sm:mb-4 max-sm:flex-nowrap">
+                    <div class="min-w-0">
                         <div class="font-display text-[11px] font-semibold uppercase tracking-[.28em] text-clay-500">{{ $bagian['eyebrow'] }}</div>
-                        <h2 class="mb-0 mt-2 font-display text-[26px] font-extrabold uppercase leading-tight tracking-[.04em] sm:text-[30px]">{{ $bagian['judul'] }}</h2>
-                        <p class="mb-0 mt-1.5 text-[13px] text-ink-500" data-keterangan-{{ $bagian['kunci'] }}>{{ $bagian['sub'] }}</p>
+                        <h2 class="mb-0 mt-2 font-display text-[26px] font-extrabold uppercase leading-tight tracking-[.04em] max-sm:mt-1 max-sm:text-[22px] sm:text-[30px]">{{ $bagian['judul'] }}</h2>
+                        <p class="mb-0 mt-1.5 text-[13px] text-ink-500 max-sm:mt-1 max-sm:text-[12.5px]" data-keterangan-{{ $bagian['kunci'] }}>{{ $bagian['sub'] }}</p>
                     </div>
+                    <span class="flex-none whitespace-nowrap pb-0.5 text-[12.5px] font-semibold text-ink-500 sm:hidden" data-jumlah-bagian>{{ $bagian['menu']->count() }} menu</span>
                 </div>
-                <div class="-mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-3 [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-5 sm:overflow-visible sm:px-0 lg:grid-cols-5">
+                {{-- HP: digeser mendatar; titik di bawah menandai posisi geser (dihitung dari scrollLeft) --}}
+                <div class="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-5 sm:overflow-visible sm:px-0 lg:grid-cols-5"
+                     @scroll.passive="posisi = $el.scrollWidth > $el.clientWidth ? Math.round($el.scrollLeft / ($el.scrollWidth - $el.clientWidth) * {{ $bagian['menu']->count() - 1 }}) : 0">
                     @foreach ($bagian['menu'] as $i => $m)
-                        <article @class(['group flex w-[210px] flex-none snap-start flex-col overflow-hidden rounded-xl border border-cream-300 bg-cream-50 transition duration-300 hover:-translate-y-1 hover:border-cream-400 hover:shadow-wt-md sm:w-auto', 'opacity-60' => $m->habis()])>
-                            <div class="relative aspect-[4/3] overflow-hidden bg-[linear-gradient(150deg,#F4EADB,#E6D3B3)]">
+                        @php $bisaDetail = (bool) $m->fotoUrl(); @endphp
+                        <article @if ($bisaDetail) @click="bukaKartu($event, @js($dataFoto($m)))" @endif
+                                 @class(['group flex w-[168px] flex-none snap-start flex-col overflow-hidden rounded-xl border border-cream-300 bg-cream-50 transition duration-300 hover:-translate-y-1 hover:border-cream-400 hover:shadow-wt-md max-sm:relative sm:w-auto',
+                                     'cursor-pointer active:translate-y-0 active:shadow-wt-xs' => $bisaDetail, 'opacity-60' => $m->habis()])>
+                            <div class="relative aspect-[4/3] overflow-hidden bg-[linear-gradient(150deg,#F4EADB,#E6D3B3)] max-sm:aspect-square">
                                 @if ($foto = $m->fotoUrl())
                                     <button type="button" @click="lihatFoto(@js($dataFoto($m)))" aria-label="Lihat foto {{ $m->name }}" data-lihat-foto="{{ $m->id }}"
                                             class="block h-full w-full cursor-zoom-in border-0 bg-transparent p-0">
@@ -133,42 +164,54 @@
                                     </div>
                                 @endif
                                 @if ($bagian['peringkat'])
-                                    <span class="absolute left-3 top-3 flex h-7 min-w-7 items-center justify-center rounded-full bg-brown-800 px-2 font-display text-[11px] font-bold text-sand-300 shadow-wt-xs">#{{ $i + 1 }}</span>
+                                    <span class="absolute left-3 top-3 flex h-7 min-w-7 items-center justify-center rounded-full bg-brown-800 px-2 font-display text-[11px] font-bold text-sand-300 shadow-wt-xs max-sm:left-2.5 max-sm:top-2.5 max-sm:h-6 max-sm:min-w-6 max-sm:bg-brown-900/90 max-sm:px-1.5">#{{ $i + 1 }}</span>
                                 @endif
                             </div>
-                            <div class="flex flex-1 flex-col p-4">
-                                <div class="flex items-center gap-1.5 font-display text-[10px] font-semibold uppercase tracking-[.18em] text-ink-500">
+                            <div class="flex flex-1 flex-col p-3.5 max-sm:px-3 max-sm:pb-3 max-sm:pt-2.5 sm:p-4">
+                                <div class="flex items-center gap-1.5 font-display text-[10px] font-semibold uppercase tracking-[.18em] text-ink-500 max-sm:hidden">
                                     {{ $m->menu_group }}
                                     @if ($bagian['peringkat'] && $m->direkomendasikan())<x-resto.lencana-chef ringkas />@endif
                                 </div>
-                                <h3 class="mb-0 mt-1 text-[15px] font-semibold leading-snug">{{ $m->name }}</h3>
+                                <h3 class="mb-0 mt-1 text-[15px] font-semibold leading-snug max-sm:mt-0 max-sm:truncate max-sm:text-[14px]">@if ($bisaDetail)<button type="button" @click="lihatFoto(@js($dataFoto($m)))" class="m-0 cursor-pointer appearance-none border-0 bg-transparent p-0 text-left text-inherit [font:inherit] [letter-spacing:inherit] [text-transform:inherit] hover:text-clay-600" data-buka-detail aria-label="Lihat detail {{ $m->name }}">{{ $m->name }}</button>@else{{ $m->name }}@endif</h3>
                                 @if ($m->description)
-                                    <p class="mb-0 mt-1 line-clamp-2 text-[13px] leading-snug text-ink-500">{{ $m->description }}</p>
+                                    <p class="mb-0 mt-1 line-clamp-2 text-[13px] leading-snug text-ink-500 max-sm:hidden">{{ $m->description }}</p>
                                 @endif
-                                <div class="mt-auto flex items-center justify-between gap-2 pt-4">
-                                    <span class="whitespace-nowrap text-[15px] font-semibold tabular-nums text-clay-600">{{ $harga($m) ?? 'Sesuai ukuran' }}</span>
-                                    <x-resto.tambah :menu="$m" />
+                                {{-- Harga dan tombol tidak terpotong: pengatur jumlah ringkas, dan pindah ke baris bawah bila tetap tidak muat.
+                                     HP: tombol + menumpang di kanan bawah foto persegi (kartu 168px, foto 166px) --}}
+                                <div class="mt-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-2 pt-4 max-sm:pt-0.5">
+                                    <span class="whitespace-nowrap text-[14px] font-semibold tabular-nums text-clay-600 sm:text-[15px]">{{ $harga($m) ?? 'Sesuai ukuran' }}</span>
+                                    <div @class(['flex-none', 'max-sm:absolute max-sm:right-2 max-sm:top-[114px] max-sm:z-10 max-sm:[&_button]:shadow-wt-md' => ! $m->habis() && $m->price !== null])><x-resto.tambah :menu="$m" gaya="ringkas" /></div>
                                 </div>
                             </div>
                         </article>
                     @endforeach
                 </div>
+                @if ($bagian['menu']->count() > 1)
+                    <div class="mt-3 flex justify-center gap-1.5 sm:hidden" aria-hidden="true" data-titik-geser>
+                        @foreach ($bagian['menu'] as $i => $m)
+                            <span class="h-1.5 rounded-full transition-all duration-300" :class="posisi === {{ $i }} ? 'w-5 bg-clay-500' : 'w-1.5 bg-cream-300'"></span>
+                        @endforeach
+                    </div>
+                @endif
             </div>
         </section>
         @endif
     @endforeach
 
     {{-- Tab kelompok (menempel saat digulir) dan pencarian --}}
-    <div class="sticky top-[72px] z-30 border-y border-cream-300 bg-[rgba(246,243,233,.96)] backdrop-blur">
-        <div class="wt-container flex items-center gap-8">
-            {{-- Layar lebar: tab dibentangkan sampai ke kotak pencarian (justify-between), dipisah garis tegak --}}
-            <nav class="-mx-1 flex min-w-0 flex-1 items-center gap-4 overflow-x-auto px-1 [scrollbar-width:none] lg:justify-between lg:gap-2.5 lg:overflow-visible xl:gap-3" aria-label="Kelompok menu" x-ref="tab">
+    <div class="sticky top-[72px] z-30 max-md:top-16 border-y border-cream-300 bg-[rgba(246,243,233,.96)] backdrop-blur">
+        <div class="wt-container relative flex items-center gap-3 sm:gap-8">
+            {{-- Layar lebar: tab dibentangkan sampai ke kotak pencarian (justify-between), dipisah garis tegak.
+                 Di bawah lg tab digeser mendatar (snap), gradasi pudar di kanan menandai masih ada tab lain. --}}
+            {{-- HP: saat kolom cari terbuka seluruh deretan pil disembunyikan (bukan ditimpa), kolom cari mengisi baris --}}
+            <div class="relative min-w-0 flex-1 max-sm:animate-wt-pudar max-sm:motion-reduce:animate-none" :class="cariBuka && 'max-sm:hidden'" :aria-hidden="cariBuka ? 'true' : null">
+            <nav class="-mx-1 flex min-w-0 snap-x items-center gap-4 overflow-x-auto px-1 pr-8 max-sm:gap-2 max-sm:py-2 max-sm:pr-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:justify-between lg:gap-2.5 lg:overflow-visible lg:pr-1 xl:gap-3" aria-label="Kelompok menu" x-ref="tab">
                 <template x-for="(g, i) in grupTampil" :key="g.slug">
                     <div class="contents">
-                        <span x-show="i > 0" class="h-3.5 w-px flex-none bg-cream-400" aria-hidden="true"></span>
+                        <span x-show="i > 0" class="h-3.5 w-px flex-none bg-cream-400 max-sm:hidden" aria-hidden="true"></span>
                         <button type="button" @click="lompat(g.slug)" :data-tab="g.slug"
-                                class="relative inline-flex h-12 flex-none items-center gap-1.5 whitespace-nowrap border-0 bg-transparent p-0 font-display text-[11px] font-semibold uppercase tracking-[.16em] transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-clay-500 after:transition-transform lg:h-14 lg:tracking-[.1em]"
-                                :class="aktif === g.slug ? 'text-ink-900 after:scale-x-100' : 'text-ink-500 after:scale-x-0 hover:text-ink-900'"
+                                class="relative inline-flex h-12 max-lg:min-w-11 lg:pointer-coarse:-mx-2.5 lg:pointer-coarse:px-2.5 flex-none snap-start items-center justify-center gap-1.5 whitespace-nowrap border-0 bg-transparent p-0 font-display text-[11px] font-semibold uppercase tracking-[.16em] transition-colors after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-clay-500 after:transition-transform max-sm:h-[34px] max-sm:rounded-full max-sm:border max-sm:border-solid max-sm:px-3.5 max-sm:tracking-[.1em] max-sm:before:absolute max-sm:before:inset-x-0 max-sm:before:-inset-y-[5px] max-sm:after:hidden lg:h-14 lg:tracking-[.1em]"
+                                :class="aktif === g.slug ? 'text-ink-900 after:scale-x-100 max-sm:border-brown-900 max-sm:bg-brown-900 max-sm:text-cream-50' : 'text-ink-500 after:scale-x-0 hover:text-ink-900 max-sm:border-cream-300 max-sm:bg-cream-50'"
                                 :aria-current="aktif === g.slug ? 'true' : null">
                             @if ($grup->has($namaChef))<template x-if="g.chef"><x-tamu.ikon nama="topi-chef" ukuran="14" class="text-clay-500" /></template>@endif
                             <span x-text="g.nama"></span>
@@ -176,13 +219,34 @@
                     </div>
                 </template>
             </nav>
+            <div class="pointer-events-none absolute inset-y-0 right-0 w-10 bg-[linear-gradient(90deg,rgba(246,243,233,0),rgba(246,243,233,.98))] max-sm:hidden lg:hidden" aria-hidden="true"></div>
+            </div>
+            {{-- HP: tombol cari bulat 36px (area sentuh 44px) di ujung kanan, bayangan ke kiri memudarkan tab yang tergeser di bawahnya;
+                 kolom cari terbuka selebar bilah, ✕ menutup dan mengosongkan --}}
+            <button type="button" x-ref="tombolCari" @click="bukaCari()" aria-label="Cari menu" data-buka-cari :class="cariBuka && 'max-sm:hidden'"
+                    class="max-sm:animate-wt-pudar max-sm:motion-reduce:animate-none relative z-[1] -ml-3 flex h-9 w-9 flex-none items-center justify-center rounded-full border border-cream-300 bg-cream-50 text-brown-800 shadow-[-14px_0_14px_4px_rgba(246,243,233,.96)] before:absolute before:-inset-1 sm:hidden">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+            </button>
+            <div x-show="cariBuka" x-cloak x-transition:enter="transition-opacity duration-150 motion-reduce:transition-none" x-transition:enter-start="opacity-0"
+                 class="flex min-w-0 flex-1 items-center gap-2 py-[5px] sm:hidden" data-kolom-cari-hp>
+                <label class="relative block min-w-0 flex-1">
+                    <span class="sr-only">Cari menu</span>
+                    <svg class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                    <input type="search" x-ref="cariHp" x-model="cari" placeholder="Cari menu" @keydown.escape.stop="tutupCari()"
+                           class="h-10 w-full rounded-full border border-cream-300 bg-cream-50 pl-9 pr-3 text-base focus:border-clay-500 [&::-webkit-search-cancel-button]:appearance-none">
+                </label>
+                <button type="button" @click="tutupCari()" aria-label="Tutup pencarian"
+                        class="relative flex h-[34px] w-[34px] flex-none items-center justify-center rounded-full border-0 bg-cream-200 text-brown-800 before:absolute before:-inset-[5px]">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
+            </div>
             <label class="relative hidden w-[200px] flex-none xl:block">
                 <span class="sr-only">Cari menu</span>
                 <svg class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
                 <input type="search" x-model="cari" placeholder="Cari menu" class="h-9 w-full rounded-full border border-cream-300 bg-cream-50 pl-9 pr-3 text-[13px] focus:border-clay-500">
             </label>
         </div>
-        <div class="wt-container pb-3 xl:hidden">
+        <div class="wt-container hidden pb-3 sm:block xl:hidden">
             <label class="relative block">
                 <span class="sr-only">Cari menu</span>
                 <svg class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
@@ -209,24 +273,34 @@
                     $kanan = $loop->index % 2 === 1;
                     $minum = in_array($nama, $minuman);
                     $chef = $nama === $namaChef;
-                    // Gambar kelompok: foto menu pertama di kelompok ini yang sudah punya foto
-                    $menuFotoGrup = $isi->first(fn ($m) => $m->fotoUrl());
+                    // Gambar kelompok: menu ber-foto yang paling banyak terjual (seri: urutan sekarang); belum ada yang terjual:
+                    // menu ber-foto pertama. $menuFotoLaris hanya benar bila menu itu pernah terjual.
+                    $menuFotoGrup = $isi->filter(fn ($m) => $m->fotoUrl())->sortByDesc(fn ($m) => $terjual[$m->id] ?? 0)->first();
                     $fotoGrup = $menuFotoGrup?->fotoUrl();
+                    $menuFotoLaris = $menuFotoGrup && ($terjual[$menuFotoGrup->id] ?? 0) > 0;
                 @endphp
                 <section id="grup-{{ $slug }}" data-grup="{{ $slug }}" x-show="jumlahCocok(grup[{{ $loop->index }}]) > 0" :class="kata && 'mb-12!'"
-                         @class(['scroll-mt-[190px] lg:scroll-mt-[200px] xl:scroll-mt-[160px]', 'mb-20 lg:mb-28' => ! $loop->last])>
+                         @class(['scroll-mt-[190px] lg:scroll-mt-[200px] xl:scroll-mt-[160px]', 'mb-20 max-sm:mb-0 lg:mb-28' => ! $loop->last])>
+                    @unless ($loop->first)
+                        {{-- HP: 30px setelah menu terakhir kategori sebelumnya (baris terakhir sudah 16px), garis, lalu 18px --}}
+                        <div x-show="!kata" class="pb-[18px] pt-[14px] sm:hidden" aria-hidden="true" data-pemisah-kategori>
+                            <div class="relative h-px bg-[linear-gradient(90deg,transparent,var(--color-cream-400)_50%,transparent)]">
+                                <span class="absolute left-1/2 top-1/2 h-[7px] w-[7px] -translate-x-1/2 -translate-y-1/2 rotate-45 bg-clay-500"></span>
+                            </div>
+                        </div>
+                    @endunless
                     <div @class(['grid items-start gap-8 lg:gap-16',
                         'lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]' => ! $kanan,
                         'lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]' => $kanan]) :class="kata && 'lg:grid-cols-1!'">
 
                         {{-- Gambar kelompok --}}
                         {{-- Tinggi gambar mengikuti panjang daftar (320–560px) dan menempel saat daftar panjang digulir --}}
-                        <div x-show="!kata" @class(['lg:self-stretch', 'lg:order-2' => $kanan])>
+                        <div x-show="!kata" @class(['hidden lg:block lg:self-stretch', 'lg:order-2' => $kanan])>
                             <div class="relative aspect-[16/10] overflow-hidden rounded-sm bg-brown-800 lg:sticky lg:top-[200px] xl:top-[160px] lg:aspect-auto lg:h-[clamp(320px,100%,560px)]">
                                 @if ($fotoGrup)
                                     <button type="button" @click="lihatFoto(@js($dataFoto($menuFotoGrup)))" aria-label="Lihat foto {{ $menuFotoGrup->name }}" data-lihat-foto="{{ $menuFotoGrup->id }}"
                                             class="block h-full w-full cursor-zoom-in border-0 bg-transparent p-0">
-                                        <img src="{{ $fotoGrup }}" alt="{{ $nama }}" class="h-full w-full object-cover" loading="lazy">
+                                        <img src="{{ $fotoGrup }}" alt="{{ $menuFotoGrup->name }}" class="h-full w-full object-cover" loading="lazy">
                                     </button>
                                 @else
                                     <div class="flex h-full flex-col items-center justify-center gap-4 bg-[radial-gradient(circle_at_30%_20%,rgba(228,185,143,.22),transparent_55%),radial-gradient(circle_at_80%_90%,rgba(181,113,74,.30),transparent_50%)] text-sand-300">
@@ -237,50 +311,103 @@
                                     </div>
                                 @endif
                                 <div class="pointer-events-none absolute inset-3 border border-[rgba(255,253,246,.35)]"></div>
+                                @if ($fotoGrup)
+                                    {{-- Kartu nama menu di atas foto; klik di dalam kartu tidak membuka penampil foto --}}
+                                    <div @click.stop="bukaKartu($event, @js($dataFoto($menuFotoGrup)))" class="absolute inset-x-7 bottom-7 z-10 flex cursor-pointer items-center justify-between gap-4 rounded-2xl bg-cream-50/92 px-[22px] py-4 shadow-[0_14px_34px_-14px_rgba(40,27,18,.55)] backdrop-blur-md" data-kartu-foto-grup>
+                                        <div class="min-w-0">
+                                            <div class="font-display text-[17px] font-extrabold uppercase leading-tight tracking-[.03em] text-ink-900">{{ $menuFotoGrup->name }}</div>
+                                            @if ($menuFotoLaris)
+                                                <div class="mt-1 text-[12.5px] text-ink-500">Paling sering dipesan dari {{ $nama }}</div>
+                                            @endif
+                                        </div>
+                                        <div class="flex flex-none items-center gap-3">
+                                            <span class="whitespace-nowrap font-display text-base font-bold tabular-nums text-clay-600">{{ $harga($menuFotoGrup) ?? 'Sesuai ukuran' }}</span>
+                                            <x-resto.tambah :menu="$menuFotoGrup" />
+                                        </div>
+                                    </div>
+                                @endif
                             </div>
                         </div>
 
                         {{-- Daftar menu --}}
                         <div class="min-w-0">
-                            <div x-show="!kata" class="mb-2 font-display text-[11px] font-semibold uppercase tracking-[.28em] text-clay-500">{{ $chef ? 'Pilihan dapur kami' : ($minum ? 'Minuman' : 'Makanan') }}</div>
-                            <h2 class="m-0 font-display text-[28px] font-extrabold uppercase leading-tight tracking-[.05em] sm:text-[32px]" :class="kata && 'text-lg! tracking-[.12em]!'" @if ($chef) data-judul-chef @endif>
-                                @if ($chef)<x-tamu.ikon nama="topi-chef" ukuran="28" class="mr-2 inline-block -translate-y-0.5 align-middle text-clay-500" />@endif{{ $nama }}
+                            <div x-show="!kata" class="mb-2 font-display text-[11px] font-semibold uppercase tracking-[.28em] text-clay-500 max-sm:mb-1 max-sm:text-center">{{ $chef ? 'Pilihan dapur kami' : ($minum ? 'Minuman' : 'Makanan') }}</div>
+                            <h2 class="m-0 font-display text-[28px] font-extrabold uppercase leading-tight tracking-[.05em] max-sm:text-center max-sm:text-[22px] sm:text-[32px]" :class="kata && 'text-lg! tracking-[.12em]!'" @if ($chef) data-judul-chef @endif>
+                                @if ($chef)<x-tamu.ikon nama="topi-chef" ukuran="28" class="mr-2 inline-block -translate-y-0.5 align-middle text-clay-500 max-sm:h-[22px] max-sm:w-[22px]" />@endif{{ $nama }}
                             </h2>
-                            @isset($catatan[$nama])
-                                <p x-show="!kata" class="mb-0 mt-2 text-sm text-ink-500">{{ $catatan[$nama] }}</p>
-                            @endisset
+                            {{-- HP: keterangan dan jumlah menu kategori ini dalam satu baris kecil; sm ke atas hanya keterangan --}}
+                            <p x-show="!kata" @class(['mb-0 mt-2 text-sm text-ink-500 max-sm:mt-1 max-sm:text-center max-sm:text-[12.5px]', 'sm:hidden' => ! isset($catatan[$nama])]) data-ringkas-kategori>
+                                @isset($catatan[$nama])<span class="max-sm:hidden">{{ $catatan[$nama] }}</span>@endisset<span class="sm:hidden">@isset($catatan[$nama]){{ rtrim($catatan[$nama], '.') }} · @endisset{{ $isi->count() }} menu</span>
+                            </p>
+                            {{-- Di bawah lg: foto kategori sesudah judul, nama dan harga di atas foto, tombol + versi terang --}}
+                            <div x-show="!kata" class="relative mt-5 overflow-hidden rounded-[18px] bg-brown-800 shadow-[0_14px_30px_-14px_rgba(40,27,18,.5)] max-sm:mt-4 lg:hidden" data-foto-grup-hp>
+                                @if ($fotoGrup)
+                                    <button type="button" @click="lihatFoto(@js($dataFoto($menuFotoGrup)))" aria-label="Lihat foto {{ $menuFotoGrup->name }}" data-lihat-foto="{{ $menuFotoGrup->id }}"
+                                            class="block w-full cursor-zoom-in border-0 bg-transparent p-0">
+                                        <img src="{{ $fotoGrup }}" alt="{{ $menuFotoGrup->name }}" class="aspect-[16/11] w-full object-cover max-sm:aspect-auto max-sm:h-[270px]" loading="lazy">
+                                    </button>
+                                    <div class="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(40,27,18,0)_42%,rgba(40,27,18,.82)_100%)]" aria-hidden="true"></div>
+                                    @if ($menuFotoLaris)
+                                        <span class="pointer-events-none absolute left-3 top-3 rounded-full bg-cream-50/92 px-2.5 py-1 text-[11px] font-semibold text-ink-900 shadow-wt-xs sm:hidden">Paling sering dipesan</span>
+                                    @endif
+                                    <div class="pointer-events-none absolute bottom-4 left-4 right-[72px] min-w-0">
+                                        <div class="font-display text-[18px] font-extrabold uppercase leading-tight tracking-[.03em] text-white">{{ $menuFotoGrup->name }}</div>
+                                        <div class="mt-1 font-display text-sm font-bold tabular-nums text-sand-300">{{ $harga($menuFotoGrup) ?? 'Sesuai ukuran' }}</div>
+                                    </div>
+                                    <div class="absolute bottom-3.5 right-3.5">
+                                        <x-resto.tambah :menu="$menuFotoGrup" gaya="terang" />
+                                    </div>
+                                @else
+                                    <div class="flex aspect-[16/11] flex-col items-center justify-center gap-3 bg-[radial-gradient(circle_at_30%_20%,rgba(228,185,143,.22),transparent_55%),radial-gradient(circle_at_80%_90%,rgba(181,113,74,.30),transparent_50%)] text-sand-300">
+                                        <span class="flex h-16 w-16 items-center justify-center rounded-full border border-[rgba(228,185,143,.4)]">
+                                            @if ($chef)<x-tamu.ikon nama="topi-chef" ukuran="28" />@else<x-resto.ikon :minum="$minum" ukuran="28" />@endif
+                                        </span>
+                                        <span class="font-display text-xs font-semibold uppercase tracking-[.3em] text-[rgba(242,235,220,.8)]">{{ $nama }}</span>
+                                    </div>
+                                @endif
+                            </div>
                             <div class="mt-6 flex flex-col" :class="kata && 'mt-3!'">
                                 @foreach ($isi as $m)
-                                    <article x-show="cocok(@js(Str::lower($m->name.' '.$m->description)))" @class(['flex items-center gap-4 border-b border-cream-300/70 py-4 last:border-b-0', 'opacity-60' => $m->habis()])>
+                                    @php $bisaDetail = (bool) $m->fotoUrl(); @endphp
+                                    <article x-show="cocok(@js(Str::lower($m->name.' '.$m->description)))" @if ($bisaDetail) @click="bukaKartu($event, @js($dataFoto($m)))" @endif
+                                             @class(['flex items-start gap-3.5 border-b border-cream-300/70 py-4 last:border-b-0 sm:items-center sm:gap-4',
+                                                 'cursor-pointer transition-colors hover:bg-[rgba(242,235,220,.35)] active:bg-[rgba(242,235,220,.7)]' => $bisaDetail, 'opacity-60' => $m->habis()])>
                                         @if ($foto = $m->fotoUrl())
                                             <button type="button" @click="lihatFoto(@js($dataFoto($m)))" aria-label="Lihat foto {{ $m->name }}" data-lihat-foto="{{ $m->id }}"
-                                                    class="h-14 w-14 flex-none cursor-zoom-in overflow-hidden rounded-full border-0 bg-transparent p-0 transition hover:ring-2 hover:ring-clay-500/50">
+                                                    class="h-[92px] w-[92px] flex-none cursor-zoom-in overflow-hidden rounded-[14px] border-0 bg-transparent p-0 transition hover:ring-2 hover:ring-clay-500/50 sm:h-14 sm:w-14 sm:rounded-full">
                                                 <img src="{{ $foto }}" alt="{{ $m->name }}" class="h-full w-full object-cover" loading="lazy">
                                             </button>
                                         @endif
-                                        <div class="min-w-0 flex-1">
+                                        <div class="min-w-0 flex-1 max-sm:flex max-sm:min-h-[92px] max-sm:flex-col">
                                             <div class="flex items-center gap-3">
                                                 {{-- Nama menu beserta lencana Favorit/Rekomendasi Chef/Baru; baris di bawahnya khusus deskripsi --}}
                                                 <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                                                    <h3 class="m-0 min-w-0 font-display text-[13px] font-bold uppercase leading-snug tracking-[.08em] text-ink-900">{{ $m->name }}</h3>
+                                                    <h3 class="m-0 min-w-0 font-display text-[13px] font-bold uppercase leading-snug tracking-[.08em] text-ink-900 max-sm:font-sans max-sm:text-[15px] max-sm:normal-case max-sm:tracking-normal">@if ($bisaDetail)<button type="button" @click="lihatFoto(@js($dataFoto($m)))" class="m-0 cursor-pointer appearance-none border-0 bg-transparent p-0 text-left text-inherit [font:inherit] [letter-spacing:inherit] [text-transform:inherit] hover:text-clay-600" data-buka-detail aria-label="Lihat detail {{ $m->name }}">{{ $m->name }}</button>@else{{ $m->name }}@endif</h3>
                                                     @if ($m->isTerlaris())
-                                                        <span class="flex-none rounded-full bg-[rgba(181,113,74,.12)] px-2 py-0.5 font-display text-[9px] font-bold uppercase tracking-[.12em] text-clay-600" title="Termasuk 5 menu terlaris">★ Favorit</span>
+                                                        <span class="flex-none rounded-full bg-[rgba(181,113,74,.12)] px-2 py-0.5 font-display text-[10.5px] font-bold uppercase tracking-[.12em] text-clay-600 sm:text-[9px]" title="Termasuk 5 menu terlaris">★ Favorit</span>
                                                     @endif
                                                     @if ($m->direkomendasikan() && ! $chef)
                                                         <x-resto.lencana-chef />
                                                     @endif
                                                     @if ($m->isNew())
-                                                        <span class="flex-none rounded-full bg-[rgba(92,158,103,.14)] px-2 py-0.5 font-display text-[9px] font-bold uppercase tracking-[.12em] text-status-available">Baru</span>
+                                                        <span class="flex-none rounded-full bg-[rgba(92,158,103,.14)] px-2 py-0.5 font-display text-[10.5px] font-bold uppercase tracking-[.12em] text-status-available sm:text-[9px]">Baru</span>
                                                     @endif
                                                 </div>
-                                                <span class="h-[5px] min-w-6 flex-1 border-y border-[rgba(181,113,74,.35)]" aria-hidden="true"></span>
-                                                <span class="flex-none whitespace-nowrap font-display text-sm font-bold tabular-nums text-clay-600">{{ $harga($m) ?? 'Sesuai ukuran' }}</span>
+                                                <span class="h-[5px] min-w-6 flex-1 border-y border-[rgba(181,113,74,.35)] max-sm:hidden" aria-hidden="true"></span>
+                                                <span class="flex-none whitespace-nowrap font-display text-sm font-bold tabular-nums text-clay-600 max-sm:hidden">{{ $harga($m) ?? 'Sesuai ukuran' }}</span>
                                             </div>
                                             @if ($m->description)
-                                                <p class="mb-0 mt-1.5 text-[13px] text-ink-500">{{ $m->description }}</p>
+                                                <p class="mb-0 mt-1.5 text-[13px] text-ink-500 max-sm:mt-1 max-sm:line-clamp-2 max-sm:text-[12.5px] max-sm:leading-snug">{{ $m->description }}</p>
                                             @endif
+                                            {{-- HP: baris paling bawah, harga di kiri dan "+ Tambah" / "− n +" (34px) di kanan --}}
+                                            <div class="mt-2 flex items-center justify-between gap-3 max-sm:mt-auto max-sm:pt-2 sm:hidden">
+                                                <span class="whitespace-nowrap font-display text-sm font-bold tabular-nums text-clay-600">{{ $harga($m) ?? 'Sesuai ukuran' }}</span>
+                                                <x-resto.tambah :menu="$m" gaya="baris" />
+                                            </div>
                                         </div>
-                                        <x-resto.tambah :menu="$m" />
+                                        <div class="flex-none max-sm:hidden">
+                                            <x-resto.tambah :menu="$m" />
+                                        </div>
                                     </article>
                                 @endforeach
                             </div>
@@ -321,9 +448,49 @@
     {{-- Penampil foto menu: ketuk foto untuk melihat lebih detail; ketuk foto besar untuk memperbesar di titik itu --}}
     <template x-teleport="body">
         <div x-show="foto" x-cloak x-transition.opacity role="dialog" aria-modal="true" :aria-label="foto ? 'Foto ' + foto.nama : ''"
-             @keydown.escape.window="foto && tutupFoto()" data-penampil-foto
-             class="fixed inset-0 z-[400] flex flex-col bg-[rgba(20,13,8,.96)]">
-            <div class="flex flex-none items-center justify-between gap-4 px-4 py-3 text-cream-50 sm:px-6">
+             @keydown.escape.window="foto && tutupFoto()" @click.self="tutupFoto()" data-penampil-foto
+             class="fixed inset-0 z-[60] flex flex-col bg-[rgba(20,13,8,.96)] max-sm:justify-end max-sm:bg-[rgba(20,13,8,.6)]">
+            {{-- Di bawah sm: lembar bawah (foto 4/3, nama, kategori, harga, deskripsi lengkap, jumlah + Tambah); ketuk di luar menutup --}}
+            <div x-show="foto" x-transition:enter="transition duration-250 ease-wt" x-transition:enter-start="translate-y-full" x-transition:enter-end="translate-y-0"
+                 class="relative max-h-[92dvh] w-full overflow-y-auto overscroll-contain rounded-t-[26px] bg-cream-50 px-5 pt-3 pb-[max(20px,env(safe-area-inset-bottom))] text-ink-900 sm:hidden" data-lembar-foto>
+                <div class="mx-auto mb-3 h-1 w-10 rounded-full bg-cream-400" aria-hidden="true"></div>
+                <div class="relative aspect-[4/3] overflow-hidden rounded-[18px] bg-cream-200">
+                    <img :src="foto?.url" :alt="foto?.nama" @click="ketukFoto($event)"
+                         :style="zoom ? `transform: scale(2.2); transform-origin: ${asalZoom}` : ''"
+                         :class="zoom ? 'cursor-zoom-out' : 'cursor-zoom-in'"
+                         class="h-full w-full select-none object-cover transition-transform duration-200">
+                    <button type="button" @click="tutupFoto()" x-ref="tutupFotoHp" aria-label="Tutup foto"
+                            class="absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-full border-0 bg-[rgba(20,13,8,.55)] text-cream-50 backdrop-blur-sm">
+                        <x-tamu.ikon nama="tutup" ukuran="18" />
+                    </button>
+                </div>
+                <span class="mt-4 inline-flex rounded-full bg-cream-200 px-2.5 py-1 font-display text-[10.5px] font-bold uppercase tracking-[.14em] text-clay-600 sm:text-[10px]" x-show="foto?.grup" x-text="foto?.grup"></span>
+                <div class="mt-2 flex items-baseline justify-between gap-4">
+                    <div class="min-w-0 font-display text-[20px] font-extrabold uppercase leading-tight tracking-[.03em] text-ink-900" x-text="foto?.nama"></div>
+                    <span class="flex-none whitespace-nowrap font-display text-[20px] font-bold tabular-nums text-clay-600" x-text="foto?.harga"></span>
+                </div>
+                <p class="mb-0 mt-3 text-[15px] leading-relaxed text-ink-900/80" x-show="foto?.ket" x-text="foto?.ket"></p>
+                <span x-show="foto?.habis" class="mt-4 inline-block rounded-full bg-[rgba(212,81,74,.1)] px-3 py-1.5 font-display text-[11px] font-bold uppercase tracking-[.12em] text-status-dirty">Sedang tidak tersedia</span>
+                <template x-if="foto?.pesan">
+                    <div class="mt-5 flex items-center gap-3" x-data="{ n: 1 }">
+                        <div class="flex h-[50px] flex-none items-center gap-1 rounded-2xl border border-cream-300 bg-white px-1">
+                            <button type="button" @click="n = Math.max(1, n - 1)" :disabled="n <= 1" :aria-label="'Kurangi jumlah ' + foto.nama"
+                                    class="flex h-11 w-11 items-center justify-center rounded-xl border-0 bg-transparent text-brown-800 hover:bg-cream-200 disabled:opacity-40">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>
+                            </button>
+                            <span class="min-w-7 text-center font-display text-base font-bold tabular-nums" x-text="n"></span>
+                            <button type="button" @click="n = Math.min(20, n + 1)" :aria-label="'Tambah jumlah ' + foto.nama"
+                                    class="flex h-11 w-11 items-center justify-center rounded-xl border-0 bg-transparent text-brown-800 hover:bg-cream-200">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                            </button>
+                        </div>
+                        <button type="button" @click="Array.from({ length: n }).forEach(() => tambah(foto.id)); tutupFoto()" data-tambah-lembar
+                                class="flex h-[50px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl border-0 bg-clay-500 px-4 font-display text-[13px] font-bold uppercase tracking-[.08em] text-cream-50 hover:bg-clay-600"
+                                x-text="'Tambah · ' + rupiah(foto.nilai * n)"></button>
+                    </div>
+                </template>
+            </div>
+            <div class="flex flex-none items-center justify-between gap-4 px-4 py-3 text-cream-50 max-sm:hidden sm:px-6">
                 <span class="min-w-0 truncate font-display text-xs font-semibold uppercase tracking-[.16em]" x-text="foto?.nama"></span>
                 <button type="button" @click="tutupFoto()" x-ref="tutupFoto" aria-label="Tutup foto"
                         class="flex h-10 w-10 flex-none items-center justify-center rounded-full border-0 bg-[rgba(242,235,220,.12)] text-cream-50 hover:bg-[rgba(242,235,220,.2)]">
@@ -331,20 +498,20 @@
                 </button>
             </div>
             {{-- Ketuk di luar foto untuk menutup --}}
-            <div class="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3 sm:p-8" @click.self="tutupFoto()">
+            <div class="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-3 max-sm:hidden sm:p-8" @click.self="tutupFoto()">
                 <img :src="foto?.url" :alt="foto?.nama" @click="ketukFoto($event)" @mousemove="zoom && geserFoto($event)"
                      :style="zoom ? `transform: scale(2.2); transform-origin: ${asalZoom}` : ''"
                      :class="zoom ? 'cursor-zoom-out' : 'cursor-zoom-in'"
                      class="max-h-full max-w-full select-none rounded-sm object-contain transition-transform duration-200">
             </div>
-            <div class="flex flex-none flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-[rgba(242,235,220,.12)] px-4 py-4 text-cream-50 sm:px-6">
+            <div class="flex flex-none flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-[rgba(242,235,220,.12)] px-4 py-4 text-cream-50 max-sm:hidden sm:px-6">
                 <div class="min-w-0 flex-1">
                     <p class="m-0 text-[13px] leading-snug text-[rgba(242,235,220,.8)]" x-show="foto?.ket" x-text="foto?.ket"></p>
                     <p class="m-0 mt-1 text-[11px] text-[rgba(242,235,220,.55)]" x-text="zoom ? 'Ketuk foto untuk kembali.' : 'Ketuk foto untuk memperbesar.'"></p>
                 </div>
                 <div class="flex flex-none items-center gap-4">
                     <span class="font-display text-base font-bold tabular-nums text-sand-300" x-text="foto?.harga"></span>
-                    <span x-show="foto?.habis" class="rounded-full bg-[rgba(212,81,74,.2)] px-2.5 py-1 font-display text-[10px] font-bold uppercase tracking-[.12em] text-[#F2B8B4]">Sedang tidak tersedia</span>
+                    <span x-show="foto?.habis" class="rounded-full bg-[rgba(212,81,74,.2)] px-2.5 py-1 font-display text-[10.5px] font-bold uppercase tracking-[.12em] text-[#F2B8B4] sm:text-[10px]">Sedang tidak tersedia</span>
                     <template x-if="foto?.pesan">
                         <div>
                             <button type="button" x-show="!jumlah(foto.id)" @click="tambah(foto.id)"
@@ -374,25 +541,22 @@
     <div x-show="totalItem > 0 && !panel" x-cloak
          x-transition:enter="transition duration-300 ease-wt" x-transition:enter-start="translate-y-6 opacity-0" x-transition:enter-end="translate-y-0 opacity-100"
          x-transition:leave="transition duration-150 ease-wt" x-transition:leave-start="translate-y-0 opacity-100" x-transition:leave-end="translate-y-6 opacity-0"
-         class="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:px-6 sm:pb-6">
-        <div class="pointer-events-auto mx-auto flex max-w-[680px] items-center gap-3 rounded-lg border border-cream-300 bg-cream-50 p-2.5 pl-3 shadow-[0_18px_40px_-12px_rgba(62,42,28,.45),0_2px_6px_rgba(62,42,28,.08)] sm:gap-4 sm:p-3 sm:pl-4">
+         class="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(12px,env(safe-area-inset-bottom))] sm:px-6 sm:pb-6" data-bar-keranjang>
+        <div class="pointer-events-auto mx-auto flex max-w-[680px] items-center gap-3 rounded-[18px] bg-brown-900 p-2.5 pl-3 shadow-[0_18px_40px_-12px_rgba(40,27,18,.6),0_2px_6px_rgba(40,27,18,.12)] sm:gap-4 sm:p-3 sm:pl-4">
             <button type="button" @click="bukaPanel()" class="flex min-w-0 flex-1 items-center gap-3 border-0 bg-transparent p-0 text-left" aria-label="Lihat pesanan">
-                <span class="relative flex h-11 w-11 flex-none items-center justify-center rounded-md bg-brown-800 text-cream-150">
+                <span class="relative flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-[rgba(242,235,220,.10)] text-cream-150">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 8h13l-1.1 11.1a1 1 0 0 1-1 .9H7.6a1 1 0 0 1-1-.9L5.5 8Z"/><path d="M9 8V7a3 3 0 0 1 6 0v1"/></svg>
                     {{-- Lencana jumlah; berdenyut sebentar setiap jumlah berubah --}}
                     <span x-text="totalItem" x-effect="totalItem && $el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 280, easing: 'ease-out' })"
-                          class="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-clay-500 px-1 text-[11px] font-bold tabular-nums text-cream-50 ring-2 ring-cream-50"></span>
+                          class="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-sand-300 px-1 text-[11px] font-bold tabular-nums text-brown-900 ring-2 ring-brown-900"></span>
                 </span>
                 <span class="min-w-0">
-                    <span class="block whitespace-nowrap font-display text-[10px] font-bold uppercase tracking-[.16em] text-clay-500">Pesanan Anda</span>
-                    <span class="mt-0.5 flex items-baseline gap-1.5 whitespace-nowrap">
-                        <span class="font-display text-[17px] font-extrabold tabular-nums text-ink-900" x-text="rupiah(total)"></span>
-                        <span class="hidden text-[13px] text-ink-500 sm:inline" x-text="'· ' + totalItem + ' item'"></span>
-                    </span>
+                    <span class="block font-display text-[11px] font-bold uppercase leading-tight tracking-[.06em] text-sand-300 sm:text-[10px] sm:tracking-[.16em]">Pesanan Anda · <span x-text="totalItem"></span> item</span>
+                    <span class="mt-0.5 block whitespace-nowrap font-display text-[17px] font-bold tabular-nums text-cream-50" x-text="rupiah(total)"></span>
                 </span>
             </button>
             <button type="button" @click="bukaPanel()"
-                    class="group inline-flex h-12 flex-none items-center gap-2 rounded-md border-0 bg-clay-500 px-4 font-display text-xs font-bold uppercase tracking-[.08em] sm:text-[13px] text-cream-50 shadow-wt-xs transition-colors hover:bg-clay-600 sm:px-6">
+                    class="group inline-flex h-12 flex-none items-center gap-2 rounded-xl border-0 bg-sand-300 px-4 font-display text-xs font-bold uppercase tracking-[.08em] text-brown-900 shadow-wt-xs transition-colors hover:bg-cream-200 sm:px-6 sm:text-[13px]">
                 Lanjutkan
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="transition-transform group-hover:translate-x-0.5"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
             </button>
@@ -418,12 +582,12 @@
 
 
     {{-- Panel pesanan: 1) keranjang dan cara penyajian, 2) data pemesan dan metode bayar --}}
-    <div x-show="panel" x-cloak @click="tutupPanel()" x-transition.opacity class="fixed inset-0 z-[340] bg-[rgba(62,42,28,.40)]"></div>
+    <div x-show="panel" x-cloak @click="tutupPanel()" x-transition.opacity class="fixed inset-0 z-[60] bg-[rgba(62,42,28,.40)]"></div>
     <aside x-show="panel" x-cloak x-ref="panel" @keydown.escape.window="if (lembar) return tutupLembar(); panel && !tawarAkun && tutupPanel()"
            x-transition:enter="transition duration-250 ease-wt" x-transition:enter-start="translate-x-full" x-transition:enter-end="translate-x-0"
            x-transition:leave="transition duration-200 ease-wt" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full"
            role="dialog" aria-modal="true" aria-labelledby="judul-pesanan"
-           class="fixed inset-y-0 right-0 z-[345] flex w-[460px] max-w-full flex-col bg-cream-50 shadow-wt-lg">
+           class="fixed inset-y-0 right-0 z-[60] flex w-[460px] max-w-full flex-col bg-cream-50 shadow-wt-lg">
         <div class="flex flex-none items-center gap-3 border-b border-cream-300 px-5 py-4 sm:px-6" :inert="lembar">
             <button type="button" x-show="langkah === 2" @click="langkah = 1" aria-label="Kembali ke keranjang"
                     class="flex h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded border border-cream-300 bg-transparent text-brown-800 hover:bg-cream-200">
@@ -494,7 +658,7 @@
                                         <div class="text-xs text-ink-500" x-text="res.tanggal"></div>
                                         <div class="mt-1 text-xs font-semibold" :class="prapesan ? 'text-[#7A520C]' : 'text-status-available'" x-text="res.status"></div>
                                     </div>
-                                    <button type="button" x-show="dariSesi" @click="gantiToken()" class="flex-none border-0 bg-transparent p-0 text-xs font-semibold text-clay-600 hover:underline" data-ganti-token>Ganti token</button>
+                                    <button type="button" x-show="dariSesi" @click="gantiToken()" class="wt-sentuh flex-none border-0 bg-transparent p-0 text-xs font-semibold text-clay-600 hover:underline" data-ganti-token>Ganti token</button>
                                 </div>
                                 {{-- Lewat token: konfirmasi nomor WhatsApp pemesan sekali (AksesReservasi::verifikasiHp) --}}
                                 <template x-if="res.perluHp">
@@ -503,7 +667,7 @@
                                         <div class="flex gap-2">
                                             <input id="hp-pemesan" type="tel" inputmode="tel" x-model="hpIsian" @input="hpGalat = null" maxlength="20" autocomplete="tel" placeholder="08xxxxxxxxxx"
                                                    aria-required="true" class="wt-input min-w-0 flex-1" :class="hpGalat && 'is-invalid'">
-                                            <button type="submit" :disabled="!!hpProses" class="h-10 flex-none rounded-lg border-0 bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900 disabled:opacity-60">Konfirmasi</button>
+                                            <button type="submit" :disabled="!!hpProses" class="h-10 pointer-coarse:h-11 flex-none rounded-lg border-0 bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900 disabled:opacity-60">Konfirmasi</button>
                                         </div>
                                         <span x-show="hpGalat" x-text="hpGalat" x-cloak class="mt-1.5 block text-xs font-medium text-status-dirty" role="alert" data-galat-hp></span>
                                         <p class="mb-0 mt-1.5 text-xs text-ink-500" x-show="res.petunjukHp">Nomor pemesan: <span class="tabular-nums" x-text="res.petunjukHp"></span></p>
@@ -693,12 +857,12 @@
                 @foreach ([
                     ['name', 'Nama pemesan', 'text', 'name', 'Nama Anda'],
                     ['phone', 'Nomor WhatsApp', 'tel', 'tel', '08xxxxxxxxxx'],
-                    ['email', 'Email (opsional)', 'email', 'email', 'Untuk bukti pembayaran'],
+                    ['email', 'Email', 'email', 'email', 'Untuk bukti pembayaran'],
                 ] as [$f, $label, $type, $auto, $ph])
                     <label class="block" x-show="jenis === 'luar'">
-                        <span class="wt-field-label mb-1.5 block">{{ $label }}@if (in_array($f, ['name', 'phone'], true)) <x-tanda-wajib />@endif</span>
+                        <span class="wt-field-label mb-1.5 block">{{ $label }} <x-tanda-wajib /></span>
                         <input type="{{ $type }}" x-model="isi.{{ $f }}" @input="delete galat.{{ $f }}" autocomplete="{{ $auto }}" placeholder="{{ $ph }}"
-                               data-isian="{{ $f }}" @if (in_array($f, ['name', 'phone'], true)) aria-required="true" @endif class="wt-input h-11 text-[15px]" :class="galat.{{ $f }} && 'is-invalid'">
+                               data-isian="{{ $f }}" aria-required="true" class="wt-input h-11 text-[15px]" :class="galat.{{ $f }} && 'is-invalid'">
                         {{-- Pesan galat di bawah kolom agar tampil utuh --}}
                         <span x-show="galat.{{ $f }}" x-text="galat.{{ $f }}" x-cloak class="mt-1.5 flex text-xs font-medium leading-snug text-status-dirty" role="alert"></span>
                         @if ($f === 'email')<span class="mt-1.5 block text-xs leading-snug text-ink-500" data-bantuan-email>Bukti pemesanan dan nota dikirim ke email ini.</span>@endif
@@ -818,6 +982,10 @@
         Alpine.data('menuResto', (grup, katalog, cfg) => ({
             grup,
             cari: '',
+            // Kolom cari di HP (bilah kategori) terbuka
+            cariBuka: false,
+            // Elemen yang membuka detail menu (fokus kembali ke sana saat detail ditutup)
+            asalFoto: null,
             aktif: grup[0]?.slug ?? null,
             kunciTab: 0,
 
@@ -1072,10 +1240,23 @@
 
             lihatFoto(data) {
                 this.zoom = false;
+                // Fokus kembali ke tombol pembuka (foto atau nama menu) saat detail ditutup
+                this.asalFoto ??= document.activeElement;
                 this.foto = data;
-                this.$nextTick(() => this.$refs.tutupFoto?.focus());
+                this.$nextTick(() => (window.innerWidth < 640 ? this.$refs.tutupFotoHp : this.$refs.tutupFoto)?.focus());
             },
-            tutupFoto() { this.foto = null; this.zoom = false; },
+            tutupFoto() {
+                const asal = this.asalFoto;
+                this.foto = null; this.zoom = false; this.asalFoto = null;
+                if (asal?.isConnected) this.$nextTick(() => asal.focus({ preventScroll: true }));
+            },
+            // Ketuk di mana saja pada kartu menu membuka detail, kecuali tombol/tautan/isian di dalamnya (Tambah, +, jumlah)
+            // dan teks yang sedang diblok; fokus kembali ke nama menu (tombol) di kartu itu
+            bukaKartu(e, data) {
+                if (e.target.closest('button, a, input, select, textarea, label') || String(window.getSelection()).trim()) return;
+                this.asalFoto = e.currentTarget.querySelector('[data-buka-detail], [data-lihat-foto]');
+                this.lihatFoto(data);
+            },
             // Titik yang diketuk menjadi pusat pembesaran; saat diperbesar, gerakan tetikus menggeser foto
             geserFoto(e) {
                 // offsetX/Y memakai ukuran asli foto (sebelum diperbesar), jadi titiknya tetap tepat saat foto sudah membesar
@@ -1139,6 +1320,7 @@
                     const nama = this.isi.name.trim();
                     if (!nama) g.name = 'Wajib diisi.'; else if (nama.length < 3) g.name = 'Minimal 3 huruf.';
                     if (!this.isi.phone.trim()) g.phone = 'Wajib diisi.';
+                    if (!(this.isi.email || '').trim()) g.email = 'Wajib diisi.';
                 }
                 if (this.perluBayar && !this.isi.metode) g.metode = 'Pilih metode pembayaran.';
                 this.galat = g;
@@ -1266,9 +1448,31 @@
                 }));
                 this.$nextTick(perbarui);
             },
+            // Kolom cari HP: fokus ke isian saat dibuka; saat ditutup pil tampil lagi, digeser ke pil aktif, fokus ke tombol cari
+            bukaCari() {
+                this.cariBuka = true;
+                this.$nextTick(() => this.$refs.cariHp.focus());
+            },
+            tutupCari() {
+                this.cari = '';
+                this.cariBuka = false;
+                this.$nextTick(() => {
+                    const nav = this.$refs.tab, tab = nav.querySelector(`[data-tab="${this.aktif}"]`);
+                    if (tab && nav.scrollWidth > nav.clientWidth) {
+                        const n = nav.getBoundingClientRect(), r = tab.getBoundingClientRect();
+                        nav.scrollTo({ left: nav.scrollLeft + (r.left - n.left) - (n.width - r.width) / 2, behavior: 'instant' });
+                    }
+                    this.$refs.tombolCari.focus({ preventScroll: true });
+                });
+            },
             tandai(slug) {
                 this.aktif = slug;
-                this.$refs.tab.querySelector(`[data-tab="${slug}"]`)?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+                // Tab aktif digeser ke tengah bilah (bilah ber-snap, jadi bukan scrollIntoView nearest yang bisa ditarik kembali)
+                const nav = this.$refs.tab, tab = nav.querySelector(`[data-tab="${slug}"]`);
+                if (tab && nav.scrollWidth > nav.clientWidth) {
+                    const n = nav.getBoundingClientRect(), r = tab.getBoundingClientRect();
+                    nav.scrollTo({ left: nav.scrollLeft + (r.left - n.left) - (n.width - r.width) / 2, behavior: 'smooth' });
+                }
             },
             lompat(slug) {
                 this.tandai(slug);

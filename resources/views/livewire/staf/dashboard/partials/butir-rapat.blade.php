@@ -13,6 +13,6 @@
     </span>
     @unless ($b['beres'])
         <span @class(['flex-none font-display text-[17px] font-extrabold tabular-nums', $angka[$b['tingkat']]]) data-angka>{{ $b['angka'] }}</span>
-        <a href="{{ $b['url'] }}" class="inline-flex flex-none items-center whitespace-nowrap text-[13px] font-semibold text-clay-600 hover:text-clay-500 hover:no-underline pointer-coarse:min-h-11">Buka ›</a>
+        <a href="{{ $b['url'] }}" class="inline-flex flex-none items-center whitespace-nowrap text-[13px] font-semibold text-clay-600 hover:text-clay-500 hover:no-underline pointer-coarse:min-h-11 pointer-coarse:min-w-11">Buka ›</a>
     @endunless
 </li>

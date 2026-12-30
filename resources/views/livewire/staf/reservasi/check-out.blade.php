@@ -50,7 +50,7 @@
                                     @php $urlProses = route('staf.check-out.proses', ['kode' => $x['r']->reservation_code]); @endphp
                                     {{-- Seluruh baris membuka halaman check-out reservasi ini --}}
                                     <tr wire:key="co-{{ $x['r']->id }}" x-data @click="if (!$event.target.closest('a')) Livewire.navigate(@js($urlProses))" class="cursor-pointer hover:bg-row-hover" data-baris-check-out>
-                                        <td class="wt-td font-display text-[15px] font-extrabold tabular-nums"><a href="{{ $urlProses }}" wire:navigate class="text-ink-900 hover:text-ink-900 hover:no-underline">{{ $x['kamar'] ?: '—' }}</a></td>
+                                        <td class="wt-td font-display text-[15px] font-extrabold tabular-nums"><a href="{{ $urlProses }}" wire:navigate class="text-ink-900 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center hover:text-ink-900 hover:no-underline">{{ $x['kamar'] ?: '—' }}</a></td>
                                         <td class="wt-td">
                                             <div class="font-semibold">{{ $x['r']->customer?->full_name }}</div>
                                             @if ($x['r']->institution)<div class="text-[11px] text-ink-500">{{ $x['r']->institution->name }}</div>@endif

@@ -132,7 +132,7 @@ class PesananMakananController extends Controller
             'items.*.note' => ['nullable', 'string', 'max:150'],
             'name' => [$menginap ? 'nullable' : 'required', 'string', 'min:3', 'max:100', PersonName::rule()],
             'phone' => [$menginap ? 'nullable' : 'required', $menginap ? 'string' : new NomorHp],
-            'email' => ['nullable', 'max:150', new EmailWajar],
+            'email' => [$menginap ? 'nullable' : 'required', 'max:150', new EmailWajar],
             // Antar ke kamar hanya untuk tamu menginap
             'serving_type' => ['required', Rule::in($menginap ? ['room_service', 'dine_in', 'take_away'] : ['take_away', 'dine_in'])],
             'note' => ['nullable', 'string', 'max:255'],
@@ -153,6 +153,7 @@ class PesananMakananController extends Controller
             'items.*.note.max' => 'Catatan per menu maksimal 150 karakter.',
             'name.min' => 'Minimal 3 huruf.',
             'name.regex' => PersonName::MESSAGE,
+            'email.required' => 'Wajib diisi.',
             'serving_type.required' => 'Pilih cara menikmati.',
             'serving_type.in' => 'Antar ke kamar hanya untuk tamu yang sedang menginap.',
             'meja.max' => 'Nomor meja maksimal '.ServiceOrder::MAKS_MEJA.' karakter.',

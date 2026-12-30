@@ -57,7 +57,8 @@ class KartuKatalogSeragamTest extends TestCase
         $html = $this->cari('4-2');
         $std = $this->kartu($html, 'STD');
         $this->assertStringNotContainsString('grayscale', $std);
-        $this->assertStringNotContainsString('opacity-60', $std);
+        // Kelas titik foto HP di x-data galeri (x-tamu.galeri) bukan peredup kartu
+        $this->assertStringNotContainsString('opacity-60', preg_replace('/x-data="[^"]*"/', '', $std));
         $this->assertStringNotContainsString('Tidak muat', $std);
         $this->assertStringNotContainsString('data-lencana-tidak-tersedia', $std);
         $this->assertStringNotContainsString('line-through', $std);
@@ -74,7 +75,7 @@ class KartuKatalogSeragamTest extends TestCase
         }
         $kartu = $this->kartu($this->cari('1-0'), 'VIP');
         $this->assertStringNotContainsString('grayscale', $kartu);
-        $this->assertStringNotContainsString('opacity-60', preg_replace('/<li.*?<\/li>/s', '', $kartu));
+        $this->assertStringNotContainsString('opacity-60', preg_replace(['/<li.*?<\/li>/s', '/x-data="[^"]*"/'], '', $kartu));
         $this->assertMatchesRegularExpression('/data-lencana-tidak-tersedia>\s*Habis di tanggal ini/', $kartu);
         $this->assertStringContainsString('data-tipe-penuh', $kartu);
     }

@@ -3,7 +3,7 @@
 <section class="wt-card rounded-xl" aria-labelledby="judul-antrean" data-antrean-dapur>
     <header class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-cream-300 px-4 py-3 sm:px-5">
         <h2 id="judul-antrean" class="m-0 font-sans text-[15px] font-semibold normal-case tracking-normal text-ink-900">Antrean dapur</h2>
-        <a href="{{ route('staf.fnb.papan') }}" class="text-[13px] font-semibold text-clay-600 hover:no-underline">Buka papan pesanan ›</a>
+        <a href="{{ route('staf.fnb.papan') }}" class="wt-sentuh text-[13px] font-semibold text-clay-600 hover:no-underline">Buka papan pesanan ›</a>
     </header>
     @forelse ($daftar as $o)
         <div wire:key="ad-{{ $o['id'] }}" data-pesanan-antre="{{ $o['kode'] }}"

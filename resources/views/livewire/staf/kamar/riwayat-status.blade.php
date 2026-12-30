@@ -37,7 +37,7 @@
         </button>
     </div>
 
-    <div class="wt-card overflow-x-auto shadow-wt-xs">
+    <div class="wt-card @container overflow-x-auto shadow-wt-xs">
         <table class="w-full min-w-[1040px] border-collapse">
             <thead><tr>
                 <th class="wt-th">Waktu</th><th class="wt-th">Kamar</th><th class="wt-th">Status baru</th><th class="wt-th">Status sebelumnya</th>
@@ -60,7 +60,7 @@
                         <td class="wt-td max-w-[320px] text-[13px] text-ink-500">{{ $l->note ?? '—' }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="wt-td py-16 text-center text-sm text-ink-500">Tidak ada perubahan status pada {{ $rentangTeks }}.</td></tr>
+                    <x-staf.baris-kosong kolom="7">Tidak ada perubahan status pada {{ $rentangTeks }}.</x-staf.baris-kosong>
                 @endforelse
             </tbody>
         </table>

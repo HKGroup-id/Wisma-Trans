@@ -129,7 +129,7 @@
     $periodeKustom = ($dari !== '' || $sampai !== '') && ! in_array([$dari, $sampai], array_map(fn ($k) => LayarNota::rentangPeriode($k), array_keys(LayarNota::PERIODE)), true);
     // Filter aktif: garis gelap dan tombol × (menggantikan panah pilihan)
     $aktif = '!border-brown-800';
-    $tombolX = 'absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded border-0 bg-transparent p-0 text-ink-500 hover:bg-cream-200 hover:text-ink-900';
+    $tombolX = 'absolute right-1.5 top-1/2 flex h-7 w-7 pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11 -translate-y-1/2 items-center justify-center rounded border-0 bg-transparent p-0 text-ink-500 hover:bg-cream-200 hover:text-ink-900';
     $ikonX = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
     $satuan = ['belum' => 'nota belum lunas', 'lewat' => 'nota lewat jatuh tempo', 'lunas' => 'nota lunas', 'batal' => 'nota dibatalkan', 'semua' => 'nota'][$tab] ?? 'nota';
     $kepalaUrut = function (string $kolom) use ($urut, $arah) {
@@ -259,7 +259,7 @@
         </div>
 
         @if ($adaFilter)
-            <button type="button" wire:click="resetSaringan" class="self-start border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-600 hover:underline lg:ml-auto lg:self-center" data-reset-filter>Reset filter</button>
+            <button type="button" wire:click="resetSaringan" class="wt-sentuh self-start border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-600 hover:underline lg:ml-auto lg:self-center" data-reset-filter>Reset filter</button>
         @endif
     </div>
 
@@ -273,7 +273,7 @@
                         @php [$ariaUrut, $panah] = $kepalaUrut($kolom); @endphp
                         <th class="whitespace-nowrap border-b border-cream-300 px-2.5 py-2.5 font-medium {{ $rata }}" aria-sort="{{ $ariaUrut }}">
                             <button type="button" wire:click="urutkan('{{ $kolom }}')" data-urut="{{ $kolom }}"
-                                    @class(['inline-flex items-center gap-1 border-0 bg-transparent p-0 text-xs font-medium hover:text-ink-900', 'text-ink-900' => $ariaUrut !== 'none', 'text-ink-500' => $ariaUrut === 'none'])>
+                                    @class(['inline-flex items-center gap-1 border-0 bg-transparent p-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-xs font-medium hover:text-ink-900', 'text-ink-900' => $ariaUrut !== 'none', 'text-ink-500' => $ariaUrut === 'none'])>
                                 {{ $kepala }}
                                 <svg @class(['flex-none', 'opacity-40' => $ariaUrut === 'none']) width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ $panah }}"/></svg>
                             </button>
@@ -340,7 +340,7 @@
                                 <button type="button" wire:click.stop="open({{ $x->id }})" class="{{ $tautanLihat }}">Lihat</button>
                             </div>
                             @if ($pengingat($x))
-                                <a href="{{ route('staf.keuangan.pengingat') }}" onclick="event.stopPropagation()" class="mt-1 inline-block text-xs font-semibold text-status-dirty hover:underline" data-kirim-pengingat>Kirim pengingat</a>
+                                <a href="{{ route('staf.keuangan.pengingat') }}" onclick="event.stopPropagation()" class="wt-sentuh mt-1 inline-block text-xs font-semibold text-status-dirty hover:underline" data-kirim-pengingat>Kirim pengingat</a>
                             @endif
                         </td>
                     </tr>
@@ -402,7 +402,7 @@
                             <a href="{{ $bayar[1] }}" onclick="event.stopPropagation()" class="{{ $tombolBayar }} {{ $bayarBiasa }} flex-1 justify-center">{!! $ikonDompet !!}Terima bayar</a>
                         @endif
                         @if ($pengingat($x))
-                            <a href="{{ route('staf.keuangan.pengingat') }}" onclick="event.stopPropagation()" class="text-xs font-semibold text-status-dirty hover:underline pointer-coarse:py-2.5">Kirim pengingat</a>
+                            <a href="{{ route('staf.keuangan.pengingat') }}" onclick="event.stopPropagation()" class="wt-sentuh text-xs font-semibold text-status-dirty hover:underline">Kirim pengingat</a>
                         @endif
                     </div>
                 @endif

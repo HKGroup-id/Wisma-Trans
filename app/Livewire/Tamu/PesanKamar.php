@@ -320,7 +320,7 @@ class PesanKamar extends Component
         return [
             'nama' => ['required', 'string', 'min:3', 'max:100', PersonName::rule()],
             'hp' => ['required', new NomorHp('Nomor HP tidak valid. Gunakan format 08xxxxxxxxxx.')],
-            'email' => ['nullable', 'max:150', new EmailWajar],
+            'email' => ['required', 'max:150', new EmailWajar],
             'permintaan' => ['nullable', 'string', 'max:500'],
             'metode' => PembayaranMidtrans::aturan(),
         ];
@@ -333,6 +333,7 @@ class PesanKamar extends Component
             'nama.min' => 'Minimal 3 huruf.',
             'nama.regex' => PersonName::MESSAGE,
             'hp.required' => 'Isi nomor WhatsApp untuk konfirmasi.',
+            'email.required' => 'Wajib diisi.',
             'permintaan.max' => 'Maksimal 500 karakter.',
             'metode.required' => 'Pilih metode pembayaran uang muka.',
             'metode.in' => PembayaranMidtrans::PESAN_NONAKTIF,

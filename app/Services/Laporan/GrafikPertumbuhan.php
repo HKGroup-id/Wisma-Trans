@@ -5,6 +5,7 @@ namespace App\Services\Laporan;
 use App\Models\Room;
 use App\Services\Pelanggan\HitunganPelanggan;
 use App\Support\SegmenPelanggan;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -18,7 +19,8 @@ use Illuminate\Support\Facades\DB;
  *
  * Bentuk satu grafik (dipakai komponen x-grafik-pertumbuhan):
  *   kunci, judul, jenis (garis|batang|tumpuk), format (angka|rp|persen|desimal), label[], seri[{nama, warna, nilai[]}],
- *   total{label, nilai, sebelum, format}, pembanding (label periode), granularitas, keterangan.
+ *   total{label, nilai, sebelum, format}, pembanding (label periode), granularitas, keterangan, berjalan (jumlah titik yang
+ *   sudah berjalan; sesudahnya nilai null), sebagian (indeks bucket mingguan/bulanan yang memuat hari ini, atau null).
  */
 class GrafikPertumbuhan
 {
@@ -313,6 +315,19 @@ class GrafikPertumbuhan
     private function grafik(string $kunci, string $judul, string $jenis, string $format, Periode $p, Periode $lalu, array $seri, array $data, array $total, string $keterangan): array
     {
         $bucket = $p->bucket();
+        // Titik yang belum berjalan (bucket mulai sesudah hari ini, zona waktu aplikasi) dikirim null, supaya grafik
+        // membedakannya dari 0 sungguhan. Total, rata-rata, dan perubahan tetap dari $data dan $total seperti biasa.
+        $hariIni = CarbonImmutable::today();
+        $berjalan = count(array_filter(array_keys($bucket), fn ($k) => $k <= $hariIni->toDateString()));
+        // Bucket mingguan/bulanan yang memuat hari ini belum lengkap (batang ditampilkan pudar, tooltip "(berjalan)")
+        $kunciHariIni = $p->kunciBucket($hariIni);
+        $akhirKalender = match ($p->granularitas()) {
+            'minggu' => CarbonImmutable::parse($kunciHariIni)->addDays(6),
+            'bulan' => CarbonImmutable::parse($kunciHariIni)->endOfMonth()->startOfDay(),
+            default => $hariIni,
+        };
+        $sebagian = $hariIni->betweenIncluded($p->mulai, $p->akhir) && $akhirKalender->gt($hariIni)
+            ? array_search($kunciHariIni, array_keys($bucket), true) : false;
 
         return [
             'kunci' => $kunci,
@@ -323,8 +338,10 @@ class GrafikPertumbuhan
             'seri' => collect($seri)->values()->map(fn ($s, $i) => [
                 'nama' => $s[0],
                 'warna' => self::WARNA[$i % count(self::WARNA)],
-                'nilai' => array_map(fn ($k) => round((float) ($data[$k][$s[1]] ?? 0), 2), array_keys($bucket)),
+                'nilai' => array_map(fn ($k, $i) => $i < $berjalan ? round((float) ($data[$k][$s[1]] ?? 0), 2) : null, array_keys($bucket), range(0, count($bucket) - 1)),
             ])->all(),
+            'berjalan' => $berjalan,
+            'sebagian' => $sebagian === false ? null : $sebagian,
             'total' => ['label' => $total[0], 'nilai' => round((float) $total[1], 2), 'sebelum' => round((float) $total[2], 2), 'format' => $total[3],
                 'catatan' => $total[4] ?? null],
             'pembanding' => $lalu->label(),

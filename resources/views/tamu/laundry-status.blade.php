@@ -36,14 +36,14 @@
     @endif
 
     @auth
-        <a href="{{ route('pesanan') }}" class="mb-4 inline-flex items-center gap-1.5 text-[13px] text-ink-500 hover:text-clay-600">
+        <a href="{{ route('pesanan') }}" class="mb-4 inline-flex items-center gap-1.5 pointer-coarse:min-h-11 text-[13px] text-ink-500 hover:text-clay-600">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Pesanan saya
         </a>
     @endauth
     <div class="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
             <div class="wt-eyebrow">Laundry</div>
-            <h1 class="mb-0 mt-1.5 font-display text-2xl font-extrabold tracking-[.02em] tabular-nums">{{ $order->order_code }}</h1>
+            <h1 class="mb-0 mt-1.5 font-display text-2xl font-extrabold tracking-[.02em] tabular-nums break-all">{{ $order->order_code }}</h1>
             <div class="mt-1 text-sm text-ink-500">{{ $order->order_date->translatedFormat('l, j F Y · H.i') }} WITA · {{ $menginap ? 'Kamar '.$kamar : 'Tamu dari luar' }}</div>
         </div>
         @if ($urlNota)
@@ -65,7 +65,7 @@
             <dl class="m-0 mt-5 flex flex-col gap-1.5 border-t border-cream-300 pt-4 text-xs">
                 <div class="flex justify-between gap-3"><dt class="text-ink-500">{{ $item?->service?->name }}</dt><dd class="m-0 text-right font-semibold">{{ $item?->note }}</dd></div>
                 <div class="flex justify-between gap-3"><dt class="text-ink-500">Harga</dt><dd class="m-0 font-semibold tabular-nums">{{ $rp($item?->unit_price) }}/kg</dd></div>
-                <div class="flex justify-between gap-3"><dt class="text-ink-500">Nomor tagihan</dt><dd class="m-0 font-semibold tabular-nums">{{ $order->invoice->invoice_number }}</dd></div>
+                <div class="flex justify-between gap-3"><dt class="text-ink-500">Nomor tagihan</dt><dd class="m-0 min-w-0 break-all text-right font-semibold tabular-nums">{{ $order->invoice->invoice_number }}</dd></div>
             </dl>
         </x-bayar-online>
     @else

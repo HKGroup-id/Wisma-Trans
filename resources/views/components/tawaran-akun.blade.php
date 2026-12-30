@@ -39,21 +39,21 @@
          @tawar-akun.window="tanya($event.detail?.varian)"
          @keydown.escape.window="buka && tutup()"
          x-effect="document.documentElement.style.overflow = buka ? 'hidden' : ''">
-        <div x-show="buka" x-cloak x-transition.opacity @click="tutup()" class="fixed inset-0 z-[360] bg-[rgba(40,27,18,.55)] backdrop-blur-[3px]"></div>
+        <div x-show="buka" x-cloak x-transition.opacity @click="tutup()" class="fixed inset-0 z-[60] bg-[rgba(40,27,18,.55)] backdrop-blur-[3px]"></div>
         <div x-show="buka" x-cloak
              x-transition:enter="transition duration-200 ease-out" x-transition:enter-start="opacity-0 scale-[.97]" x-transition:enter-end="opacity-100 scale-100"
              x-transition:leave="transition duration-150 ease-in" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0"
              role="dialog" aria-modal="true" aria-labelledby="judul-tawaran-akun" aria-describedby="isi-tawaran-akun" data-tawar-akun
-             class="fixed inset-x-4 top-1/2 z-[365] mx-auto max-h-[calc(100dvh-32px)] w-auto max-w-[440px] -translate-y-1/2 overflow-y-auto rounded-xl bg-cream-50 shadow-wt-lg">
+             class="fixed inset-x-4 top-1/2 z-[60] mx-auto max-h-[calc(100dvh-32px)] w-auto max-w-[440px] -translate-y-1/2 overflow-y-auto rounded-xl bg-cream-50 shadow-wt-lg">
             {{-- Kepala: cokelat tua dengan bingkai tipis, seperti kepala halaman tamu --}}
             <div class="relative isolate overflow-hidden bg-brown-800 px-7 pb-7 pt-8 text-cream-50">
                 <div class="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_85%_0%,rgba(228,185,143,.22),transparent_55%)]" aria-hidden="true"></div>
                 <div class="pointer-events-none absolute inset-2.5 border border-[rgba(255,253,246,.16)]" aria-hidden="true"></div>
                 <button type="button" @click="tutup()" aria-label="Tutup"
-                        class="absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-full border-0 bg-transparent text-[rgba(242,235,220,.7)] hover:bg-[rgba(242,235,220,.12)] hover:text-cream-50">
+                        class="absolute right-4 top-4 flex h-8 w-8 pointer-coarse:right-2 pointer-coarse:top-2 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-full border-0 bg-transparent text-[rgba(242,235,220,.7)] hover:bg-[rgba(242,235,220,.12)] hover:text-cream-50">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
                 </button>
-                <div class="font-display text-[10px] font-semibold uppercase tracking-[.3em] text-sand-300">Akun Wisma Trans</div>
+                <div class="font-display text-[10.5px] font-semibold uppercase tracking-[.3em] sm:text-[10px] text-sand-300">Akun Wisma Trans</div>
                 <h2 id="judul-tawaran-akun" class="mb-0 mt-2.5 pr-8 font-display text-[21px] font-extrabold leading-tight tracking-[.01em]">Pesan lebih praktis dengan akun Anda</h2>
                 <p id="isi-tawaran-akun" class="mb-0 mt-2 text-[13px] leading-relaxed text-[rgba(242,235,220,.78)]">Masuk atau buat akun tanpa biaya untuk menikmati kemudahan berikut.</p>
             </div>

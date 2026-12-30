@@ -28,11 +28,16 @@ const PORT_AWAL = 8123;
 
 const UKURAN = [
     { nama: 'hp-360', width: 360, height: 800, sentuh: true },
+    { nama: 'hp-375', width: 375, height: 667, sentuh: true },
     { nama: 'hp-390', width: 390, height: 844, sentuh: true },
+    { nama: 'hp-393', width: 393, height: 852, sentuh: true },
+    { nama: 'hp-440', width: 440, height: 956, sentuh: true },
+    { nama: 'hp-datar-852', width: 852, height: 393, sentuh: true },
     { nama: 'tablet-768', width: 768, height: 1024, sentuh: true },
     { nama: 'tablet-1024', width: 1024, height: 768, sentuh: true },
     { nama: 'laptop-1280', width: 1280, height: 800, sentuh: false },
     { nama: 'laptop-1366', width: 1366, height: 768, sentuh: false },
+    { nama: 'laptop-1440', width: 1440, height: 900, sentuh: false },
     { nama: 'desktop-1920', width: 1920, height: 1080, sentuh: false },
 ];
 const PERAN_STAF = ['admin', 'manager', 'front_office', 'fnb', 'housekeeping'];
@@ -146,8 +151,10 @@ function ukurHalaman(sentuh) {
             && !el.closest('p, li > p, [data-sentuh-lewati]') && terlihat(el) && !el.closest('[aria-hidden=true]'))
             // Di luar layar (laci tertutup) tidak dihitung
             .filter((el) => { const r = el.getBoundingClientRect(); return r.right > 0 && r.left < cw && (r.width < 44 || r.height < 44); })
+            // Kontrol di dalam label yang sudah ≥ 44px (sakelar, centang berlabel): ketukan pada label diteruskan ke kontrolnya
+            .filter((el) => { const l = el.parentElement?.closest('label'); if (!l) return true; const r = l.getBoundingClientRect(); return r.width < 44 || r.height < 44; })
             .map((el) => { const r = el.getBoundingClientRect(); return `${nama(el)} ${Math.round(r.width)}×${Math.round(r.height)}`; });
-        isianKecil = semua.filter((el) => el.matches('input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=range]), select, textarea') && terlihat(el))
+        isianKecil = semua.filter((el) => el.matches('input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=range]):not([type=file]), select, textarea') && terlihat(el))
             .filter((el) => parseFloat(getComputedStyle(el).fontSize) < 16).map((el) => `${nama(el)} ${getComputedStyle(el).fontSize}`);
     }
     const viewport = document.querySelector('meta[name=viewport]')?.content ?? '';

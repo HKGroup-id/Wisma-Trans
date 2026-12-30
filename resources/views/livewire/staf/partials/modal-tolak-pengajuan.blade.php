@@ -91,7 +91,7 @@
                         ['Jumlah tamu', $peserta ? $peserta.' orang' : '—'],
                     ] as [$label, $nilai])
                         <div @class(['min-w-0', 'col-span-2 sm:col-span-1' => $loop->first])>
-                            <dt class="text-[10px] font-bold uppercase tracking-[.08em] text-ink-500">{{ $label }}</dt>
+                            <dt class="text-[10.5px] font-bold uppercase tracking-[.08em] text-ink-500 sm:text-[10px]">{{ $label }}</dt>
                             <dd @class(['m-0 mt-0.5 text-[13px] font-bold tabular-nums text-ink-900', 'sm:whitespace-nowrap' => $loop->first])>{{ $nilai }}</dd>
                         </div>
                     @endforeach

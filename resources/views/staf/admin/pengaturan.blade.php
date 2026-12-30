@@ -64,7 +64,7 @@
                     @foreach ($bagian as $id => $judul)
                         <li>
                             <a href="#{{ $id }}" @click.prevent="gulir('{{ $id }}')"
-                               class="flex min-h-10 items-center gap-2.5 rounded-xl border px-3 text-[13.5px] hover:no-underline"
+                               class="flex min-h-10 pointer-coarse:min-h-11 items-center gap-2.5 rounded-xl border px-3 text-[13.5px] hover:no-underline"
                                :class="aktif === '{{ $id }}' ? 'border-[#EEE6DA] bg-white font-medium text-[#2B211A]' : 'border-transparent text-[#8C7764] hover:text-[#2B211A]'"
                                :aria-current="aktif === '{{ $id }}' && 'true'">
                                 <span class="h-1.5 w-1.5 flex-none rounded-full" :class="aktif === '{{ $id }}' ? 'bg-clay-500' : 'bg-transparent'" aria-hidden="true"></span>

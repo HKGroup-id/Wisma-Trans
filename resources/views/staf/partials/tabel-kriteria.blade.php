@@ -8,7 +8,7 @@
     ];
     $totalBobot = collect($kriteria)->sum(fn ($k) => (float) ($bobot[$k->id] ?? 0));
 @endphp
-    <div class="wt-card overflow-x-auto">
+    <div class="wt-card @container overflow-x-auto">
         <table class="w-full min-w-[820px] table-fixed border-collapse">
             <colgroup>
                 <col class="w-[84px]">
@@ -57,7 +57,7 @@
                         <td class="wt-td pt-[14px] leading-relaxed text-ink-500">{{ $k->description ?: '—' }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="5" class="wt-td py-10 text-center text-sm text-ink-500">Data kriteria belum ada di basis data.</td></tr>
+                    <x-staf.baris-kosong kolom="5" jarak="py-10">Data kriteria belum ada di basis data.</x-staf.baris-kosong>
                 @endforelse
             </tbody>
             @if (collect($kriteria)->isNotEmpty() && $totalBobot > 0)

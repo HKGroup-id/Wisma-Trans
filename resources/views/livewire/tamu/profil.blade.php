@@ -17,7 +17,7 @@
         <aside class="overflow-hidden rounded-xl border border-cream-300 bg-cream-50 shadow-wt-xs lg:sticky lg:top-24">
             <div class="relative isolate bg-brown-900 px-6 pb-14 pt-6 text-cream-50">
                 <div class="pointer-events-none absolute -right-10 -top-12 -z-10 h-40 w-40 rounded-full bg-[radial-gradient(circle,rgba(228,185,143,.3),transparent_70%)]" aria-hidden="true"></div>
-                <div class="font-display text-[10px] font-semibold uppercase tracking-[.26em] text-sand-300">{{ $staf ? 'Staf Wisma Trans' : 'Tamu Wisma Trans' }}</div>
+                <div class="font-display text-[10.5px] font-semibold uppercase tracking-[.26em] sm:text-[10px] text-sand-300">{{ $staf ? 'Staf Wisma Trans' : 'Tamu Wisma Trans' }}</div>
             </div>
             <div class="relative -mt-10 px-6 pb-6">
                 {{-- Avatar: tombol kamera membuka pemilih berkas; berkas langsung diunggah (Livewire) sambil pratinjau tampil di modal --}}
@@ -33,7 +33,7 @@
                      }">
                     <x-avatar :user="$user" :ukuran="80" class="border-4 border-cream-50 shadow-wt-md" />
                     <button type="button" x-ref="kamera" @click="pilih()" aria-label="Ganti foto profil" data-ganti-foto
-                            class="absolute -bottom-0.5 -right-0.5 flex h-8 w-8 items-center justify-center rounded-full border-2 border-cream-50 bg-clay-500 text-cream-50 shadow-wt-xs hover:bg-clay-600">
+                            class="absolute -bottom-0.5 -right-0.5 flex h-8 w-8 pointer-coarse:-bottom-2 pointer-coarse:-right-2 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-full border-2 border-cream-50 bg-clay-500 text-cream-50 shadow-wt-xs hover:bg-clay-600">
                         <x-tamu.ikon nama="kamera" ukuran="15" />
                     </button>
                     <input type="file" x-ref="berkas" wire:model="foto" accept="image/jpeg,image/png,image/webp" class="sr-only" tabindex="-1" aria-hidden="true" @change="dipilih($event)">
@@ -76,7 +76,7 @@
                             </div>
                         @endforeach
                     </div>
-                    <a href="{{ route('pesanan') }}" class="wt-btn-outline mt-3 h-10 w-full text-xs tracking-[.08em]">Lihat pesanan saya</a>
+                    <a href="{{ route('pesanan') }}" class="wt-btn-outline mt-3 h-10 w-full text-[13px] tracking-[.08em] sm:text-xs">Lihat pesanan saya</a>
                 @endif
             </div>
         </aside>
@@ -127,7 +127,7 @@
                     @endif
 
                     <div class="flex justify-end sm:col-span-2">
-                        <button type="submit" class="wt-btn-primary h-11 px-7 text-xs tracking-[.12em]">Simpan data diri</button>
+                        <button type="submit" class="wt-btn-primary h-11 px-7 text-[13px] tracking-[.12em] sm:text-xs">Simpan data diri</button>
                     </div>
                 </form>
             </section>
@@ -163,7 +163,7 @@
                                 </div>
                             </div>
                             <button type="button" @click="$dispatch('buka-modal', { id: 'modal-sandi', asal: $el })" aria-haspopup="dialog"
-                                    class="inline-flex h-10 w-full flex-none items-center justify-center whitespace-nowrap rounded-lg border border-cream-400 bg-cream-50 px-4 text-[13px] font-semibold text-brown-800 hover:bg-cream-200 sm:w-auto" data-tombol-sandi>
+                                    class="inline-flex h-10 pointer-coarse:h-11 w-full flex-none items-center justify-center whitespace-nowrap rounded-lg border border-cream-400 bg-cream-50 px-4 text-[13px] font-semibold text-brown-800 hover:bg-cream-200 sm:w-auto" data-tombol-sandi>
                                 {{ $adaSandi ? 'Ubah kata sandi' : 'Atur kata sandi' }}
                             </button>
                         </li>

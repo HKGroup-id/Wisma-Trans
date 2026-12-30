@@ -27,7 +27,7 @@
         <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-lg border border-cream-300 bg-cream-50 px-5 py-3.5 text-sm" data-ringkasan-laundry>
             <span><strong class="font-semibold">{{ $layanan?->name ?? 'Laundry kiloan' }}</strong>
                 <span class="text-ink-500">· {{ $rp($layanan?->price) }}/kg · minimal {{ $minKg }} kg · selesai dalam 24 jam</span></span>
-            <a href="{{ route('laundry') }}" class="text-[13px] font-semibold text-olive-600">Lihat cara pesan</a>
+            <a href="{{ route('laundry') }}" class="wt-sentuh text-[13px] font-semibold text-olive-600">Lihat cara pesan</a>
         </div>
 
         {{-- Formulir --}}
@@ -93,7 +93,7 @@
                                             <div @class(['mt-1 text-xs font-semibold', 'text-[#7A520C]' => $res['tahap'] !== 'menginap', 'text-status-available' => $res['tahap'] === 'menginap'])>{{ $res['status'] }}</div>
                                         </div>
                                         @if ($res['sesi'])
-                                            <button type="button" wire:click="gantiToken" class="flex-none border-0 bg-transparent p-0 text-xs font-semibold text-clay-600 hover:underline" data-ganti-token>Ganti token</button>
+                                            <button type="button" wire:click="gantiToken" class="wt-sentuh flex-none border-0 bg-transparent p-0 text-xs font-semibold text-clay-600 hover:underline" data-ganti-token>Ganti token</button>
                                         @endif
                                     </div>
                                 </div>
@@ -105,7 +105,7 @@
                                         <div class="flex gap-2">
                                             <input id="hp-pemesan" type="tel" inputmode="tel" wire:model="hpPemesan" wire:keydown.enter.prevent="verifikasiHp" maxlength="20" autocomplete="tel" placeholder="08xxxxxxxxxx"
                                                    aria-required="true" @class(['wt-input min-w-0 flex-1', 'is-invalid' => $errors->has('hpPemesan')])>
-                                            <button type="button" wire:click="verifikasiHp" wire:loading.attr="disabled" wire:target="verifikasiHp" class="h-10 flex-none rounded-lg border-0 bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900 disabled:opacity-60">Konfirmasi</button>
+                                            <button type="button" wire:click="verifikasiHp" wire:loading.attr="disabled" wire:target="verifikasiHp" class="h-10 pointer-coarse:h-11 flex-none rounded-lg border-0 bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900 disabled:opacity-60">Konfirmasi</button>
                                         </div>
                                     @error('hpPemesan')<span class="flex text-xs font-medium text-status-dirty" role="alert" data-error data-galat-hp>{{ $message }}</span>@enderror
                                     @if ($res['petunjukHp'])<p class="m-0 text-xs text-ink-500">Nomor pemesan: <span class="tabular-nums">{{ $res['petunjukHp'] }}</span></p>@endif
@@ -151,11 +151,11 @@
                         @foreach ([
                             ['nama', 'Nama', 'text', 'name', 'Nama Anda'],
                             ['hp', 'Nomor WhatsApp', 'tel', 'tel', '08xxxxxxxxxx'],
-                            ['email', 'Email (opsional)', 'email', 'email', 'Untuk bukti pembayaran'],
+                            ['email', 'Email', 'email', 'email', 'Untuk bukti pembayaran'],
                         ] as [$f, $label, $type, $auto, $ph])
                             <label class="block">
-                                <span class="wt-field-label mb-1.5 block">{{ $label }}@if ($f !== 'email') <x-tanda-wajib />@endif</span>
-                                <input type="{{ $type }}" wire:model="{{ $f }}" autocomplete="{{ $auto }}" placeholder="{{ $ph }}" @if ($f !== 'email') aria-required="true" @endif class="wt-input h-11 {{ $galat($f) }}">
+                                <span class="wt-field-label mb-1.5 block">{{ $label }} <x-tanda-wajib /></span>
+                                <input type="{{ $type }}" wire:model="{{ $f }}" autocomplete="{{ $auto }}" placeholder="{{ $ph }}" aria-required="true" class="wt-input h-11 {{ $galat($f) }}">
                                 @error($f)<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</span>@enderror
                                 @if ($f === 'email')<span class="mt-1.5 block text-xs leading-snug text-ink-500" data-bantuan-email>Bukti pemesanan dan tagihan kami kirim ke email ini.</span>@endif
                             </label>
@@ -219,13 +219,13 @@
                                 <div class="truncate whitespace-nowrap font-display text-[15px] font-extrabold leading-[22px] tabular-nums text-clay-600" data-total-perkiraan>
                                     Perkiraan biaya <span x-text="sah ? rp(ditagih * harga) : '–'">{{ $perkiraanAwal ? $rp($perkiraanAwal['subtotal']) : '–' }}</span>
                                 </div>
-                                <span class="group relative flex-none">
-                                    <button type="button" class="flex h-6 w-6 items-center justify-center rounded-full border-0 bg-transparent p-0 text-ink-500 hover:text-clay-600 focus-visible:ring-2 focus-visible:ring-clay-500"
+                                <span class="group relative flex-none" x-data="{ buka: false }" @click.outside="buka = false" @keydown.escape="buka = false">
+                                    <button type="button" @click="buka = ! buka" :aria-expanded="buka" class="flex h-6 w-6 pointer-coarse:-m-2.5 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-full border-0 bg-transparent p-0 text-ink-500 hover:text-clay-600 focus-visible:ring-2 focus-visible:ring-clay-500"
                                             aria-label="Ini hanya perkiraan. Tagihan akhir mengikuti hasil timbang." data-info-perkiraan>
                                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
                                     </button>
                                     {{-- hidden group-hover:block: tooltip tersembunyi tidak ikut melebarkan halaman; tampil saat disentuh/fokus di ponsel --}}
-                                    <span role="tooltip" class="absolute bottom-full right-0 z-10 mb-1.5 hidden w-[210px] rounded-md bg-brown-900 px-3 py-2 text-[11px] leading-snug text-cream-50 shadow-wt-xs group-hover:block group-focus-within:block">Ini hanya perkiraan. Tagihan akhir mengikuti hasil timbang.</span>
+                                    <span role="tooltip" class="absolute bottom-full right-0 z-10 mb-1.5 hidden w-[210px] rounded-md bg-brown-900 px-3 py-2 text-[11px] leading-snug text-cream-50 shadow-wt-xs group-hover:block group-focus-within:block" :class="buka && '!block'">Ini hanya perkiraan. Tagihan akhir mengikuti hasil timbang.</span>
                                 </span>
                             </div>
                         </div>

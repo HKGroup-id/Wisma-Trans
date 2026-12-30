@@ -40,7 +40,7 @@
 
     <x-staf.toolbar tambah="Tambah jadwal" cari="Cari fasilitas, area, atau vendor" />
 
-    <div class="wt-card overflow-x-auto">
+    <div class="wt-card @container overflow-x-auto">
         <table class="w-full min-w-[980px] border-collapse">
             <thead>
                 <tr>
@@ -58,7 +58,7 @@
                 @foreach ($jadwal->values() as $i => $j)
                     @php $penanda = $j->penanda(); $unit = $jumlahUnit[$j->facility_id.'|'.$j->area_label] ?? 0; @endphp
                     <tr x-show="cocok(baris[{{ $i }}])" @class(['hover:bg-row-hover', 'opacity-55' => ! $j->is_active, 'bg-[rgba(212,81,74,.04)]' => $j->is_active && $penanda === 'lewat'])>
-                        <td class="wt-td font-semibold"><a href="{{ route('staf.maintenance.riwayat', ['cari' => $j->area_label, 'jenis' => 'preventive']) }}" class="text-ink-900 hover:text-clay-600" title="Riwayat perawatan rutin {{ $j->facility->name }} {{ $j->area_label }}">{{ $j->facility->name }}</a><div class="text-[11px] font-normal text-ink-500">{{ $unit }} unit tercakup</div></td>
+                        <td class="wt-td font-semibold"><a href="{{ route('staf.maintenance.riwayat', ['cari' => $j->area_label, 'jenis' => 'preventive']) }}" class="text-ink-900 pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:items-center hover:text-clay-600" title="Riwayat perawatan rutin {{ $j->facility->name }} {{ $j->area_label }}">{{ $j->facility->name }}</a><div class="text-[11px] font-normal text-ink-500">{{ $unit }} unit tercakup</div></td>
                         <td class="wt-td whitespace-nowrap">{{ $j->area_label }}</td>
                         <td class="wt-td whitespace-nowrap">Tiap {{ $j->interval_months }} bulan</td>
                         <td class="wt-td whitespace-nowrap text-ink-500">{{ $j->last_maintenance_date?->translatedFormat('d M Y') ?? 'Belum pernah' }}</td>
@@ -83,7 +83,7 @@
                         </td>
                     </tr>
                 @endforeach
-                <tr x-show="jumlah === 0" x-cloak><td colspan="8" class="wt-td py-10 text-center text-sm text-ink-500">Tidak ada jadwal yang cocok.</td></tr>
+                <x-staf.baris-kosong kolom="8" jarak="py-10" x-show="jumlah === 0" x-cloak>Tidak ada jadwal yang cocok.</x-staf.baris-kosong>
             </tbody>
         </table>
     </div>

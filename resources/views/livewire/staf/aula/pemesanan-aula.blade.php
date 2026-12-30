@@ -247,7 +247,7 @@
                         <button type="button" wire:click="resetSaringan" x-on:click="$root.querySelector('[data-rentang-tanggal]')?._x_dataStack?.[0]?.fp?.clear()" class="border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-600 hover:underline" data-reset-saringan>Reset</button>
                     @endif
                 </div>
-                <div class="overflow-x-auto rounded-2xl border border-cream-300 bg-cream-50 shadow-[0_1px_3px_rgba(62,42,28,.07)]">
+                <div class="@container overflow-x-auto rounded-2xl border border-cream-300 bg-cream-50 shadow-[0_1px_3px_rgba(62,42,28,.07)]">
                     <table class="w-full min-w-[820px] border-collapse">
                         <thead>
                             <tr>
@@ -283,7 +283,7 @@
                                     </td>
                                 </tr>
                             @empty
-                                <tr><td colspan="5" class="wt-td py-10 text-center text-sm text-ink-500">Tidak ada pemesanan{{ $adaSaringan ? ' yang cocok dengan saringan' : ' di riwayat' }}.</td></tr>
+                                <x-staf.baris-kosong kolom="5" jarak="py-10">Tidak ada pemesanan{{ $adaSaringan ? ' yang cocok dengan saringan' : ' di riwayat' }}.</x-staf.baris-kosong>
                             @endforelse
                         </tbody>
                     </table>

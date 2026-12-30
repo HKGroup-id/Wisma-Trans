@@ -87,7 +87,7 @@
      {{ $attributes->merge(['class' => 'min-w-0']) }} data-tanggal-lahir>
     <div class="flex items-baseline justify-between gap-2">
         <span id="label-lahir" class="wt-field-label">Tanggal lahir <span class="font-normal normal-case tracking-normal text-ink-500">(opsional)</span></span>
-        <button type="button" x-show="adaIsi" x-cloak @click="kosongkan()" class="border-0 bg-transparent p-0 text-xs text-ink-500 underline underline-offset-2 hover:text-clay-600" data-kosongkan-lahir>Kosongkan</button>
+        <button type="button" x-show="adaIsi" x-cloak @click="kosongkan()" class="wt-sentuh pointer-coarse:-my-3 border-0 bg-transparent p-0 text-[13px] text-ink-500 underline sm:text-xs underline-offset-2 hover:text-clay-600" data-kosongkan-lahir>Kosongkan</button>
     </div>
 
     <div class="relative grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1.2fr)] gap-2" role="group" aria-labelledby="label-lahir">

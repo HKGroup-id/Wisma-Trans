@@ -449,7 +449,7 @@
                 @endforeach
             </div>
         @endif
-        <a href="{{ route('staf.reservasi', ['status' => 'checked_in']) }}" class="ml-auto whitespace-nowrap text-[13px] text-ink-500 hover:text-ink-900" data-sudah-checkin>
+        <a href="{{ route('staf.reservasi', ['status' => 'checked_in']) }}" class="wt-sentuh ml-auto whitespace-nowrap text-[13px] text-ink-500 hover:text-ink-900" data-sudah-checkin>
             Sudah check-in hari ini: <span class="font-bold tabular-nums text-ink-900">{{ $sudahMasuk }}</span>
         </a>
     </div>

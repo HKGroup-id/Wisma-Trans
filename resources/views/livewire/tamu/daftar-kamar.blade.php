@@ -18,9 +18,9 @@
      @resize.window.debounce.150ms="lebar = window.innerWidth">
 
     {{-- Kepala halaman --}}
-    <section class="relative isolate overflow-hidden bg-brown-900">
+    <section class="relative isolate overflow-hidden bg-brown-900 max-md:h-[340px]">
         {{-- Foto kamar bergantian pelan (crossfade); diam bila pengguna memilih kurangi gerakan --}}
-        <div class="absolute inset-0 -z-10" aria-hidden="true" data-latar-kamar="{{ $latar->count() }}"
+        <div class="absolute inset-0 -z-10 max-md:[&>img.opacity-40]:opacity-100" aria-hidden="true" data-latar-kamar="{{ $latar->count() }}"
              x-data="{ i: 0, n: {{ $latar->count() }} }"
              x-init="if (n > 1 && ! matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => { if (! document.hidden) i = (i + 1) % n }, 6000)">
             @foreach ($latar as $url)
@@ -29,19 +29,55 @@
                      @class(['absolute inset-0 h-full w-full object-cover object-[center_45%] transition-opacity duration-[1500ms] ease-in-out', 'opacity-40' => $loop->first, 'opacity-0' => ! $loop->first])>
             @endforeach
         </div>
-        <div class="absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgba(62,42,28,.94),rgba(62,42,28,.55))]"></div>
-        <div class="wt-container pb-20 pt-10 sm:pb-24 sm:pt-14">
-            <div class="font-display text-[11px] font-semibold uppercase tracking-[.26em] text-sand-300">Menginap di Wisma Trans</div>
-            <h1 class="mb-0 mt-3 font-display text-[30px] font-extrabold uppercase leading-tight tracking-[.04em] text-cream-50 sm:text-[40px]">Pilih kamar</h1>
-            <p class="mb-0 mt-2 max-w-[560px] text-[15px] text-[rgba(242,235,220,.82)]">
+        <div class="absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgba(62,42,28,.94),rgba(62,42,28,.55))] max-md:bg-[linear-gradient(180deg,rgba(62,42,28,.25),rgba(62,42,28,.55)_45%,rgba(62,42,28,.96))]"></div>
+        <div class="wt-container pb-16 pt-7 sm:pb-24 sm:pt-14 max-md:flex max-md:h-full max-md:flex-col max-md:justify-end max-md:!pb-[74px] max-md:!pt-0">
+            <div class="font-display text-[11px] font-semibold uppercase tracking-[.26em] text-sand-300 max-md:flex max-md:items-center max-md:gap-2.5"><span class="h-px w-7 flex-none bg-sand-300 md:hidden" aria-hidden="true"></span>Menginap di Wisma Trans</div>
+            <h1 class="mb-0 mt-3 font-display text-[30px] font-extrabold uppercase leading-tight tracking-[.04em] text-cream-50 max-sm:text-[28px] sm:text-[40px] max-md:!text-[34px] max-md:!leading-[1.05] max-sm:!text-[30px]">Pilih kamar</h1>
+            <p class="mb-0 mt-2 max-w-[560px] text-[13.5px] text-[rgba(242,235,220,.82)] max-md:hidden sm:text-[15px]">
                 {{ $tipe->count() }} tipe, {{ $jumlahKamar }} kamar. Check-in mulai {{ $ketentuan['checkIn'] }}, check-out paling lambat {{ $ketentuan['checkOut'] }} WITA.
             </p>
+            {{-- HP: info yang sama sebagai pil --}}
+            <ul class="m-0 mt-3.5 flex list-none flex-wrap gap-1.5 p-0 md:hidden" data-info-kepala-hp>
+                @foreach (["{$tipe->count()} tipe · {$jumlahKamar} kamar", 'Check-in '.$ketentuan['checkIn'], 'Check-out '.$ketentuan['checkOut'].' WITA'] as $pil)
+                    <li class="inline-flex h-7 items-center whitespace-nowrap rounded-full border border-cream-150/20 bg-cream-50/10 px-3 text-xs font-semibold text-cream-50">{{ $pil }}</li>
+                @endforeach
+            </ul>
         </div>
     </section>
 
     {{-- Pencarian --}}
-    <div class="wt-container relative z-30 -mt-12" x-ref="kotakCari">
-        <form @submit.prevent="cek()" novalidate class="flex flex-wrap items-stretch rounded-md border border-cream-300 bg-cream-50 p-2 shadow-wt-lg" data-form-cari>
+    @php
+        // Bilah cari ringkas HP: teks awal dari server (tanggal bawaan hari ini sampai besok), lalu diperbarui Alpine
+        $hpMasuk = $cari->masuk ?? today();
+        $hpKeluar = $cari->keluar ?? today()->addDay();
+        $hpRentang = $hpMasuk->isSameMonth($hpKeluar) ? $hpMasuk->day.'–'.$hpKeluar->translatedFormat('j M') : $hpMasuk->translatedFormat('j M').' – '.$hpKeluar->translatedFormat('j M');
+        $hpHari = $hpMasuk->translatedFormat('D').'–'.$hpKeluar->translatedFormat('D').' · '.(int) $hpMasuk->diffInDays($hpKeluar).' malam';
+        $hpDewasa = collect($susunanTamu)->sum('dewasa');
+        $hpAnak = collect($susunanTamu)->sum('anak');
+    @endphp
+    <div class="wt-container relative z-30 -mt-12 max-md:-mt-[52px]" x-ref="kotakCari">
+        {{-- HP: satu bilah ringkas; mengetuk kolom membuka form lengkap (cariTerbuka) dengan kalender atau panel tamu yang sama --}}
+        <div x-show="! cariTerbuka" class="flex items-stretch gap-1 rounded-[22px] bg-cream-50 p-2 max-[380px]:gap-0 max-[380px]:p-1.5 shadow-[0_22px_44px_rgba(55,40,28,.22)] md:hidden" data-cari-ringkas>
+            <button type="button" @click="cariTerbuka = true; $nextTick(() => bukaKalender('masuk'))"
+                    class="flex min-w-0 flex-1 flex-col items-start justify-center rounded-2xl border-0 bg-transparent px-3 py-1.5 max-[380px]:px-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sand-300">
+                <span class="wt-micro-label">Tanggal</span>
+                <span class="mt-0.5 max-w-full truncate text-[14.5px] font-bold tabular-nums text-ink-900" x-text="rentangSingkat">{{ $hpRentang }}</span>
+                <span class="max-w-full truncate text-[11.5px] text-ink-500" x-text="hariSingkat">{{ $hpHari }}</span>
+            </button>
+            <span class="my-2 w-px flex-none bg-cream-300" aria-hidden="true"></span>
+            <button type="button" @click="cariTerbuka = true; $nextTick(() => { tutupKalender(); buka = true })"
+                    class="flex min-w-0 flex-1 flex-col items-start justify-center rounded-2xl border-0 bg-transparent px-3 py-1.5 max-[380px]:px-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sand-300">
+                <span class="wt-micro-label">Tamu</span>
+                <span class="mt-0.5 max-w-full truncate text-[14.5px] font-bold text-ink-900" x-text="dewasaSingkat">{{ $hpDewasa }} dewasa</span>
+                <span class="max-w-full truncate text-[11.5px] text-ink-500" x-text="anakKamarSingkat">{{ $hpAnak ? $hpAnak.' anak · ' : '' }}{{ count($susunanTamu) }} kamar</span>
+            </button>
+            <button type="button" @click="cek()" aria-label="Cek ketersediaan" wire:loading.attr="disabled" wire:target="cek"
+                    class="flex h-14 w-14 flex-none items-center justify-center self-center rounded-2xl border-0 bg-clay-500 text-cream-50 hover:bg-clay-600 disabled:cursor-wait disabled:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sand-300">
+                <x-tamu.ikon nama="cari" ukuran="22" wire:loading.remove wire:target="cek" />
+                <span wire:loading wire:target="cek" class="h-5 w-5 animate-spin rounded-full border-2 border-cream-50 border-r-transparent" aria-hidden="true"></span>
+            </button>
+        </div>
+        <form @submit.prevent="cek()" novalidate class="flex flex-wrap items-stretch rounded-md border border-cream-300 bg-cream-50 p-2 shadow-wt-lg max-md:hidden" :class="cariTerbuka && 'max-md:!flex'" data-form-cari>
             <x-tamu.rentang-tanggal class="flex-[2_1_400px]" />
             {{-- Kamar dan tamu: sama seperti di beranda --}}
             <div class="relative min-w-[260px] flex-[1_1_340px] px-5 py-3 md:border-l lg:max-w-[380px] md:border-cream-300" @click.outside="buka = false" @click="kalender = false">
@@ -54,18 +90,41 @@
                 <x-tamu.pilih-tamu />
             </div>
             <div class="flex min-w-[190px] flex-col justify-center py-2 pl-5 pr-2 max-md:w-full max-md:pl-2 md:border-l md:border-cream-300">
-                <button type="submit" wire:loading.attr="disabled" wire:target="cek" class="wt-btn-primary h-[52px] w-full px-6 text-xs tracking-[.1em] disabled:cursor-wait disabled:opacity-80">
+                <button type="submit" wire:loading.attr="disabled" wire:target="cek" class="wt-btn-primary h-[52px] w-full px-6 text-[13px] tracking-[.1em] sm:text-xs disabled:cursor-wait disabled:opacity-80">
                     <span wire:loading.remove wire:target="cek">Cek ketersediaan</span>
                     {{-- Tanpa elipsis supaya tidak terbaca sebagai teks terpotong; ikon berputar menandakan sedang memuat --}}
                     <span wire:loading.flex wire:target="cek" class="hidden items-center gap-2.5" role="status">
                         <span class="h-4 w-4 flex-none animate-spin rounded-full border-2 border-cream-50 border-r-transparent" aria-hidden="true"></span>Mengecek
                     </span>
                 </button>
+                {{-- HP: tutup form lengkap tanpa mengecek, kembali ke bilah ringkas --}}
+                <button type="button" @click="tutupKalender(); buka = false; cariTerbuka = false" class="mt-1 min-h-11 border-0 bg-transparent text-[13px] font-semibold text-ink-500 hover:text-ink-900 md:hidden">Tutup</button>
             </div>
         </form>
     </div>
 
-    <div class="wt-container pb-16 pt-6 sm:pt-8">
+    @if ($cari->aktif())
+        @php
+            [$m, $kl] = [$cari->masuk, $cari->keluar];
+            $rentangSingkat = $m->isSameMonth($kl) ? $m->day.'–'.$kl->translatedFormat('j M') : $m->translatedFormat('j M').' – '.$kl->translatedFormat('j M');
+        @endphp
+        <div class="sticky top-16 z-30 h-0 sm:hidden"
+             x-data="{ lewat: false }"
+             x-init="(() => { const a = $el.previousElementSibling; if (a) new IntersectionObserver(([e]) => { lewat = ! e.isIntersecting && e.boundingClientRect.top < 64 }, { rootMargin: '-64px 0px 0px 0px' }).observe(a) })()">
+            <div x-show="lewat" x-cloak :inert="! lewat"
+                 x-transition:enter="transition duration-200 ease-out motion-reduce:transition-none" x-transition:enter-start="-translate-y-2 opacity-0" x-transition:enter-end="translate-y-0 opacity-100"
+                 class="absolute inset-x-0 top-0 flex items-center gap-3 border-b border-cream-300 bg-cream-50 px-4 py-2 shadow-wt-xs" data-ringkasan-cari>
+                <x-tamu.ikon nama="kalender" ukuran="18" class="flex-none text-clay-600" />
+                <div class="min-w-0 flex-1 leading-tight">
+                    <div class="truncate text-[13px] font-bold text-ink-900">{{ $rentangSingkat }} · {{ $cari->malam() }} malam</div>
+                    <div class="truncate text-[11.5px] text-ink-500">{{ PilihanKamar::teksPencarian($susunanTamu) }}</div>
+                </div>
+                <button type="button" @click="ubahTanggal()" class="h-9 flex-none rounded border border-cream-400 bg-cream-50 px-3.5 text-xs font-semibold text-brown-800 hover:bg-cream-200">Ubah</button>
+            </div>
+        </div>
+    @endif
+
+    <div class="wt-container pb-16 pt-6 sm:pt-8 max-md:!pt-[34px]">
         @if ($cari->galat)
             <div class="mb-5 flex items-start gap-3 rounded-md border border-[rgba(212,81,74,.35)] bg-[rgba(212,81,74,.06)] px-4 py-3 text-sm text-ink-900" role="alert">
                 <x-tamu.ikon nama="info" ukuran="18" class="mt-0.5 text-status-dirty" />
@@ -82,9 +141,12 @@
 
         {{-- Judul hasil --}}
         <div class="mb-5 flex flex-wrap items-end justify-between gap-2">
-            <div>
-                <h2 class="m-0 font-display text-lg font-extrabold uppercase tracking-[.04em]">{{ $cari->aktif() ? 'Ketersediaan kamar' : 'Tipe kamar' }}</h2>
-                <p class="mb-0 mt-1 text-sm text-ink-500">
+            <div class="max-md:w-full">
+                <div class="max-md:flex max-md:items-baseline max-md:justify-between max-md:gap-3">
+                    <h2 class="m-0 font-display text-lg font-extrabold uppercase tracking-[.04em] max-md:text-[22px] max-md:normal-case max-md:tracking-normal">{{ $cari->aktif() ? 'Ketersediaan kamar' : 'Tipe kamar' }}</h2>
+                    <span class="flex-none text-xs font-semibold text-ink-500 md:hidden">{{ $tipe->count() }} tipe</span>
+                </div>
+                <p class="mb-0 mt-1 text-sm text-ink-500 max-md:text-[13px]">
                     @if ($cari->aktif())
                         {{ $cari->masuk->translatedFormat('D, j M') }} – {{ $cari->keluar->translatedFormat('D, j M Y') }} · {{ $cari->malam() }} malam · {{ PilihanKamar::teksPencarian($susunanTamu) }}
                     @else
@@ -193,13 +255,18 @@
              Sisanya urut termurah, habis di bawah. Semua tipe tampil normal walau tidak muat semua tamu dalam 1 kamar (tamu bisa
              memesan beberapa kamar; kecukupan diperiksa di bar pilihan dan halaman pemesan). Kartu habis cukup bertanda teks:
              lencana netral di atas judul, tombol "Penuh", dan kasur habis tercoret. --}}
-        <div wire:loading.remove wire:target="cek" class="flex flex-col gap-5">
+        <div wire:loading.remove wire:target="cek" class="flex flex-col gap-5 max-md:gap-[22px]">
             @forelse ($tipe as $t)
                 @php
                     $urlDetail = route('kamar.tipe', ['kode' => Str::lower($t->code)] + $queryCari);
                     $fasilitas = $t->facilities;
                     $cocokSusunan = $penanda && $penanda['id'] === $t->id;
                     $redup = $t->habis;
+                    // HP: baris di atas foto (kapasitas dan luas) dan baris sorotan + fasilitas utama
+                    $luasHp = $t->luasTeks();
+                    $sorotanHp = $t->keunggulan();
+                    $fasilitasHp = $fasilitas->take(3)->pluck('name');
+                    $lebihHp = max(0, $fasilitas->count() - 3);
                 @endphp
                 {{-- Seluruh kartu menuju halaman detail (seperti foto, judul, dan "Lihat detail"). Klik pada tautan/tombol di dalamnya
                      tetap menjalankan aksinya sendiri; teks yang sedang diblok tidak memicu pindah halaman; Ctrl/Cmd+klik membuka tab baru.
@@ -209,25 +276,36 @@
                          @click="if (! $event.target.closest('a, button, input, select, textarea, label') && ! String(window.getSelection()).trim()) { ($event.ctrlKey || $event.metaKey) ? window.open($el.dataset.kartuTautan, '_blank') : (window.location.href = $el.dataset.kartuTautan) }"
                          @if ($cocokSusunan) data-cocok-susunan @endif
                          @class(['group/kartu relative grid cursor-pointer overflow-hidden rounded-lg bg-cream-50 shadow-wt-xs transition-shadow duration-200 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]',
+                             'max-md:rounded-[26px] max-md:!border-0 max-md:shadow-[0_14px_34px_rgba(55,40,28,.10)]',
                              'border-2 border-[#1F9D36]' => $cocokSusunan, 'border border-cream-300' => ! $cocokSusunan, 'hover:shadow-wt-lg' => ! $redup])>
-                    <x-tamu.galeri :tipe="$t" :tautan="$urlDetail" zoom class="aspect-[16/10] lg:aspect-auto lg:min-h-[260px]" />
+                    {{-- HP: foto 270px, nama dan kapasitas di atas foto, titik foto di kanan bawah (maks. 5) --}}
+                    <x-tamu.galeri :tipe="$t" :tautan="$urlDetail" zoom titik-hp="5" class="aspect-[16/10] lg:aspect-auto lg:min-h-[260px] max-md:aspect-auto max-md:h-[270px]">
+                        <span class="pointer-events-none absolute inset-0 flex flex-col justify-end bg-[linear-gradient(180deg,rgba(30,20,14,0)_38%,rgba(30,20,14,.85))] px-[18px] pb-3.5 pr-24 md:hidden" aria-hidden="true">
+                            <span class="font-display text-[21px] font-extrabold uppercase leading-tight text-cream-50">{{ $t->name }}</span>
+                            <span class="mt-1 text-[12.5px] leading-snug text-cream-150/85">Maks. {{ \App\Models\RoomType::totalBatas($t->kapasitas) }} orang · maks. {{ $t->kapasitas['dewasa'] }} dewasa{{ $luasHp ? ' · '.$luasHp : '' }}</span>
+                        </span>
+                    </x-tamu.galeri>
 
-                    <div class="flex min-w-0 flex-col p-5 sm:p-6 lg:flex-row lg:gap-7">
-                        <div class="min-w-0 flex-1">
+                    <div class="flex min-w-0 flex-col p-5 sm:p-6 lg:flex-row lg:gap-7 max-md:!px-[18px] max-md:!pb-[18px] max-md:!pt-4">
+                        <div class="min-w-0 flex-1 max-md:contents">
                             @if ($redup)
-                                <span class="mb-2 inline-flex rounded-full border border-cream-300 bg-cream-100 px-2.5 py-1 text-[11px] font-semibold text-ink-500" data-lencana-tidak-tersedia>Habis di tanggal ini</span>
+                                <span class="mb-2 inline-flex rounded-full border border-cream-300 bg-cream-100 px-2.5 py-1 text-[11px] font-semibold text-ink-500 max-md:self-start" data-lencana-tidak-tersedia>Habis di tanggal ini</span>
                             @endif
                             @if ($cocokSusunan)
-                                <span class="mb-2 inline-flex rounded-full bg-[#1F9D36] px-3 py-1 text-[13px] font-semibold text-white" data-penanda-cocok>{{ $penanda['teks'] }}</span>
+                                {{-- HP: label biru di kiri atas foto --}}
+                                <span class="mb-2 inline-flex rounded-full bg-[#1F9D36] px-3 py-1 text-[13px] font-semibold text-white max-md:absolute max-md:left-3 max-md:top-3 max-md:z-[2] max-md:m-0 max-md:max-w-[calc(100%-24px)] max-md:bg-aksen-700 max-md:text-xs max-md:leading-snug" data-penanda-cocok>{{ $penanda['teks'] }}</span>
                             @endif
-                            <h3 class="m-0 font-display text-lg font-extrabold uppercase leading-snug tracking-[.04em]">
-                                <a href="{{ $urlDetail }}" class="text-ink-900 hover:text-clay-600 hover:no-underline">{{ $t->name }}</a>
+                            <h3 class="m-0 font-display text-lg font-extrabold uppercase leading-snug tracking-[.04em] max-md:sr-only">
+                                <a href="{{ $urlDetail }}" class="text-ink-900 pointer-coarse:py-3 hover:text-clay-600 hover:no-underline">{{ $t->name }}</a>
                             </h3>
                             {{-- Hanya paragraf pertama; deskripsi lengkap di bawah judul halaman detail --}}
                             @if ($singkat = $t->deskripsiSingkat())
-                                <p class="mb-0 mt-1.5 line-clamp-3 text-sm leading-relaxed text-ink-500">{{ $singkat }}</p>
+                                <p class="mb-0 mt-1.5 line-clamp-3 text-sm leading-relaxed text-ink-500 max-md:order-2 max-md:mt-2.5 max-md:line-clamp-2 max-md:text-[13px] max-md:leading-normal">{{ $singkat }}</p>
                             @endif
-                            <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-ink-900">
+                            @if ($sorotanHp || $fasilitasHp->isNotEmpty())
+                                <p class="m-0 mt-2 line-clamp-2 text-[12.5px] leading-snug text-ink-500 md:hidden max-md:order-3" data-sorotan-hp>@foreach ($sorotanHp as $sorot)<span class="font-semibold text-ink-900">{{ $sorot }}</span>@if (! $loop->last || $fasilitasHp->isNotEmpty()) · @endif @endforeach{{ $fasilitasHp->join(' · ') }}@if ($lebihHp) +{{ $lebihHp }}@endif</p>
+                            @endif
+                            <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-ink-900 max-md:hidden">
                                 <span class="inline-flex items-center gap-1.5"><x-tamu.ikon nama="orang" ukuran="16" class="text-clay-600" />Maks. {{ \App\Models\RoomType::teksBatas($t->kapasitas) }}</span>
                                 @if ($t->barisKasur)
                                     <span class="inline-flex items-center gap-1.5"><x-tamu.ikon nama="kasur" ukuran="16" class="text-clay-600" />{{ count($t->barisKasur) }} pilihan kasur</span>
@@ -237,7 +315,7 @@
                                 @endif
                             </div>
                             @if ($fasilitas->isNotEmpty())
-                                <div class="mt-3.5 flex flex-wrap gap-1.5">
+                                <div class="mt-3.5 flex flex-wrap gap-1.5 max-md:hidden">
                                     @foreach ($fasilitas->take(4) as $f)
                                         <span class="inline-flex items-center gap-1.5 rounded-full border border-cream-300 bg-cream-100 px-2.5 py-1 text-xs text-ink-900">
                                             <x-tamu.ikon :fasilitas="$f->name" ukuran="14" class="text-clay-600" />{{ $f->name }}
@@ -248,52 +326,63 @@
                                     @endif
                                 </div>
                             @endif
-                            <x-tamu.keunggulan :tipe="$t" class="mt-3.5" />
+                            <x-tamu.keunggulan :tipe="$t" class="mt-3.5 max-md:hidden" />
                         </div>
 
                         {{-- Harga, jenis kasur (Tinggal 1-2 / Habis setelah tanggal dipilih), satu tombol utama, tautan detail --}}
-                        <div class="mt-5 flex flex-col border-t border-cream-300 pt-4 lg:mt-0 lg:w-[236px] lg:flex-none lg:border-l lg:border-t-0 lg:pl-7 lg:pt-0">
-                            <span class="wt-micro-label">Mulai dari</span>
-                            <div class="mt-1 flex items-baseline gap-1.5">
-                                <span @class(['font-display text-[24px] font-extrabold leading-tight tabular-nums', 'text-ink-500' => $redup, 'text-clay-600' => ! $redup])>{{ $rp($t->base_price) }}</span>
+                        <div class="mt-5 flex flex-col border-t border-cream-300 pt-4 lg:mt-0 lg:w-[236px] lg:flex-none lg:border-l lg:border-t-0 lg:pl-7 lg:pt-0 max-md:contents">
+                            <span class="wt-micro-label max-md:hidden">Mulai dari</span>
+                            <div class="mt-1 flex items-baseline gap-1.5 max-md:order-1 max-md:mt-0">
+                                <span class="text-[11.5px] text-ink-500 md:hidden">Mulai dari</span>
+                                <span @class(['font-display text-[24px] font-extrabold leading-tight tabular-nums max-md:text-[22px]', 'text-ink-500' => $redup, 'text-clay-600' => ! $redup])>{{ $rp($t->base_price) }}</span>
                                 <span class="text-xs text-ink-500">/ malam</span>
                             </div>
                             @if ($t->diKeranjang > 0)
-                                <span class="mt-1 text-xs font-semibold text-clay-600" data-di-keranjang>{{ $t->diKeranjang }} kamar di keranjang · {{ $rp((float) $t->base_price * $t->diKeranjang * max(1, $cari->malam())) }}</span>
+                                <span class="mt-1 text-xs font-semibold text-clay-600 max-md:order-1" data-di-keranjang>{{ $t->diKeranjang }} kamar di keranjang · {{ $rp((float) $t->base_price * $t->diKeranjang * max(1, $cari->malam())) }}</span>
                             @endif
 
-                            <ul class="m-0 mt-3.5 flex list-none flex-col gap-2 border-t border-cream-300 p-0 pt-3.5 text-[13px]" data-kasur-kartu>
+                            @if ($t->barisKasur)
+                                <span class="mt-4 font-display text-[10.5px] font-bold uppercase tracking-[.18em] sm:text-[9px] text-ink-500 md:hidden max-md:order-4">{{ count($t->barisKasur) }} pilihan kasur</span>
+                            @endif
+                            {{-- HP: pil jenis kasur; setelah tanggal dipilih bertitik hijau (tersedia), merah + sisa (tinggal 1-2), abu dan tercoret (habis) --}}
+                            <ul class="m-0 mt-3.5 flex list-none flex-col gap-2 border-t border-cream-300 p-0 pt-3.5 text-[13px] max-md:order-4 max-md:mt-2 max-md:flex-row max-md:flex-wrap max-md:gap-1.5 max-md:border-t-0 max-md:pt-0" data-kasur-kartu>
                                 @foreach ($t->barisKasur as $k)
                                     @php $kasurRedup = $k['sisa'] === 0; @endphp
-                                    <li class="flex items-start gap-2" data-kasur="{{ $k['kode'] }}" data-cocok="{{ $k['cocok'] }}">
-                                        <x-tamu.ikon nama="kasur" ukuran="14" @class(['mt-0.5 flex-none', 'text-clay-600' => ! $kasurRedup, 'text-ink-500 opacity-60' => $kasurRedup]) />
-                                        <span class="min-w-0 flex-1">
+                                    <li class="flex items-start gap-2 max-md:h-[34px] max-md:items-center max-md:gap-1.5 max-md:rounded-full max-md:border max-md:border-cream-300 max-md:bg-cream-50 max-md:px-3 max-md:text-[12.5px] max-md:font-semibold" data-kasur="{{ $k['kode'] }}" data-cocok="{{ $k['cocok'] }}">
+                                        <x-tamu.ikon nama="kasur" ukuran="14" @class(['mt-0.5 flex-none max-md:hidden', 'text-clay-600' => ! $kasurRedup, 'text-ink-500 opacity-60' => $kasurRedup]) />
+                                        @if ($k['sisa'] !== null)
+                                            <span @class(['h-1.5 w-1.5 flex-none rounded-full md:hidden', 'bg-ink-500' => $kasurRedup, 'bg-[#B4483C]' => ! $kasurRedup && $k['sisa'] <= 2, 'bg-status-available' => $k['sisa'] > 2]) aria-hidden="true"></span>
+                                        @endif
+                                        <span class="min-w-0 flex-1 max-md:flex-none">
                                             <span @class(['block truncate', 'text-ink-900' => ! $kasurRedup, 'text-ink-500 line-through opacity-60' => $kasurRedup])>{{ $k['nama'] }}</span>
                                             @if ($k['cocok'] === \App\Models\RoomType::MUAT_EXTRA && ! $kasurRedup)
-                                                <span class="block whitespace-nowrap text-[11px] leading-tight text-ink-500" data-perlu-extra>perlu extra bed</span>
+                                                <span class="block whitespace-nowrap text-[11px] leading-tight text-ink-500 max-md:hidden" data-perlu-extra>perlu extra bed</span>
                                             @endif
                                         </span>
                                         @if ($k['sisa'] === 0)
-                                            <span class="flex-none text-xs text-ink-500 line-through opacity-60" data-sisa-kasur="0">Habis</span>
+                                            <span class="flex-none text-xs text-ink-500 line-through opacity-60 max-md:sr-only" data-sisa-kasur="0">Habis</span>
                                         @elseif ($k['sisa'] !== null && $k['sisa'] <= 2)
                                             {{-- Angka sisa hanya bila tinggal 1-2 --}}
-                                            <span class="flex-none text-xs font-bold text-clay-600" data-sisa-kasur="{{ $k['sisa'] }}">Tinggal {{ $k['sisa'] }} kamar!</span>
+                                            <span class="flex-none text-xs font-bold text-clay-600 max-md:sr-only" data-sisa-kasur="{{ $k['sisa'] }}">Tinggal {{ $k['sisa'] }} kamar!</span>
+                                            <span class="flex-none text-[11px] font-semibold text-[#B4483C] md:hidden" aria-hidden="true">· sisa {{ $k['sisa'] }}</span>
                                         @endif
                                     </li>
                                 @endforeach
                             </ul>
 
-                            <div class="mt-4 flex flex-col lg:mt-auto lg:pt-4">
+                            <div class="mt-4 flex flex-col lg:mt-auto lg:pt-4 max-md:order-5">
+                                @php $tombolHp = 'max-md:h-12 max-md:rounded-full max-md:font-display max-md:text-[11.5px] max-md:font-extrabold max-md:tracking-[.12em] max-sm:text-[13px] max-md:focus-visible:outline-2 max-md:focus-visible:outline-offset-2 max-md:focus-visible:outline-sand-300'; @endphp
                                 @if (! $cari->aktif())
-                                    <button type="button" @click="ubahTanggal()" class="wt-btn-primary h-11 w-full px-4 text-xs tracking-[.08em]" data-pilih-tanggal>Pilih tanggal dulu</button>
-                                    <span class="mt-1.5 text-center text-[11px] text-ink-500">Pilih tanggal untuk cek ketersediaan</span>
+                                    <button type="button" @click="ubahTanggal()" class="wt-btn-primary h-11 w-full px-4 text-xs tracking-[.08em] {{ $tombolHp }} max-md:bg-ink-900 max-md:hover:bg-brown-900" data-pilih-tanggal>Pilih tanggal dulu</button>
+                                    <span class="mt-1.5 text-center text-[11px] text-ink-500 max-md:mt-2">Pilih tanggal untuk cek ketersediaan</span>
                                 @elseif ($t->habis)
-                                    <button type="button" disabled class="wt-btn-primary h-11 w-full cursor-not-allowed px-4 text-xs tracking-[.08em] opacity-50" data-tipe-penuh>Penuh</button>
+                                    <button type="button" disabled class="wt-btn-primary h-11 w-full cursor-not-allowed px-4 text-xs tracking-[.08em] opacity-50 {{ $tombolHp }}" data-tipe-penuh>Penuh</button>
                                 @else
                                     {{-- Jenis kasur dipilih di halaman detail --}}
-                                    <a href="{{ $urlDetail }}#pilih-kasur" class="wt-btn-primary h-11 w-full px-4 text-xs tracking-[.08em]" data-pilih-kamar>Pilih kamar</a>
+                                    <a href="{{ $urlDetail }}#pilih-kasur" class="wt-btn-primary h-11 w-full px-4 text-xs tracking-[.08em] {{ $tombolHp }}" data-pilih-kamar>Pilih kamar</a>
                                 @endif
-                                <a href="{{ $urlDetail }}" class="mt-3 inline-flex items-center justify-center gap-1 text-[13px] font-semibold text-clay-600 hover:text-clay-600 hover:underline" data-lihat-detail>Lihat detail &amp; foto <span aria-hidden="true">→</span></a>
+                                {{-- HP: seluruh kartu sudah menuju detail --}}
+                                <a href="{{ $urlDetail }}" class="mt-3 inline-flex items-center justify-center gap-1 pointer-coarse:min-h-11 text-[13px] font-semibold text-clay-600 hover:text-clay-600 hover:underline max-md:hidden" data-lihat-detail>Lihat detail &amp; foto <span aria-hidden="true">→</span></a>
                             </div>
                         </div>
                     </div>
@@ -320,33 +409,34 @@
         {{-- Dua kartu sama tinggi (stretch) mulai 1024px; lebih sempit dari itu kartu instansi turun ke bawah (di 768px dua kartu
              berdampingan terlalu sempit untuk petak 2 × 2 dan tombol instansi). Petak tetap 2 × 2 mulai 768px. --}}
         <div class="mt-10 grid items-stretch gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-            <section class="flex min-w-0 flex-col overflow-hidden rounded-xl border border-cream-300 bg-cream-50" aria-labelledby="judul-sebelum-memesan" data-sebelum-memesan>
-                <div class="flex items-start justify-between gap-3 px-5 pb-4 pt-5 sm:px-6 sm:pt-6">
+            <section class="flex min-w-0 flex-col overflow-hidden rounded-xl border border-cream-300 bg-cream-50 max-md:overflow-visible max-md:rounded-none max-md:border-0 max-md:bg-transparent" aria-labelledby="judul-sebelum-memesan" data-sebelum-memesan>
+                <div class="flex items-start justify-between gap-3 px-5 pb-4 pt-5 sm:px-6 sm:pt-6 max-md:!p-0">
                     <div class="min-w-0">
-                        <h2 id="judul-sebelum-memesan" class="m-0 font-display text-[13px] font-bold uppercase tracking-[.1em] text-ink-900">Sebelum memesan</h2>
-                        <p class="mb-0 mt-1 text-[13px] text-ink-500">Ketentuan singkat menginap di Wisma Trans</p>
+                        <h2 id="judul-sebelum-memesan" class="m-0 font-display text-[13px] font-bold uppercase tracking-[.1em] text-ink-900 max-md:text-[11px] max-md:tracking-[.2em] max-md:text-clay-600">Sebelum memesan</h2>
+                        <p class="mb-0 mt-1 text-[13px] text-ink-500 max-md:mt-1.5 max-md:font-display max-md:text-xl max-md:font-extrabold max-md:leading-tight max-md:text-ink-900">Ketentuan singkat menginap di Wisma Trans</p>
                     </div>
                 </div>
                 {{-- Petak 2 × 2 mengisi sisa tinggi kartu, dipisah garis tipis tanpa bingkai luar; HP: satu kolom, garis mendatar saja --}}
-                <ul class="m-0 grid flex-1 list-none grid-cols-1 border-t border-cream-300 p-0 md:grid-cols-2 md:grid-rows-2" role="list">
+                <ul class="m-0 grid flex-1 list-none grid-cols-1 border-t border-cream-300 p-0 md:grid-cols-2 md:grid-rows-2 max-md:mt-4 max-md:grid-cols-2 max-md:gap-2.5 max-md:border-t-0" role="list">
                     @foreach ($poinKetentuan as $i => [$ikon, $label, $judul, $keterangan])
-                        <li @class(['flex gap-3.5 border-cream-300 px-5 py-4 sm:px-6', 'border-t' => $i > 0, 'md:border-t-0' => $i === 1, 'md:border-r' => $i % 2 === 0]) data-ketentuan>
-                            <span class="flex h-[42px] w-[42px] flex-none items-center justify-center rounded-[10px] bg-cream-200 text-clay-600" aria-hidden="true"><x-tamu.ikon :nama="$ikon" ukuran="20" /></span>
-                            <span class="min-w-0">
-                                <span class="block font-display text-[10px] font-bold uppercase tracking-[.14em] text-clay-600">{{ $label }}</span>
-                                <span class="mt-1 block text-sm font-bold leading-snug text-ink-900">{{ $judul }}</span>
-                                <span class="mt-0.5 block text-[13px] leading-snug text-ink-500">{{ $keterangan }}</span>
+                        <li @class(['flex gap-3.5 border-cream-300 px-4 py-3.5 sm:px-6 sm:py-4', 'border-t' => $i > 0, 'md:border-t-0' => $i === 1, 'md:border-r' => $i % 2 === 0,
+                            'max-md:grid max-md:grid-cols-[32px_minmax(0,1fr)] max-md:content-start max-md:items-center max-md:gap-x-2 max-md:gap-y-0 max-md:rounded-[18px] max-md:border max-md:bg-cream-50 max-md:!p-3.5']) data-ketentuan>
+                            <span class="flex h-[42px] w-[42px] flex-none items-center justify-center rounded-[10px] bg-cream-200 text-clay-600 max-md:h-8 max-md:w-8 max-md:rounded-full max-md:[&>svg]:h-4 max-md:[&>svg]:w-4" aria-hidden="true"><x-tamu.ikon :nama="$ikon" ukuran="20" /></span>
+                            <span class="min-w-0 max-md:contents">
+                                <span class="block font-display text-[10px] font-bold uppercase tracking-[.14em] text-clay-600 max-md:min-w-0 max-md:text-[9px] max-md:leading-tight max-sm:text-[10.5px]">{{ $label }}</span>
+                                <span class="mt-1 block text-sm font-bold leading-snug text-ink-900 max-md:col-span-2 max-md:mt-2.5 max-md:text-[13.5px]">{{ $judul }}</span>
+                                <span class="mt-0.5 block text-[13px] leading-snug text-ink-500 max-md:col-span-2 max-md:text-xs">{{ $keterangan }}</span>
                             </span>
                         </li>
                     @endforeach
                 </ul>
-                <div class="flex flex-col gap-3 border-t border-cream-300 bg-cream-100 px-5 py-4 sm:px-6 md:flex-row md:items-center md:justify-between" data-baris-bawah-ketentuan>
-                    <p class="m-0 text-[13px] text-ink-900">Ada pertanyaan sebelum memesan?</p>
-                    <div class="flex flex-col items-stretch gap-2 md:flex-row md:items-center md:gap-4">
-                        <a href="{{ route('kontak') }}" class="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded border border-cream-300 bg-white px-4 text-[13px] font-semibold text-brown-800 hover:bg-cream-50 hover:text-brown-800 hover:no-underline" data-hubungi-resepsionis>Hubungi resepsionis</a>
+                <div class="flex flex-col gap-3 border-t border-cream-300 bg-cream-100 px-5 py-4 sm:px-6 md:flex-row md:items-center md:justify-between max-md:mt-3 max-md:border-t-0 max-md:bg-transparent max-md:!p-0" data-baris-bawah-ketentuan>
+                    <p class="m-0 text-[13px] text-ink-900 max-md:hidden">Ada pertanyaan sebelum memesan?</p>
+                    <div class="flex flex-col items-stretch gap-2 md:flex-row md:items-center md:gap-4 max-md:flex-row max-md:items-center">
+                        <a href="{{ route('kontak') }}" class="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded border border-cream-300 bg-white px-4 text-[13px] font-semibold text-brown-800 hover:bg-cream-50 hover:text-brown-800 hover:no-underline max-md:h-[46px] max-md:min-w-0 max-md:flex-1 max-md:gap-2 max-md:rounded-full max-md:px-3.5 max-[380px]:text-[12.5px] max-md:bg-cream-50 max-md:focus-visible:outline-2 max-md:focus-visible:outline-offset-2 max-md:focus-visible:outline-sand-300" data-hubungi-resepsionis><span class="h-[18px] w-[18px] flex-none bg-[#25A244] md:hidden" style="-webkit-mask: url('{{ asset('ds/icons/whatsapp.svg') }}') center / contain no-repeat; mask: url('{{ asset('ds/icons/whatsapp.svg') }}') center / contain no-repeat" aria-hidden="true"></span>Hubungi resepsionis</a>
                         <button type="button" @click="$dispatch('buka-kebijakan', { id: 'daftar-kebijakan', asal: $el })" aria-haspopup="dialog"
-                                class="inline-flex min-h-11 items-center justify-center gap-1 whitespace-nowrap border-0 bg-transparent px-1 text-[13px] font-semibold text-clay-600 hover:underline" data-buka-kebijakan>
-                            Lihat ketentuan lengkap<x-tamu.ikon nama="kanan" ukuran="14" />
+                                class="inline-flex min-h-11 items-center justify-center gap-1 whitespace-nowrap border-0 bg-transparent px-1 text-[13px] font-semibold text-clay-600 hover:underline max-md:flex-none max-md:px-1 max-md:focus-visible:outline-2 max-md:focus-visible:outline-sand-300" data-buka-kebijakan>
+                            <span class="max-md:hidden">Lihat ketentuan lengkap</span><span class="md:hidden">Ketentuan lengkap</span><x-tamu.ikon nama="kanan" ukuran="14" />
                         </button>
                     </div>
                 </div>
@@ -372,7 +462,7 @@
                         <a href="{{ route('instansi', $qInstansi) }}"{!! \App\Support\MasukInstansi::klik($qInstansi) !!} class="inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-clay-500 px-4 font-display text-xs font-semibold uppercase tracking-[.05em] text-cream-50 sm:gap-2 sm:px-5 sm:tracking-[.1em] hover:bg-clay-600 hover:text-cream-50 hover:no-underline" data-ajukan-instansi>
                             Ajukan pemesanan instansi<x-tamu.ikon nama="kanan" ukuran="16" />
                         </a>
-                        <a href="{{ route('cek') }}" class="text-center text-[13px] text-sand-300 underline underline-offset-2 hover:text-cream-50 sm:text-left">Sudah mengajukan? Cek status pengajuan</a>
+                        <a href="{{ route('cek') }}" class="wt-sentuh text-center text-[13px] text-sand-300 underline underline-offset-2 hover:text-cream-50 sm:text-left">Sudah mengajukan? Cek status pengajuan</a>
                     </div>
                 </div>
             </section>

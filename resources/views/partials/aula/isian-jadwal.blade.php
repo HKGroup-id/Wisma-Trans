@@ -30,7 +30,7 @@
                          :kelas-isian="trim($tinggi.' '.$galatJadwal($m['tanggal']))" label="Tanggal mulai" />
     </label>
     <div class="flex items-end pb-2.5">
-        <label class="flex items-center gap-2 text-[13px]">
+        <label class="flex items-center gap-2 pointer-coarse:min-h-11 text-[13px]">
             <input type="checkbox" x-model="lintas" @change="if (!lintas) $wire.set('{{ $m['akhir'] }}', '')" class="h-4 w-4 accent-brown-800" data-lebih-sehari>
             Lebih dari satu hari
         </label>
@@ -55,7 +55,7 @@
         <div class="mb-2 flex flex-wrap gap-2" role="group" aria-label="Pilihan jam cepat">
             @foreach ($cepat as $l => [$a, $b])
                 <button type="button" @click="$wire.set('{{ $m['mulai'] }}', '{{ $a }}', false); $wire.set('{{ $m['selesai'] }}', '{{ $b }}')"
-                        @class(['h-8 rounded-full border px-3 text-[12px] font-semibold',
+                        @class(['h-8 pointer-coarse:h-11 rounded-full border px-3 text-[13px] font-semibold sm:text-[12px]',
                             'border-brown-800 bg-brown-800 text-cream-50' => $nilai['mulai'] === $a && $nilai['selesai'] === $b,
                             'border-cream-300 bg-cream-50 text-brown-800 hover:bg-cream-200' => ! ($nilai['mulai'] === $a && $nilai['selesai'] === $b)])
                         data-jam-cepat="{{ $l }}">{{ $l }} {{ str_replace(':', '.', $a) }}–{{ str_replace(':', '.', $b) }}</button>

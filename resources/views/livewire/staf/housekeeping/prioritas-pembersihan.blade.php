@@ -71,7 +71,7 @@
         <div class="wt-card mb-4 px-4 py-3 text-[13px] text-ink-500" data-cara-membaca
              x-data="{ buka: (() => { try { return localStorage.getItem('wt.prioritas.caraMembaca') !== '0'; } catch { return true; } })(),
                        ubah() { this.buka = !this.buka; try { localStorage.setItem('wt.prioritas.caraMembaca', this.buka ? '1' : '0'); } catch {} } }">
-            <button type="button" @click="ubah()" class="flex w-full items-center justify-between gap-3 text-left font-semibold text-ink-900" :aria-expanded="buka ? 'true' : 'false'">
+            <button type="button" @click="ubah()" class="flex w-full items-center justify-between gap-3 pointer-coarse:min-h-11 text-left font-semibold text-ink-900" :aria-expanded="buka ? 'true' : 'false'">
                 <span>Cara membaca tabel</span>
                 <span class="text-[12px] font-normal text-ink-500" x-text="buka ? 'Sembunyikan' : 'Tampilkan'">Sembunyikan</span>
             </button>
@@ -150,7 +150,7 @@
                                 <th class="wt-th">Kamar</th>
                                 @foreach ($kriteria as $k)
                                     <th class="wt-th text-right">
-                                        {{ $k->code }}<span class="block text-[10px] font-normal normal-case tracking-normal">{{ $k->name }}@if ($kolom === 'normalized_value') ({{ $k->attribute_type }}: {{ $k->attribute_type === 'cost' ? 'min ÷ x' : 'x ÷ max' }})@endif</span>
+                                        {{ $k->code }}<span class="block text-[11px] font-normal normal-case tracking-normal sm:text-[10px]">{{ $k->name }}@if ($kolom === 'normalized_value') ({{ $k->attribute_type }}: {{ $k->attribute_type === 'cost' ? 'min ÷ x' : 'x ÷ max' }})@endif</span>
                                     </th>
                                 @endforeach
                                 @if ($kolom === 'weighted_value')<th class="wt-th text-right">V</th><th class="wt-th text-right">Peringkat</th>@endif

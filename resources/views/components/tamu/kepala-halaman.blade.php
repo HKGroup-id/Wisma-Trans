@@ -7,7 +7,7 @@
         <div class="flex items-center gap-3 font-display text-[11px] font-semibold uppercase tracking-[.32em] text-sand-300">
             <span class="h-px w-8 bg-sand-300/60"></span>Wisma Trans · Malili<span class="h-px w-8 bg-sand-300/60"></span>
         </div>
-        <h1 class="mb-0 mt-5 font-display text-[36px] font-extrabold uppercase leading-[1.05] tracking-[.04em] text-cream-50 sm:text-[52px]">{{ $judul }}</h1>
+        <h1 class="mb-0 mt-5 font-display text-[30px] font-extrabold uppercase leading-[1.05] tracking-[.04em] text-cream-50 sm:text-[52px]">{{ $judul }}</h1>
         @if ($teks)
             <p class="mb-0 mt-4 max-w-[600px] text-[15px] leading-relaxed text-[rgba(242,235,220,.82)] sm:text-base">{{ $teks }}</p>
         @endif

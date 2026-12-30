@@ -201,7 +201,7 @@ class PesanLaundry extends Component
             'tagih' => [$menginap ? 'required' : 'nullable', Rule::in(['kamar', 'sekarang'])],
             'nama' => [$menginap ? 'nullable' : 'required', 'string', 'min:3', 'max:100', PersonName::rule()],
             'hp' => [$menginap ? 'nullable' : 'required', $menginap ? 'string' : new NomorHp('Nomor WhatsApp belum benar. Gunakan format 08xxxxxxxxxx.')],
-            'email' => ['nullable', 'max:150', new EmailWajar],
+            'email' => [$menginap ? 'nullable' : 'required', 'max:150', new EmailWajar],
             'perkiraan' => ['nullable', 'numeric', 'min:0.1', 'max:'.LaundryService::MAKS_PERKIRAAN_KG],
             'catatan' => ['nullable', 'string', 'max:200'],
         ], [
@@ -211,6 +211,7 @@ class PesanLaundry extends Component
             'nama.min' => 'Nama terlalu pendek. Isi minimal 3 huruf.',
             'nama.regex' => PersonName::MESSAGE,
             'hp.required' => 'Isi nomor WhatsApp Anda. Kabar cucian kami kirim ke nomor ini.',
+            'email.required' => 'Wajib diisi.',
             'perkiraan.numeric' => self::GALAT_BERAT,
             'perkiraan.min' => self::GALAT_BERAT,
             'perkiraan.max' => self::GALAT_BERAT,

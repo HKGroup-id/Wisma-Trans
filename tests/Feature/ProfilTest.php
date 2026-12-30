@@ -289,9 +289,9 @@ class ProfilTest extends TestCase
         $this->assertStringContainsString('data-avatar="foto"', $html);
         $this->assertStringContainsString('storage/avatars/ada.webp', $html);
 
-        // Navbar tamu (28px), header panel staf (36px), dan daftar pengguna Admin
+        // Navbar tamu (28px), header panel staf (32px, Model F2), dan daftar pengguna Admin
         $this->actingAs($akun)->get(route('profil'))->assertSee('width: 28px', false);
-        $this->actingAs($this->akun('admin'))->get(route('staf.pengguna.index'))->assertOk()->assertSee('width: 36px', false)->assertSee('width: 34px', false);
+        $this->actingAs($this->akun('admin'))->get(route('staf.pengguna.index'))->assertOk()->assertSee('width: 32px', false)->assertSee('width: 34px', false);
     }
 
     public function test_PR14_susunan_data_diri_dan_jenis_kelamin_segmen(): void

@@ -22,7 +22,7 @@
         <x-staf.pilih model="saring" label="Saring fasilitas" class="w-[190px]" :pilihan="['' => 'Semua fasilitas'] + $fasilitas->pluck('name', 'id')->all()" />
     </x-staf.toolbar>
 
-    <div class="wt-card overflow-x-auto">
+    <div class="wt-card @container overflow-x-auto">
         <table class="w-full min-w-[900px] border-collapse">
             <thead>
                 <tr>
@@ -47,7 +47,7 @@
                         <td class="wt-td"><x-staf.aksi :i="$i" :url-ubah="route('staf.unit-fasilitas.edit', $u)" /></td>
                     </tr>
                 @endforeach
-                <tr x-show="jumlah === 0" x-cloak><td colspan="7" class="wt-td py-10 text-center text-sm text-ink-500">Tidak ada unit yang cocok dengan pencarian.</td></tr>
+                <x-staf.baris-kosong kolom="7" jarak="py-10" x-show="jumlah === 0" x-cloak>Tidak ada unit yang cocok dengan pencarian.</x-staf.baris-kosong>
             </tbody>
         </table>
     </div>

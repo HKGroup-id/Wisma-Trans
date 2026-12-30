@@ -8,12 +8,12 @@
                  :class="seret === i && 'opacity-40'">
                 <template x-if="f.url"><img :src="f.url" alt="" class="h-full w-full object-cover" draggable="false"></template>
                 <template x-if="!f.url">
-                    <div class="flex h-full w-full flex-col items-center justify-center gap-1 p-1 text-center text-[10px] leading-tight text-ink-500">
+                    <div class="flex h-full w-full flex-col items-center justify-center gap-1 p-1 text-center text-[11px] leading-tight sm:text-[10px] text-ink-500">
                         <x-staf.ikon nama="foto" ukuran="16" />
                         <span class="w-full truncate" x-text="f.path" :title="f.path + ' (berkas belum diunggah)'"></span>
                     </div>
                 </template>
-                <span x-show="i === 0" class="absolute bottom-1 left-1 rounded-full bg-[rgba(78,52,35,.82)] px-1.5 py-0.5 text-[9px] font-bold text-cream-150">Utama</span>
+                <span x-show="i === 0" class="absolute bottom-1 left-1 rounded-full bg-[rgba(78,52,35,.82)] px-1.5 py-0.5 text-[11px] font-bold text-cream-150 sm:text-[9px]">Utama</span>
                 <button type="button" x-show="i !== 0" @click="jadikanUtama(i)" title="Jadikan foto utama"
                         class="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-full border-0 bg-[rgba(78,52,35,.82)] p-0 text-cream-150">
                     <x-staf.ikon nama="bintang" ukuran="11" />

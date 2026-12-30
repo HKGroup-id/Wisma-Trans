@@ -25,7 +25,7 @@
                     <div class="min-w-0 text-[11px] font-semibold uppercase tracking-widest text-ink-500">{{ $k['label'] }}</div>
                     @if ($k['tujuan'] ?? null)
                         <button type="button" @click="info = !info" :aria-expanded="info" title="{{ $k['tujuan'] }}" aria-label="{{ $k['tujuan'] }}"
-                                class="-m-1 flex flex-none border-0 bg-transparent p-1 text-ink-500 hover:text-clay-600" data-info-kartu>
+                                class="-m-1 flex flex-none border-0 bg-transparent p-1 pointer-coarse:-m-[15.5px] pointer-coarse:h-11 pointer-coarse:w-11 pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:p-0 text-ink-500 hover:text-clay-600" data-info-kartu>
                             <x-tamu.ikon nama="info" ukuran="13" />
                         </button>
                     @endif
@@ -47,7 +47,8 @@
 
     {{-- Grafik pertumbuhan (chart.js, komponen bersama) --}}
     @if ($pertumbuhan)
-        <div @class(['grid gap-5', 'xl:grid-cols-2' => count($pertumbuhan) > 1]) data-grafik-pertumbuhan>
+        {{-- lg ke atas: dua grafik berdampingan (celah 18px), satu grafik selebar halaman; HP satu kolom --}}
+        <div @class(['grid gap-[18px]', 'lg:grid-cols-2' => count($pertumbuhan) > 1]) data-grafik-pertumbuhan>
             @foreach ($pertumbuhan as $g)
                 <x-grafik-pertumbuhan :grafik="$g" />
             @endforeach
@@ -86,7 +87,7 @@
                 </div>
                 <div class="flex gap-1 pt-1" style="min-width: {{ max(320, $jumlahLabel * 26) }}px">
                     @foreach ($g['label'] as $i => $label)
-                        <div class="min-w-0 flex-1 truncate text-center text-[10px] text-ink-500">{{ $jumlahLabel > 16 && $i % 2 ? '' : $label }}</div>
+                        <div class="min-w-0 flex-1 truncate text-center text-[11px] text-ink-500 sm:text-[10px]">{{ $jumlahLabel > 16 && $i % 2 ? '' : $label }}</div>
                     @endforeach
                 </div>
             </div>

@@ -91,7 +91,7 @@
                                     @endif
                                     <span class="min-w-0 text-[13px] font-semibold leading-tight text-ink-900">{{ $m['pendek'] }}</span>
                                     @if ($m['lencana'])
-                                        <span class="rounded-full bg-[rgba(92,158,103,.16)] px-1.5 py-px text-[9px] font-bold uppercase tracking-[.06em] text-status-available">{{ $m['lencana'] }}</span>
+                                        <span class="rounded-full bg-[rgba(92,158,103,.16)] px-1.5 py-px text-[11px] font-bold uppercase tracking-[.06em] sm:text-[9px] text-status-available">{{ $m['lencana'] }}</span>
                                     @endif
                                     <span x-show="terpilih === @js($m['kunci'])" x-cloak class="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-clay-500 text-cream-50" aria-hidden="true">
                                         <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5L20 7"/></svg>

@@ -11,7 +11,7 @@
 <div x-data="dataMaster(@js(['baris' => $baris, 'kosong' => ['code' => '', 'name' => ''], 'urlSimpan' => '']))">
     <x-staf.toolbar cari="Cari peran" />
 
-    <div class="wt-card overflow-x-auto">
+    <div class="wt-card @container overflow-x-auto">
         <table class="w-full min-w-[820px] border-collapse">
             <thead>
                 <tr>
@@ -34,7 +34,7 @@
                         <td class="wt-td"><x-staf.aksi :i="$i" /></td>
                     </tr>
                 @endforeach
-                <tr x-show="jumlah === 0" x-cloak><td colspan="5" class="wt-td py-10 text-center text-sm text-ink-500">Tidak ada peran yang cocok dengan pencarian.</td></tr>
+                <x-staf.baris-kosong kolom="5" jarak="py-10" x-show="jumlah === 0" x-cloak>Tidak ada peran yang cocok dengan pencarian.</x-staf.baris-kosong>
             </tbody>
         </table>
     </div>

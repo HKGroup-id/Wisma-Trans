@@ -5,6 +5,8 @@ namespace App\Livewire\Staf\Dashboard;
 use App\Livewire\Staf\Concerns\DengarDenyut;
 use App\Services\Dashboard\DaftarKerja;
 use App\Services\Dashboard\DashboardPeran;
+use App\Services\Dashboard\RingkasanDashboard;
+use App\Services\Laporan\Periode;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 use Livewire\Component;
@@ -32,17 +34,27 @@ class KartuRingkas extends Component
             'fo' => ['kerja', 'kamar', 'reservasi'],
             'hk' => ['kerja', 'kamar', 'housekeeping'],
             'fnb' => ['kerja', 'layanan'],
-            default => ['kerja'],
+            // Kartu "Kamar hari ini" Dashboard Manager ikut berubah saat status kamar atau reservasi berubah
+            default => $this->ringkas ? ['kerja'] : ['kerja', 'kamar', 'reservasi'],
         };
     }
 
-    public function render(DaftarKerja $kerja, DashboardPeran $peran): View
+    public function render(DaftarKerja $kerja, DashboardPeran $peran, RingkasanDashboard $ringkasan): View
     {
-        return view('livewire.staf.dashboard.kartu-ringkas', ['kartu' => match ($this->mode) {
-            'fo' => $peran->kartuFrontOffice(Auth::user()),
-            'hk' => $peran->kartuHousekeeping(Auth::user()),
+        $user = Auth::user();
+        $kartu = match ($this->mode) {
+            'fo' => $peran->kartuFrontOffice($user),
+            'hk' => $peran->kartuHousekeeping($user),
             'fnb' => $peran->kartuFnb(),
-            default => $kerja->kartu(Auth::user()),
-        }]);
+            default => $kerja->kartu($user),
+        };
+        $umum = ! $this->ringkas && $this->mode === '';
+
+        return view('livewire.staf.dashboard.kartu-ringkas', [
+            'kartu' => $kartu,
+            // Kartu "Kamar hari ini" (Dashboard Manager): batang, legenda, proyeksi, dan ubin Tamu menginap
+            'kamar' => $umum && collect($kartu)->contains('kunci', 'terisi') ? $ringkasan->kamarHariIni() : null,
+            'tamuUrl' => $umum && $user?->can('view-reports') ? route('staf.laporan.hunian', Periode::buat('hari-ini')->query()) : null,
+        ]);
     }
 }

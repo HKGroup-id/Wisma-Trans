@@ -29,7 +29,7 @@
             <div wire:key="d-{{ $d->toDateString() }}" class="flex gap-3 px-4 py-3">
                 <div @class(['flex h-11 w-11 flex-none flex-col items-center justify-center rounded-md leading-none', 'bg-clay-500 text-cream-50' => $d->isToday(), 'bg-cream-200 text-ink-900' => ! $d->isToday()])>
                     <span class="font-display text-[15px] font-extrabold tabular-nums">{{ $d->day }}</span>
-                    <span class="mt-0.5 text-[10px] font-semibold uppercase">{{ $d->translatedFormat('D') }}</span>
+                    <span class="mt-0.5 text-[11px] font-semibold uppercase sm:text-[10px]">{{ $d->translatedFormat('D') }}</span>
                 </div>
                 <div class="flex min-w-0 flex-1 flex-col gap-1.5">
                     @foreach ($h['pemesanan'] as $b)

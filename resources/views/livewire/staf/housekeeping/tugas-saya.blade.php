@@ -31,7 +31,7 @@
                         <div class="mb-1 text-[11px] font-semibold uppercase tracking-[.08em] text-ink-500" data-urutan-tugas="{{ $urutan }}">Urutan {{ $urutan }}</div>
                     @endunless
                     <div class="flex items-baseline gap-2">
-                        <span class="font-display text-[34px] font-extrabold leading-none tabular-nums">{{ $room->room_number }}</span>
+                        <span class="font-display text-[28px] font-extrabold leading-none tabular-nums sm:text-[34px]">{{ $room->room_number }}</span>
                         <span class="text-[13px] text-ink-500">{{ $room->roomType?->name }}</span>
                     </div>
                     <div class="mt-1.5 flex flex-wrap items-center gap-2 text-[12px]">

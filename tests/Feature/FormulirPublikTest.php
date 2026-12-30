@@ -126,11 +126,12 @@ class FormulirPublikTest extends TestCase
     {
         $html = $this->formulir()->html();
 
-        $this->assertSame(2, substr_count($html, 'class="ml-0.5 text-status-dirty" aria-hidden="true">*</span>'));
+        // Nama, nomor WhatsApp, dan email wajib (sama dengan form Daftar)
+        $this->assertSame(3, substr_count($html, 'class="ml-0.5 text-status-dirty" aria-hidden="true">*</span>'));
         $this->assertMatchesRegularExpression('/Nama lengkap(?:\s|<!--.*?-->)*<span class="ml-0\.5 text-status-dirty" aria-hidden="true">\*<\/span><span class="sr-only">\(wajib\)<\/span>/s', $html);
         $this->assertMatchesRegularExpression('/Nomor WhatsApp(?:\s|<!--.*?-->)*<span class="ml-0\.5 text-status-dirty" aria-hidden="true">\*<\/span><span class="sr-only">\(wajib\)<\/span>/s', $html);
-        $this->assertMatchesRegularExpression('/Email \(opsional\)(?:\s|<!--.*?-->)*<\/span>/s', $html);
-        $this->assertSame(0, preg_match('/Email \(opsional\)(?:(?!<\/span>).)*class="ml-0\.5 text-status-dirty"/s', $html));
+        $this->assertMatchesRegularExpression('/Email(?:\s|<!--.*?-->)*<span class="ml-0\.5 text-status-dirty" aria-hidden="true">\*<\/span><span class="sr-only">\(wajib\)<\/span>/s', $html);
+        $this->assertStringNotContainsString('Email (opsional)', $html);
         $this->assertStringContainsString('aria-required="true"', $html);
     }
 

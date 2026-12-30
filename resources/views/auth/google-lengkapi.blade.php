@@ -16,7 +16,7 @@
                 <div class="font-display text-[22px] font-semibold uppercase leading-[1.4] tracking-[.08em] text-cream-150">Satu langkah lagi</div>
                 <div class="max-w-[260px] text-sm leading-[1.7] text-[rgba(242,235,220,.78)]">Nomor telepon digunakan untuk mengirim konfirmasi pesanan melalui WhatsApp.</div>
             </div>
-            <div class="absolute inset-x-0 bottom-10 text-center font-display text-[10px] font-semibold uppercase tracking-[.24em] text-sand-300">Simple · Clean · Favour</div>
+            <div class="absolute inset-x-0 bottom-10 text-center font-display text-[10.5px] font-semibold uppercase tracking-[.24em] sm:text-[10px] text-sand-300">Simple · Clean · Favour</div>
         </div>
 
         <div class="relative flex flex-col justify-center gap-4 px-6 py-8 sm:px-10">
@@ -25,7 +25,7 @@
                 <img src="{{ asset('ds/icons/x-olive.svg') }}" alt="Batal" width="16" height="16">
             </button>
 
-            <div class="font-display text-[10px] font-bold uppercase tracking-[.24em] text-clay-500">Daftar dengan Google</div>
+            <div class="font-display text-[10.5px] font-bold uppercase tracking-[.24em] sm:text-[10px] text-clay-500">Daftar dengan Google</div>
             <div class="flex flex-col gap-0.5">
                 <h1 id="judul-lengkapi" class="m-0 font-display text-[22px] font-bold uppercase tracking-[.05em] text-ink-900">Lengkapi pendaftaran</h1>
                 <div class="text-[13px] text-ink-500">Akun Google Anda belum terdaftar. Silakan lengkapi data berikut untuk membuat akun tamu.</div>

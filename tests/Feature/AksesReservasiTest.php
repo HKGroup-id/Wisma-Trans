@@ -388,7 +388,7 @@ class AksesReservasiTest extends TestCase
         // Pengajuan aula wajib masuk akun (Aula tahap 1): tamu belum masuk diminta masuk dulu
         $this->get(route('aula.ajukan'))->assertSee('data-buka-masuk-otomatis', false);
         Livewire::actingAs($this->akun('customer'))->test(SewaAula::class)->set('tanggal', '2026-10-17')->set('jamMulai', '08:00')->set('jamSelesai', '12:00')
-            ->set('peserta', '80')->set('keperluan', 'Syukuran keluarga')->set('nama', 'Abdul Rahman')->set('hp', '081244556677')
+            ->set('peserta', '80')->set('keperluan', 'Syukuran keluarga')->set('nama', 'Abdul Rahman')->set('hp', '081244556677')->set('email', 'abdul.rahman@contoh.id')
             ->call('kirim')->assertHasNoErrors()->assertSee('terkirim')->assertSee('081244556677');
     }
 

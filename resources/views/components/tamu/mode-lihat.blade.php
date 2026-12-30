@@ -32,7 +32,7 @@
             <ul class="m-0 mt-2.5 flex list-none flex-col gap-1.5 p-0 text-[13px] leading-snug text-ink-900" data-cara-kelola>
                 <li class="{{ $poin }}"><x-tamu.ikon nama="tautan" ukuran="15" class="{{ $ikon }}" />Buka tautan dari pesan WhatsApp atau email {{ $reservasi ? 'reservasi' : 'pesanan' }}</li>
                 <li class="{{ $poin }}"><x-tamu.ikon nama="orang" ukuran="15" class="{{ $ikon }}" />
-                    <span>Masuk ke akun dengan nomor WhatsApp pemesan · <a href="{{ route('login') }}" @click.prevent="$dispatch('buka-akun', { mode: 'masuk', kembali: @js(url()->current()) })" class="font-semibold">Masuk</a></span></li>
+                    <span>Masuk ke akun dengan nomor WhatsApp pemesan · <a href="{{ route('login') }}" @click.prevent="$dispatch('buka-akun', { mode: 'masuk', kembali: @js(url()->current()) })" class="font-semibold pointer-coarse:-mx-1 pointer-coarse:px-1 pointer-coarse:py-3.5">Masuk</a></span></li>
                 <li class="{{ $poin }}"><x-tamu.ikon nama="telepon" ukuran="15" class="{{ $ikon }}" />Hubungi resepsionis {{ $telepon }}</li>
             </ul>
         </div>
@@ -56,7 +56,7 @@
                     @csrf
                     <input type="hidden" name="saluran" value="email">
                     <button type="submit" :disabled="sisa > 0" @disabled($sisa > 0)
-                            class="h-10 w-full rounded-lg border border-[rgba(63,107,156,.4)] bg-cream-50 px-4 text-[13px] font-semibold text-[#3F6B9C] hover:bg-[rgba(108,149,196,.12)] disabled:cursor-not-allowed disabled:opacity-55" data-kirim-email>Kirim ke email</button>
+                            class="h-10 pointer-coarse:h-11 w-full rounded-lg border border-[rgba(63,107,156,.4)] bg-cream-50 px-4 text-[13px] font-semibold text-[#3F6B9C] hover:bg-[rgba(108,149,196,.12)] disabled:cursor-not-allowed disabled:opacity-55" data-kirim-email>Kirim ke email</button>
                     <span class="mt-1 block text-center text-[11px] text-ink-500 sm:text-right">Dikirim ke {{ CekPesananLihatController::samarkanEmail($email) }}</span>
                 </form>
             @endif

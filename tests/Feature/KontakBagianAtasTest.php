@@ -56,7 +56,7 @@ class KontakBagianAtasTest extends TestCase
         $html = $this->isi();
         $maps = 'https://maps.app.goo.gl/1zgjjPLge9yRiE4Y6';
         $this->assertSame(1, substr_count($html, '<a href="'.$maps.'" target="_blank" rel="noopener" data-petunjuk-arah'));
-        $this->assertStringContainsString('title="Lokasi Wisma Trans di peta"', $html);
+        $this->assertStringContainsString('title="Peta lokasi Wisma Trans"', $html);
         $this->assertStringContainsString('loading="lazy"', $html);
         $this->assertStringContainsString('data-kartu-peta', $html);
         $this->assertStringContainsString('Datang langsung', $html);

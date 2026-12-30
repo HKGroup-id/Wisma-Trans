@@ -20,7 +20,7 @@
 <body class="min-h-dvh bg-cream-100 font-sans text-ink-900 antialiased">
     <header class="bg-brown-800">
         <div class="flex min-h-[64px] items-center px-4 py-2 sm:px-6">
-            <a href="{{ route('home') }}" target="_top" class="flex-none"><img src="{{ asset('ds/logo/DC-wismatrans-landscape.png') }}" alt="Wisma Trans" class="h-10 w-auto"></a>
+            <a href="{{ route('home') }}" target="_top" class="flex-none pointer-coarse:flex pointer-coarse:min-h-11 pointer-coarse:items-center"><img src="{{ asset('ds/logo/DC-wismatrans-landscape.png') }}" alt="Wisma Trans" class="h-10 w-auto"></a>
         </div>
     </header>
     <main>@include('errors.partials.isi')</main>

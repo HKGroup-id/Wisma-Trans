@@ -4,7 +4,7 @@
 <template x-teleport="body">
     <div x-show="layar" x-cloak x-transition.opacity role="dialog" aria-modal="true" aria-label="Foto {{ $tipe->name }}"
          @keydown.escape.window="layar = false" @keydown.arrow-right.window="layar && geserLayar(1)" @keydown.arrow-left.window="layar && geserLayar(-1)"
-         class="fixed inset-0 z-[400] flex flex-col bg-[rgba(20,13,8,.96)]">
+         class="fixed inset-0 z-[60] flex flex-col bg-[rgba(20,13,8,.96)]">
         <div class="flex flex-none items-center justify-between px-4 py-3 text-cream-50 sm:px-6">
             <span class="font-display text-xs font-semibold uppercase tracking-[.16em]">{{ $tipe->name }}</span>
             <span class="text-sm tabular-nums text-[rgba(242,235,220,.8)]" x-text="(i + 1) + ' / ' + n"></span>

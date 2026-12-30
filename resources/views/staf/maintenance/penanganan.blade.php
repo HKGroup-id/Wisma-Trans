@@ -101,11 +101,11 @@
                           :pilihan="['' => 'Semua cara selesai'] + $pilihanJalur" />
         @endif
         @if (array_filter($saring))
-            <a href="{{ route('staf.maintenance.index', ['tab' => $tab]) }}" class="text-[13px] font-semibold">Hapus saringan</a>
+            <a href="{{ route('staf.maintenance.index', ['tab' => $tab]) }}" class="wt-sentuh text-[13px] font-semibold">Hapus saringan</a>
         @endif
     </form>
 
-    <div class="wt-card overflow-x-auto">
+    <div class="wt-card @container overflow-x-auto">
         <table class="wt-tabel-kartu w-full min-w-[920px] border-collapse">
             <thead>
                 <tr>
@@ -153,7 +153,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="5" class="wt-td py-10 text-center text-sm text-ink-500">Tidak ada laporan {{ Str::lower($tabs[$tab]) }}{{ array_filter($saring) ? ' yang cocok dengan saringan' : '' }}.</td></tr>
+                    <x-staf.baris-kosong kolom="5" jarak="py-10">Tidak ada laporan {{ Str::lower($tabs[$tab]) }}{{ array_filter($saring) ? ' yang cocok dengan saringan' : '' }}.</x-staf.baris-kosong>
                 @endforelse
             </tbody>
         </table>

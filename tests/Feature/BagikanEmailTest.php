@@ -125,6 +125,8 @@ class BagikanEmailTest extends TestCase
         $aju = Reservation::where('status', 'waiting_approval')->sole();
 
         $this->get($aju->urlStatus())->assertOk()->assertDontSee('data-bagikan-email', false);
+        // Email penanggung jawab kini wajib, jadi pengajuan tadi mengirim email "pengajuan diterima"; yang diuji hanya Bagikan
+        Mail::fake();
         $this->kirim($aju, 'rahmat@gmail.com')->assertStatus(422);
         Mail::assertNothingSent();
     }

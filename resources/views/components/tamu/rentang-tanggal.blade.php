@@ -24,7 +24,7 @@
                                @keydown.enter.prevent="$el.blur()" @keydown.escape.stop="isi = String(malam); $el.blur()"
                                :style="{ width: Math.max(1, isi.length) + 'ch' }"
                                class="m-0 border-0 border-b border-dashed border-brown-800/40 bg-transparent p-0 text-center font-display text-[13px] font-bold tabular-nums text-brown-800 outline-none focus:border-transparent">
-                        <span class="text-[10px] font-bold sm:text-[11px]">malam</span>
+                        <span class="text-[11px] font-bold">malam</span>
                     </label>
                     <span class="h-px w-6 bg-cream-400" aria-hidden="true"></span>
                 </div>
@@ -104,7 +104,7 @@
             <span class="mr-1 text-xs text-ink-500">Lama menginap</span>
             <template x-for="[n, label] in @js($pilihanCepat)" :key="n">
                 <button type="button" @click="setDurasi(n)"
-                        class="h-8 rounded-full border px-3 text-xs transition"
+                        class="h-8 pointer-coarse:h-11 rounded-full border px-3 text-xs transition"
                         :class="keluar && malam === n ? 'border-brown-800 bg-brown-800 text-cream-50' : 'border-cream-300 bg-cream-50 text-brown-800 hover:bg-cream-200'"
                         x-text="label"></button>
             </template>

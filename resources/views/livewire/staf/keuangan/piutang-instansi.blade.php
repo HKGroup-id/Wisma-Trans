@@ -10,7 +10,7 @@
 <div>
     @include('livewire.staf.keuangan.partials.kartu-piutang', ['ringkasan' => $ringkasan])
 
-    <div class="wt-card overflow-x-auto shadow-wt-xs">
+    <div class="wt-card @container overflow-x-auto shadow-wt-xs">
         <table class="w-full min-w-[980px] border-collapse">
             <thead><tr>
                 <th class="wt-th">Instansi</th><th class="wt-th text-right">Total sisa</th><th class="wt-th text-right">Tagihan</th>
@@ -29,7 +29,7 @@
                         <td class="wt-td whitespace-nowrap text-[13px]">{{ $x['terakhir'] ? $x['terakhir']->paid_at?->translatedFormat('j M Y').' · '.$rp($x['terakhir']->amount) : '—' }}</td>
                     </tr>
                 @empty
-                    <tr><td colspan="8" class="wt-td py-16 text-center text-sm text-ink-500">Tidak ada piutang instansi.</td></tr>
+                    <x-staf.baris-kosong kolom="8">Tidak ada piutang instansi.</x-staf.baris-kosong>
                 @endforelse
             </tbody>
         </table>
@@ -63,7 +63,7 @@
                                             <td class="wt-td text-right font-semibold tabular-nums">{{ $rp($t['sisa']) }}</td>
                                             <td @class(['wt-td whitespace-nowrap', 'font-semibold text-status-dirty' => $t['umur'] > 0])>{{ $t['jatuh_tempo']?->translatedFormat('j M Y') ?? ($t['status'] === 'open' ? 'Menunggu diterbitkan' : 'Tagihan bulanan') }}{{ $t['umur'] > 0 ? ' · lewat '.$t['umur'].' hari' : '' }}</td>
                                             <td class="wt-td whitespace-nowrap text-right">
-                                                <button type="button" wire:click="mulaiBayar('{{ $t['jenis'] }}', {{ $t['model']->id }})" class="h-8 rounded border-0 bg-brown-800 px-3 text-xs font-bold text-cream-50 hover:bg-brown-900">Catat pembayaran</button>
+                                                <button type="button" wire:click="mulaiBayar('{{ $t['jenis'] }}', {{ $t['model']->id }})" class="h-8 rounded border-0 bg-brown-800 px-3 text-[13px] font-bold sm:text-xs text-cream-50 hover:bg-brown-900">Catat pembayaran</button>
                                                 @if ($t['jatuh_tempo'])
                                                     <button type="button" wire:click="kirimPengingat('{{ $t['jenis'] }}', {{ $t['model']->id }})" class="wt-btn-sm ml-1 h-8">Kirim pengingat sekarang</button>
                                                 @endif

@@ -16,7 +16,7 @@
     <div class="wt-container max-w-[820px] py-8 sm:py-10">
         <nav class="mb-6 flex flex-wrap gap-2" aria-label="Bagian ketentuan">
             @foreach ($bagian as $b)
-                <a href="#{{ $b['id'] }}" class="inline-flex min-h-10 items-center rounded-full border border-cream-400 bg-cream-50 px-4 text-[13px] font-semibold text-brown-800 hover:border-clay-500 hover:text-clay-600 hover:no-underline">{{ $b['judul'] }}</a>
+                <a href="#{{ $b['id'] }}" class="inline-flex min-h-10 pointer-coarse:min-h-11 items-center rounded-full border border-cream-400 bg-cream-50 px-4 text-[13px] font-semibold text-brown-800 hover:border-clay-500 hover:text-clay-600 hover:no-underline">{{ $b['judul'] }}</a>
             @endforeach
         </nav>
 

@@ -21,7 +21,7 @@
 @endphp
 
 <div class="wt-container animate-wt-masuk max-w-[1188px] py-8 sm:py-10">
-    <a href="{{ $urlKembali }}" class="mb-4 inline-flex items-center gap-1.5 text-[13px] text-ink-500 hover:text-clay-600">
+    <a href="{{ $urlKembali }}" class="mb-4 inline-flex items-center gap-1.5 pointer-coarse:min-h-11 text-[13px] text-ink-500 hover:text-clay-600">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Ubah pilihan kamar
     </a>
 
@@ -68,13 +68,13 @@
                     @foreach ([
                         ['nama', 'Nama lengkap', 'text', 'name', 'Sesuai kartu identitas', 'sm:col-span-2'],
                         ['hp', 'Nomor WhatsApp', 'tel', 'tel', '08xxxxxxxxxx', ''],
-                        ['email', 'Email (opsional)', 'email', 'email', 'Untuk bukti pembayaran', ''],
+                        ['email', 'Email', 'email', 'email', 'Untuk bukti pembayaran', ''],
                     ] as [$f, $label, $type, $auto, $ph, $kolom])
                         <label class="block {{ $kolom }}">
-                            <span class="wt-field-label mb-1.5 block">{{ $label }}@if (in_array($f, ['nama', 'hp'], true)) <x-tanda-wajib />@endif</span>
+                            <span class="wt-field-label mb-1.5 block">{{ $label }} <x-tanda-wajib /></span>
                             {{-- Divalidasi ulang saat blur (PesanKamar::updated), jadi galatnya hilang begitu isian diperbaiki --}}
                             <input type="{{ $type }}" id="isian-{{ $f }}" wire:model.live.blur="{{ $f }}" autocomplete="{{ $auto }}" placeholder="{{ $ph }}"
-                                   class="wt-input h-11 text-[15px] {{ $kolomGalat($f) }}" @if (in_array($f, ['nama', 'hp'], true)) aria-required="true" @endif {{ $ariaGalat($f, $f === 'email' ? 'bantuan-email' : null) }}>
+                                   class="wt-input h-11 text-[15px] {{ $kolomGalat($f) }}" aria-required="true" {{ $ariaGalat($f, $f === 'email' ? 'bantuan-email' : null) }}>
                             <x-galat-isian :nama="$f" />
                             @if ($f === 'email')<span id="bantuan-email" class="mt-1.5 block text-xs leading-snug text-ink-500" data-bantuan-email>Bukti pemesanan dan nota dikirim ke email ini.</span>@endif
                         </label>
@@ -163,7 +163,7 @@
                     </ul>
                     <div class="px-5 pb-4">
                         <button type="button" @click="$dispatch('buka-modal', { id: 'pesan-detail', asal: $el })" aria-haspopup="dialog"
-                                class="inline-flex items-center gap-0.5 border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-600 hover:text-clay-500" data-lihat-detail>
+                                class="inline-flex items-center gap-0.5 border-0 bg-transparent p-0 pointer-coarse:min-h-11 text-[13px] font-semibold text-clay-600 hover:text-clay-500" data-lihat-detail>
                             Lihat detail menginap<x-tamu.ikon nama="kanan" ukuran="15" />
                         </button>
                     </div>
@@ -182,7 +182,7 @@
                                 @endif
                                 ·
                                 <button type="button" @click="$dispatch('buka-kebijakan', { id: 'pesan-menginap-kebijakan', asal: $el })" aria-haspopup="dialog"
-                                        class="border-0 bg-transparent p-0 text-[13px] font-semibold text-current underline underline-offset-2 hover:text-clay-600" data-buka-kebijakan>Kebijakan</button>
+                                        class="border-0 bg-transparent p-0 pointer-coarse:-my-3.5 pointer-coarse:py-3.5 text-[13px] font-semibold text-current underline underline-offset-2 hover:text-clay-600" data-buka-kebijakan>Kebijakan</button>
                             </span>
                         </div>
                     @endif
@@ -214,7 +214,7 @@
                         <span class="min-w-0 truncate" :class="! nama[$wire.metode] && 'text-[rgba(242,235,220,.72)]'"
                               x-text="nama[$wire.metode] ?? 'Belum memilih metode pembayaran'">{{ $namaMetode[$metode] ?? 'Belum memilih metode pembayaran' }}</span>
                         <button type="button" @click="document.getElementById('bagian-metode').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })"
-                                class="flex-none border-0 bg-transparent p-0 text-[13px] font-semibold text-sand-300 underline underline-offset-2 hover:text-cream-50"
+                                class="wt-sentuh pointer-coarse:-my-3 flex-none border-0 bg-transparent p-0 text-[13px] font-semibold text-sand-300 underline underline-offset-2 hover:text-cream-50"
                                 x-text="nama[$wire.metode] ? 'Ubah' : 'Pilih'">{{ isset($namaMetode[$metode]) ? 'Ubah' : 'Pilih' }}</button>
                     </div>
 

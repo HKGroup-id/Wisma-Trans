@@ -53,7 +53,7 @@
             </button>
         </div>
         @if ($adaSaringan)
-            <button type="button" wire:click="resetSaringan" x-on:click="$root.querySelector('[data-rentang-tanggal]')?._x_dataStack?.[0]?.fp?.clear()" class="border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-600 hover:underline" data-reset-saringan>Reset</button>
+            <button type="button" wire:click="resetSaringan" x-on:click="$root.querySelector('[data-rentang-tanggal]')?._x_dataStack?.[0]?.fp?.clear()" class="wt-sentuh border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-600 hover:underline" data-reset-saringan>Reset</button>
         @endif
     </div>
     @unless ($bolehPutuskan)
@@ -134,7 +134,7 @@
                         <div class="mt-auto flex gap-2 pt-4">
                             {{-- Tanggal masuk lewat: tidak bisa disetujui lagi, jadi tombol utamanya Tolak --}}
                             @if (ReservasiService::pengajuanLewatTanggal($x))
-                                <button type="button" wire:click="open({{ $x->id }}, 'tolak')" class="h-9 flex-1 rounded border-0 bg-status-dirty font-display text-xs font-bold text-cream-50 hover:opacity-90" data-tolak-lewat-tanggal>Tolak pengajuan</button>
+                                <button type="button" wire:click="open({{ $x->id }}, 'tolak')" class="h-9 flex-1 rounded border-0 bg-status-dirty font-display text-[13px] font-bold sm:text-xs text-cream-50 hover:opacity-90" data-tolak-lewat-tanggal>Tolak pengajuan</button>
                             @else
                                 <button type="button" wire:click="open({{ $x->id }}, 'setuju')" class="h-9 flex-1 rounded border-0 bg-clay-500 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Tinjau dan setujui</button>
                                 <button type="button" wire:click="open({{ $x->id }}, 'tolak')" class="wt-btn-sm h-9 !text-status-dirty">Tolak</button>

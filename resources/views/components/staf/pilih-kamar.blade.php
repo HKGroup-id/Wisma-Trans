@@ -97,7 +97,7 @@
                                 <span class="pr-5 font-display text-xl font-extrabold leading-none tabular-nums">{{ $k->room_number }}</span>
                                 <span class="mt-1 text-xs leading-tight text-ink-500 group-has-[:checked]:text-sand-300">{{ Room::labelKasur($k->bed_type) }}</span>
                                 @if ($k->menyambung ?? false)
-                                    <span class="mt-1 self-start rounded-full bg-cream-200 px-1.5 py-px text-[10px] font-bold uppercase tracking-[.08em] text-brown-800 group-has-[:checked]:bg-cream-50" data-menyambung>Menyambung</span>
+                                    <span class="mt-1 self-start rounded-full bg-cream-200 px-1.5 py-px text-[10.5px] font-bold uppercase tracking-[.08em] sm:text-[10px] text-brown-800 group-has-[:checked]:bg-cream-50" data-menyambung>Menyambung</span>
                                 @endif
                                 @if ($terpakai)
                                     <span class="mt-1 text-[11px] font-semibold leading-tight text-status-dirty group-has-[:checked]:text-cream-50" data-kamar-terpakai>{{ $alasan ?? 'Sudah terpakai' }}</span>

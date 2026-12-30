@@ -21,7 +21,7 @@
         <div class="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-lg border border-cream-300 bg-cream-50 px-5 py-3.5 text-sm" data-ringkasan-aula>
             <span><strong class="font-semibold">{{ $dipilih?->name ?? 'Aula' }}</strong>
                 <span class="text-ink-500">· {{ \App\Models\Hall::KAPASITAS_PROMOSI }} orang · mulai {{ $rp($tarif['min']) }} / hari</span></span>
-            <a href="{{ route('aula') }}" class="text-[13px] font-semibold text-olive-600">Lihat foto dan fasilitas</a>
+            <a href="{{ route('aula') }}" class="wt-sentuh text-[13px] font-semibold text-olive-600">Lihat foto dan fasilitas</a>
         </div>
 
         <div>
@@ -74,8 +74,8 @@
                         <label class="block"><span class="wt-field-label mb-1.5 block">Nomor WhatsApp <x-tanda-wajib /></span>
                             <input type="tel" wire:model="hp" autocomplete="tel" placeholder="08xxxxxxxxxx" aria-required="true" class="wt-input h-11 {{ $galat('hp') }}">
                             @error('hp')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</span>@enderror</label>
-                        <label class="block"><span class="wt-field-label mb-1.5 block">Email (opsional)</span>
-                            <input type="email" wire:model="email" autocomplete="email" placeholder="Untuk salinan konfirmasi" class="wt-input h-11 {{ $galat('email') }}">
+                        <label class="block"><span class="wt-field-label mb-1.5 block">Email <x-tanda-wajib /></span>
+                            <input type="email" wire:model="email" autocomplete="email" placeholder="Untuk salinan konfirmasi" aria-required="true" class="wt-input h-11 {{ $galat('email') }}">
                             @error('email')<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</span>@enderror
                             <span class="mt-1.5 block text-xs leading-snug text-ink-500" data-bantuan-email>Bukti pemesanan dan tagihan kami kirim ke email ini.</span></label>
                         <label class="block"><span class="wt-field-label mb-1.5 block">Instansi/perusahaan (opsional)</span>

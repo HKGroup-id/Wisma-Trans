@@ -38,12 +38,12 @@
      @konfirmasi-keluar.window="bukaModal($event)"
      @keydown.escape.window="buka && (tutup(), $event.stopPropagation())"
      x-show="buka" x-cloak
-     class="fixed inset-0 z-[390] flex items-center justify-center p-4" data-konfirmasi-keluar="{{ $versi }}">
+     @class(['fixed inset-0 flex items-end justify-center sm:items-center sm:p-4', 'z-[60]' => $versi === 'tamu', 'z-[390]' => $versi !== 'tamu']) data-konfirmasi-keluar="{{ $versi }}">
     <div @click="tutup()" class="absolute inset-0 bg-[rgba(43,33,26,.45)] backdrop-blur-[2px]" aria-hidden="true"></div>
     {{-- Gaya ringkas rata tengah: ikon keluar, judul, satu kalimat; Batal (tombol teks) dan Keluar (utama) sama lebar --}}
     <div x-ref="kotak" role="dialog" aria-modal="true" aria-labelledby="judul-konfirmasi-keluar" aria-describedby="isi-konfirmasi-keluar"
          @keydown.tab.prevent="kunciFokus($event)"
-         class="relative w-full max-w-[340px] animate-wt-fade rounded-3xl bg-white px-6 pb-6 pt-7 text-center shadow-wt-lg">
+         class="relative max-h-[90dvh] w-full overflow-y-auto animate-wt-fade rounded-t-3xl bg-white px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-7 text-center shadow-wt-lg sm:max-w-[340px] sm:rounded-3xl sm:pb-6">
         <span class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#F3ECE1] text-[#2B211A]" aria-hidden="true" data-ikon-keluar>
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
         </span>

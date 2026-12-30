@@ -24,7 +24,7 @@
         <x-staf.baris-form nama="peran" label="Peran (boleh lebih dari satu)" wajib bantuan="Staf yang merangkap peran melihat gabungan menu dari semua perannya." lebar tag="div">
             <div class="flex flex-wrap gap-2" role="group" aria-label="Peran" aria-required="true">
                 @foreach ($peran as $r)
-                    <label class="inline-flex min-h-10 cursor-pointer items-center rounded-xl border border-[#E5DACB] bg-white px-3.5 text-[13px] has-[:checked]:border-brown-800 has-[:checked]:bg-brown-800 has-[:checked]:text-cream-150">
+                    <label class="inline-flex min-h-10 pointer-coarse:min-h-11 cursor-pointer items-center rounded-xl border border-[#E5DACB] bg-white px-3.5 text-[13px] has-[:checked]:border-brown-800 has-[:checked]:bg-brown-800 has-[:checked]:text-cream-150">
                         <input type="checkbox" name="peran[]" value="{{ $r->id }}" x-model="isi.peran" @change="hapus('peran')" aria-required="true" class="sr-only">{{ $r->name }}
                     </label>
                 @endforeach
@@ -40,7 +40,7 @@
                     <input :type="lihat ? 'text' : 'password'" type="password" id="isian-password" name="password" x-model="isi.password" @input="hapus('password')" autocomplete="new-password" @if (! $ubah) aria-required="true" @endif
                            placeholder="{{ $ubah ? 'Kosongkan bila tidak diganti' : 'Minimal 8 karakter' }}" class="{{ $isian }} pr-11" :class="pesan('password') && 'is-invalid'">
                     <button type="button" @click="lihat = !lihat" :aria-label="lihat ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'"
-                            class="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center border-0 bg-transparent p-0">
+                            class="absolute right-1 top-1/2 flex h-10 w-10 pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11 -translate-y-1/2 items-center justify-center border-0 bg-transparent p-0">
                         <img x-show="!lihat" src="{{ asset('ds/icons/eye-muted.svg') }}" alt="" width="16" height="16">
                         <img x-show="lihat" x-cloak src="{{ asset('ds/icons/eye-off-muted.svg') }}" alt="" width="16" height="16">
                     </button>

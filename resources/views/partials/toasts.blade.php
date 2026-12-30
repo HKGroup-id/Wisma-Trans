@@ -1,13 +1,14 @@
 {{-- Notifikasi singkat --}}
-<div x-data class="fixed right-5 top-5 z-[300] flex flex-col items-end gap-2" aria-live="polite">
+@php($tamu = ($lapisan ?? 'staf') === 'tamu')
+<div x-data class="pointer-events-none fixed inset-x-4 top-4 {{ $tamu ? 'z-[70]' : 'z-[300]' }} flex flex-col items-stretch gap-2 sm:inset-x-auto sm:right-5 sm:top-5 sm:items-end" aria-live="polite">
     <template x-for="t in $store.toasts.items" :key="t.id">
-        <div class="max-w-[360px] animate-wt-fade rounded border border-l-4 border-cream-300 bg-cream-50 px-4 py-3 text-sm shadow-wt-lg"
+        <div class="pointer-events-auto max-w-full animate-wt-fade break-words rounded border sm:max-w-[360px] border-l-4 border-cream-300 bg-cream-50 px-4 py-3 text-sm shadow-wt-lg"
              :style="`border-left-color:${t.warna}`" x-text="t.teks"></div>
     </template>
 </div>
 
 {{-- Bilah offline dan toast koneksi/sesi (resources/js/koneksi.js) --}}
-@include('partials.koneksi')
+@include('partials.koneksi', ['tamu' => $tamu])
 
 {{-- Pesan kilat dari server; dibaca skrip di bawah --}}
 <script type="application/json" id="pesan-kilat">@json(array_filter(['status' => session('status'), 'error' => session('error')]))</script>

@@ -157,7 +157,7 @@
         <div class="wt-card p-4">
             <div class="flex items-center gap-2">
                 <h2 class="m-0 flex-1 font-display text-[13px] font-bold uppercase tracking-[.06em]">Menu sedang habis ({{ $menuHabis->count() }})</h2>
-                <a href="{{ route('staf.fnb.ketersediaan') }}" class="text-[12px]">Ketersediaan menu</a>
+                <a href="{{ route('staf.fnb.ketersediaan') }}" class="wt-sentuh text-[12px]">Ketersediaan menu</a>
             </div>
             @if ($menuHabis->isEmpty())
                 <p class="mb-0 mt-3 text-[13px] text-ink-500">Semua menu tersedia.</p>

@@ -30,7 +30,7 @@
         <x-staf.baris-form nama="bed_type" label="Jenis kasur" wajib bantuan="Tamu memilih jenis kasur saat memesan." lebar tag="div">
             <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Jenis kasur" aria-required="true">
                 @foreach (Room::BED_TYPES as $nilai => $label)
-                    <label class="inline-flex min-h-10 cursor-pointer items-center rounded-xl border border-[#E5DACB] bg-white px-3.5 text-[13px] has-[:checked]:border-brown-800 has-[:checked]:bg-brown-800 has-[:checked]:text-cream-150">
+                    <label class="inline-flex min-h-10 pointer-coarse:min-h-11 cursor-pointer items-center rounded-xl border border-[#E5DACB] bg-white px-3.5 text-[13px] has-[:checked]:border-brown-800 has-[:checked]:bg-brown-800 has-[:checked]:text-cream-150">
                         <input type="radio" name="bed_type" value="{{ $nilai }}" x-model="isi.bed_type" @change="hapus('bed_type')" aria-required="true" class="sr-only">{{ $label }}
                     </label>
                 @endforeach

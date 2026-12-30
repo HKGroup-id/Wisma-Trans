@@ -56,7 +56,7 @@
         </div>
     </div>
 
-    <div class="wt-card overflow-x-auto shadow-wt-xs">
+    <div class="wt-card @container overflow-x-auto shadow-wt-xs">
         <table class="wt-tabel-kartu w-full min-w-[960px] border-collapse">
             <thead>
                 <tr>
@@ -77,7 +77,7 @@
                         <td class="wt-td" data-label="Status"><span class="wt-lencana {{ GayaPesanan::TAHAP[$x->status] ?? '' }}">{{ PM::STATUS[$x->status] ?? $x->status }}</span></td>
                     </tr>
                 @empty
-                    <tr><td colspan="7" class="wt-td py-16 text-center text-sm text-ink-500">Tidak ada pesanan yang cocok dengan saringan.</td></tr>
+                    <x-staf.baris-kosong kolom="7">Tidak ada pesanan yang cocok dengan saringan.</x-staf.baris-kosong>
                 @endforelse
             </tbody>
         </table>

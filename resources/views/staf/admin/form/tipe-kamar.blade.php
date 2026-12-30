@@ -41,7 +41,7 @@
         <x-staf.baris-form nama="fasilitas" label="Fasilitas di kamar" bantuan="Fasilitas baru ditambahkan di menu Fasilitas." lebar tag="div">
             <div class="flex flex-wrap gap-2">
                 @foreach ($fasilitas as $f)
-                    <label class="inline-flex min-h-10 cursor-pointer items-center rounded-xl border border-[#E5DACB] bg-white px-3.5 text-[13px] has-[:checked]:border-brown-800 has-[:checked]:bg-brown-800 has-[:checked]:text-cream-150">
+                    <label class="inline-flex min-h-10 pointer-coarse:min-h-11 cursor-pointer items-center rounded-xl border border-[#E5DACB] bg-white px-3.5 text-[13px] has-[:checked]:border-brown-800 has-[:checked]:bg-brown-800 has-[:checked]:text-cream-150">
                         <input type="checkbox" name="fasilitas[]" value="{{ $f->id }}" x-model="isi.fasilitas" class="sr-only">{{ $f->name }}
                     </label>
                 @endforeach

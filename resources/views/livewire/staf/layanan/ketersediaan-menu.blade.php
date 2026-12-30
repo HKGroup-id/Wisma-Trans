@@ -21,7 +21,7 @@
         <div class="relative flex-none" x-data="{ buka: false }" @mouseenter="buka = true" @mouseleave="buka = false" @keydown.escape="buka = false">
             <button type="button" @click="buka = !buka" @focus="buka = true" @blur="buka = false" :aria-expanded="buka"
                     aria-label="Info tanda habis" aria-describedby="info-tanda-habis" data-info-habis
-                    class="flex h-8 w-8 items-center justify-center rounded-full border-0 bg-transparent text-ink-500 transition hover:bg-cream-200 hover:text-brown-800 focus-visible:bg-cream-200 focus-visible:text-brown-800">
+                    class="flex h-8 w-8 pointer-coarse:-m-1.5 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-full border-0 bg-transparent text-ink-500 transition hover:bg-cream-200 hover:text-brown-800 focus-visible:bg-cream-200 focus-visible:text-brown-800">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><path d="M12 16.5v-5"/><path d="M12 8h.01"/></svg>
             </button>
             <div id="info-tanda-habis" role="tooltip" x-show="buka" x-cloak

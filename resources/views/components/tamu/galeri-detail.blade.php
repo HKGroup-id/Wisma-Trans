@@ -1,6 +1,7 @@
 @props(['tipe'])
 {{-- Galeri halaman detail tipe kamar (tipe dengan foto; tanpa foto halaman memakai foto bangunan).
-     HP: satu foto 4/3 yang bisa digeser dengan penanda "1/13". Tablet (sm): tinggi 340px, satu foto besar dan dua kecil.
+     HP (di bawah md): satu foto 420px yang bisa digeser, titik (maks. 5) dan pil "13 foto" yang membuka galeri layar penuh.
+     Tablet (md): tinggi 340px, satu foto besar dan dua kecil.
      Desktop (lg): tinggi 460px, grid 2fr 1fr 1fr dua baris, satu foto besar dan empat kecil. Foto kecil terakhir diberi tombol
      "Lihat semua foto (n)". Foto lebih sedikit: 1 besar + 2 kecil (3–4 foto), 1 besar + 1 kecil (2 foto), atau satu foto.
      Klik foto mana pun membuka galeri layar penuh mulai dari foto itu. --}}
@@ -24,7 +25,7 @@
         bukaLayar(k) { this.i = k; this.layar = true; this.$nextTick(() => { const el = this.$refs.jalurLayar; if (el) el.scrollLeft = el.clientWidth * k; }); },
      }" {{ $attributes }} data-galeri-detail>
     {{-- HP --}}
-    <div class="relative -mx-4 aspect-[4/3] overflow-hidden bg-brown-800 sm:hidden">
+    <div class="relative -mx-4 h-[420px] overflow-hidden bg-brown-800 sm:-mx-6 md:hidden">
         <div @scroll.debounce.60ms="i = Math.round($el.scrollLeft / $el.clientWidth)"
              class="flex h-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             @foreach ($foto as $k => $url)
@@ -33,13 +34,24 @@
                 </button>
             @endforeach
         </div>
+        <div class="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(30,20,14,.35),transparent_30%)]" aria-hidden="true"></div>
+        {{-- Bagian bawah foto tertutup lembar isi (-28px), jadi titik dan pil berada di atasnya --}}
         @if ($n > 1)
-            <span class="pointer-events-none absolute bottom-3 right-3 rounded-full bg-[rgba(40,27,18,.72)] px-2.5 py-1 text-xs font-semibold tabular-nums text-cream-50" x-text="(i + 1) + '/' + n">1/{{ $n }}</span>
+            @php $titik = min($n, 5); @endphp
+            <div class="pointer-events-none absolute inset-x-0 bottom-[42px] flex justify-center gap-1.5" aria-hidden="true">
+                @for ($k = 0; $k < $titik; $k++)
+                    <span class="h-1.5 rounded-full bg-cream-50 transition-all" :class="Math.round(i * {{ $titik - 1 }} / {{ $n - 1 }}) === {{ $k }} ? 'w-4 opacity-100' : 'w-1.5 opacity-60'"></span>
+                @endfor
+            </div>
         @endif
+        <button type="button" @click="bukaLayar(i)" aria-label="Lihat semua {{ $n }} foto"
+                class="absolute bottom-[38px] right-4 inline-flex h-7 items-center gap-1.5 rounded-full border-0 bg-[rgba(30,20,14,.6)] px-3 text-[13px] font-semibold tabular-nums sm:text-xs text-cream-50 before:absolute before:-inset-2 before:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sand-300">
+            <x-tamu.ikon nama="grid" ukuran="13" />{{ $n }} foto
+        </button>
     </div>
 
     {{-- Tablet dan desktop --}}
-    <div class="hidden h-[340px] gap-2.5 overflow-hidden rounded-2xl sm:grid lg:h-[460px] {{ $grid }}">
+    <div class="hidden h-[340px] gap-2.5 overflow-hidden rounded-2xl md:grid lg:h-[460px] {{ $grid }}">
         @foreach (array_slice($foto, 0, $lg) as $k => $url)
             @php
                 $akhirSm = $n > 1 && $k === $sm - 1;

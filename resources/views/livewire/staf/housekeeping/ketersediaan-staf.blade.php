@@ -34,11 +34,11 @@
         <div class="min-w-0 flex-1">
             <h2 class="m-0 font-display text-[17px] font-extrabold">Jadwal ketersediaan</h2>
             <p class="m-0 mt-0.5 text-[13px] text-ink-500" data-keterangan-minggu>Minggu {{ $teksMinggu }} · klik sel untuk mengganti status. Kapasitas dihitung dari batas beban staf yang hadir.
-                <span class="group relative inline-flex align-middle" data-info-batas>
-                    <button type="button" class="inline-flex h-4 w-4 items-center justify-center rounded-full border-0 bg-transparent p-0 text-ink-500 hover:text-ink-900 pointer-coarse:h-6 pointer-coarse:w-6" aria-label="{{ $infoBatas }}">
+                <span class="group relative inline-flex align-middle" data-info-batas x-data="{ buka: false }" @click.outside="buka = false" @keydown.escape="buka = false">
+                    <button type="button" @click="buka = ! buka" :aria-expanded="buka" class="inline-flex h-4 w-4 items-center justify-center rounded-full border-0 bg-transparent p-0 text-ink-500 hover:text-ink-900 pointer-coarse:-m-3.5 pointer-coarse:h-11 pointer-coarse:w-11" aria-label="{{ $infoBatas }}">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
                     </button>
-                    <span role="tooltip" class="pointer-events-none absolute left-1/2 top-full z-20 mt-1 hidden w-64 -translate-x-1/2 rounded-md bg-ink-900 px-3 py-2 text-left text-[12px] font-normal leading-snug text-cream-50 shadow-wt-md group-focus-within:block group-hover:block">{{ $infoBatas }}</span>
+                    <span role="tooltip" class="pointer-events-none absolute left-1/2 top-full z-20 mt-1 hidden w-64 -translate-x-1/2 rounded-md bg-ink-900 px-3 py-2 text-left text-[12px] font-normal leading-snug text-cream-50 shadow-wt-md group-focus-within:block group-hover:block max-w-[calc(100vw-2rem)]" :class="buka && '!block'">{{ $infoBatas }}</span>
                 </span>
             </p>
         </div>
@@ -73,7 +73,7 @@
     @error('sel')<p class="mb-3 rounded-md border border-[rgba(212,81,74,.3)] bg-[rgba(212,81,74,.06)] px-4 py-3 text-[13px] text-status-dirty" role="alert" data-error>{{ $message }}</p>@enderror
 
     {{-- Tabel staf × 7 hari; kolom nama tetap terlihat saat digeser di layar sempit --}}
-    <div class="wt-card overflow-x-auto">
+    <div class="wt-card @container overflow-x-auto">
         <table class="w-full min-w-[920px] border-collapse">
             <thead>
                 <tr>
@@ -82,7 +82,7 @@
                         @php $tgl = Carbon::parse($t); $kini = $t === $hariIni; @endphp
                         <th @class(['wt-th text-center', '!bg-brown-800 !text-cream-50' => $kini, 'opacity-70' => $lewat[$t]]) data-kepala-hari="{{ $t }}">
                             <span class="block">{{ $tgl->translatedFormat('D j M') }}</span>
-                            @if ($kini)<span class="block text-[10px] tracking-[.1em]" data-hari-ini>HARI INI</span>@endif
+                            @if ($kini)<span class="block text-[11px] tracking-[.1em] sm:text-[10px]" data-hari-ini>HARI INI</span>@endif
                         </th>
                     @endforeach
                 </tr>
@@ -190,7 +190,7 @@
                         @endforeach
                     </tr>
                 @empty
-                    <tr><td colspan="8" class="wt-td py-10 text-center text-sm text-ink-500">Belum ada akun Housekeeping yang aktif.</td></tr>
+                    <x-staf.baris-kosong kolom="8" jarak="py-10">Belum ada akun Housekeeping yang aktif.</x-staf.baris-kosong>
                 @endforelse
             </tbody>
             @if ($staf->isNotEmpty())

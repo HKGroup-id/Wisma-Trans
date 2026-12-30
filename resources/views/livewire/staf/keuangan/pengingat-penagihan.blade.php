@@ -126,7 +126,7 @@
     </div>
 
     @if ($tab === 'riwayat')
-        <div class="wt-card overflow-x-auto shadow-wt-xs">
+        <div class="wt-card @container overflow-x-auto shadow-wt-xs">
             <table class="w-full min-w-[900px] border-collapse">
                 <thead><tr><th class="wt-th">Tagihan</th><th class="wt-th">Tahap</th><th class="wt-th">Kanal</th><th class="wt-th">Penerima</th><th class="wt-th">Jadwal</th><th class="wt-th">Status</th><th class="wt-th">Petugas</th></tr></thead>
                 <tbody>
@@ -142,7 +142,7 @@
                             <td class="wt-td text-[13px]">{{ $x->verifiedBy?->name ?? ($x->reminder_stage === 'internal' ? 'Sistem' : '—') }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="wt-td py-16 text-center text-sm text-ink-500">Belum ada pengingat.</td></tr>
+                        <x-staf.baris-kosong kolom="7">Belum ada pengingat.</x-staf.baris-kosong>
                     @endforelse
                 </tbody>
             </table>
@@ -150,7 +150,7 @@
         {{ $riwayat->links('partials.halaman') }}
     @else
         @php $isi = $tab === 'terjadwal' ? $terjadwal : $periksa; @endphp
-        <div class="wt-card overflow-x-auto shadow-wt-xs">
+        <div class="wt-card @container overflow-x-auto shadow-wt-xs">
             <table class="w-full min-w-[860px] border-collapse">
                 <thead><tr><th class="wt-th">Tagihan</th><th class="wt-th">Instansi</th><th class="wt-th text-right">Sisa</th><th class="wt-th">Jatuh tempo</th><th class="wt-th">Penerima</th><th class="wt-th">Dijadwalkan</th><th class="wt-th"></th></tr></thead>
                 <tbody>
@@ -164,11 +164,11 @@
                             <td class="wt-td text-[13px]">{{ BillingReminder::KANAL[$x->channel] }} · {{ $x->recipient ?: '—' }}</td>
                             <td class="wt-td whitespace-nowrap text-[13px]">{{ $x->scheduled_date->translatedFormat('j M Y') }}</td>
                             <td class="wt-td whitespace-nowrap text-right">
-                                <button type="button" wire:click="open({{ $x->id }})" class="h-8 rounded border-0 bg-brown-800 px-3 text-xs font-bold text-cream-50 hover:bg-brown-900 pointer-coarse:h-11">Periksa &amp; kirim</button>
+                                <button type="button" wire:click="open({{ $x->id }})" class="h-8 rounded border-0 bg-brown-800 px-3 text-[13px] font-bold sm:text-xs text-cream-50 hover:bg-brown-900 pointer-coarse:h-11">Periksa &amp; kirim</button>
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="7" class="wt-td py-16 text-center text-sm text-ink-500">{{ $tab === 'terjadwal' ? 'Tidak ada pengingat yang terjadwal.' : 'Tidak ada pengingat yang perlu diperiksa.' }}</td></tr>
+                        <x-staf.baris-kosong kolom="7">{{ $tab === 'terjadwal' ? 'Tidak ada pengingat yang terjadwal.' : 'Tidak ada pengingat yang perlu diperiksa.' }}</x-staf.baris-kosong>
                     @endforelse
                 </tbody>
             </table>

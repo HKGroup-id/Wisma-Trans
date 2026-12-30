@@ -9,13 +9,13 @@ use Carbon\CarbonInterface;
 /**
  * Rekap kas harian (pengganti rekap Excel): hanya transaksi berhasil pada tanggal itu, dijumlah per metode
  * dan per kanal; pengembalian dana mengurangi total. Refund yang masih menunggu tidak ikut.
- * Dipakai juga kartu "Transaksi hari ini" di Dashboard ($user null = semua transaksi, untuk tampilan baca saja Admin).
+ * Dipakai juga kartu "Uang masuk hari ini" di Dashboard ($user null = semua transaksi, untuk tampilan baca saja Admin).
  */
 class RekapKas
 {
     /**
      * @return array{tanggal: CarbonInterface, metode: array<string, array{masuk: float, keluar: float, bersih: float}>,
-     *               kelompok: array<string, array{label: string, masuk: float, keluar: float, bersih: float, jumlah: int}>,
+     *               kelompok: array<string, array{label: string, masuk: float, keluar: float, bersih: float, jumlah: int, jumlahMasuk: int}>,
      *               kanal: array<string, float>, masuk: float, refund: float, bersih: float, jumlah: int, jumlahMasuk: int}
      */
     public static function untuk(CarbonInterface $tanggal, ?User $user): array
@@ -39,7 +39,8 @@ class RekapKas
             $masuk = (float) $g->where('transaction_type', 'payment')->sum('amount');
             $keluar = (float) $g->where('transaction_type', 'refund')->sum('amount');
 
-            return ['label' => $label, 'masuk' => $masuk, 'keluar' => $keluar, 'bersih' => $masuk - $keluar, 'jumlah' => $g->count()];
+            return ['label' => $label, 'masuk' => $masuk, 'keluar' => $keluar, 'bersih' => $masuk - $keluar, 'jumlah' => $g->count(),
+                'jumlahMasuk' => $g->where('transaction_type', 'payment')->count()];
         })->all();
 
         return [

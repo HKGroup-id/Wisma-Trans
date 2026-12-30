@@ -118,10 +118,10 @@
             </label>
         </div>
         @if ($bolehLaporan)
-            <div class="mb-3 text-right"><a href="{{ route('staf.laporan.pelanggan') }}" class="text-[13px] font-semibold" data-tautan-laporan-pelanggan>Laporan pelanggan lengkap</a></div>
+            <div class="mb-3 text-right"><a href="{{ route('staf.laporan.pelanggan') }}" class="wt-sentuh text-[13px] font-semibold" data-tautan-laporan-pelanggan>Laporan pelanggan lengkap</a></div>
         @endif
 
-        <div class="wt-card overflow-x-auto shadow-wt-xs">
+        <div class="wt-card @container overflow-x-auto shadow-wt-xs">
             <table class="w-full min-w-[860px] border-collapse">
                 <thead><tr>
                     <th class="wt-th">Nama</th><th class="wt-th">Segmen</th>
@@ -153,7 +153,7 @@
                             @if ($manager)<td class="wt-td text-right tabular-nums">{{ $rp($x->belanja) }}</td>@endif
                         </tr>
                     @empty
-                        <tr><td colspan="{{ $manager ? 6 : 5 }}" class="wt-td py-16 text-center text-sm text-ink-500">Tidak ada pelanggan yang cocok.</td></tr>
+                        <x-staf.baris-kosong :kolom="$manager ? 6 : 5">Tidak ada pelanggan yang cocok.</x-staf.baris-kosong>
                     @endforelse
                 </tbody>
             </table>

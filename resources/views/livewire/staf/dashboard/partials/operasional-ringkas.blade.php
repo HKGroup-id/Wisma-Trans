@@ -71,13 +71,13 @@
         </div>
         @if ($transaksi)
             <div class="flex items-center justify-between gap-3 border-t border-cream-300 px-4 py-3 text-[13px]" data-transaksi-hari-ini>
-                <span class="group relative min-w-0">
+                <span class="group relative min-w-0" x-data="{ buka: false }" @click.outside="buka = false" @keydown.escape="buka = false">
                     <span class="font-semibold">Transaksi hari ini</span> <span class="text-ink-500">· {{ $transaksi['ket'] }}</span>
                     @if (! empty($transaksi['rincian']))
-                        <button type="button" class="ml-1 inline-flex h-4 w-4 items-center justify-center rounded-full border-0 bg-transparent p-0 align-middle text-ink-500 hover:text-ink-900" aria-label="Rincian metode: {{ implode(', ', $transaksi['rincian']) }}">
+                        <button type="button" @click="buka = ! buka" :aria-expanded="buka" class="ml-1 inline-flex h-4 w-4 pointer-coarse:-m-3.5 pointer-coarse:ml-0 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-full border-0 bg-transparent p-0 align-middle text-ink-500 hover:text-ink-900" aria-label="Rincian metode: {{ implode(', ', $transaksi['rincian']) }}">
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
                         </button>
-                        <span role="tooltip" class="pointer-events-none invisible absolute bottom-full left-0 z-20 mb-1 flex w-56 flex-col gap-0.5 rounded-md bg-ink-900 px-3 py-2 text-[12px] tabular-nums text-cream-50 opacity-0 shadow-wt-md transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100" data-rincian-metode>
+                        <span role="tooltip" class="pointer-events-none invisible absolute bottom-full left-0 z-20 mb-1 flex w-56 flex-col gap-0.5 rounded-md bg-ink-900 px-3 py-2 text-[12px] tabular-nums text-cream-50 opacity-0 shadow-wt-md transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 max-w-[calc(100vw-2rem)]" :class="buka && '!visible !opacity-100'" data-rincian-metode>
                             @foreach ($transaksi['rincian'] as $r)<span>{{ $r }}</span>@endforeach
                         </span>
                     @endif

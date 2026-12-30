@@ -5,7 +5,7 @@
             tulis(k, v) { try { localStorage.setItem(k, v); } catch { /* mode privat */ } },
         };
 
-        // Sidebar: pilihan ciut diingat per perangkat; 768–1279px otomatis ciut
+        // Sidebar: laci (off-canvas) di bawah 1024px; pilihan ciut diingat per perangkat; 1024–1279px otomatis ciut
         Alpine.data('panelStaf', () => ({
             ciut: false,
             laci: false,
@@ -21,7 +21,7 @@
                 requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('wt-anim')));
             },
             // Label ikon hanya muncul saat sidebar diciutkan (bukan saat laci terbuka di layar kecil)
-            modeCiut() { return this.ciut && !this.laci && window.innerWidth >= 768; },
+            modeCiut() { return this.ciut && !this.laci && window.innerWidth >= 1024; },
             tunjuk(el) {
                 if (el?.dataset.grup && this.modeCiut()) return this.bukaMelayang(el);
                 if (el) this.tutupMelayang();

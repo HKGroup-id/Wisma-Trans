@@ -7,7 +7,7 @@
         <div class="flex items-center gap-3 font-display text-[11px] font-semibold uppercase tracking-[.32em] text-clay-500">
             <span class="h-px w-8 bg-clay-500/50"></span>Error {{ $kode }}<span class="h-px w-8 bg-clay-500/50"></span>
         </div>
-        <h1 class="mb-0 mt-5 max-w-[640px] font-display text-[32px] font-extrabold uppercase leading-[1.1] tracking-[.03em] sm:text-[44px]">{{ $judul }}</h1>
+        <h1 class="mb-0 mt-5 max-w-[640px] font-display text-[30px] font-extrabold uppercase leading-[1.1] tracking-[.03em] sm:text-[44px]">{{ $judul }}</h1>
         <p class="mb-0 mt-4 max-w-[480px] text-[15px] leading-relaxed text-ink-500" data-pesan-error>{{ $pesan }}</p>
 
         @if ($tombol)

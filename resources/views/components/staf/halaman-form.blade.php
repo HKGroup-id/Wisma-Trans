@@ -16,7 +16,7 @@
      class="-m-4 min-h-[calc(100dvh-64px)] bg-[#FAF7F2] p-4 text-[#2B211A] sm:-m-6 sm:p-6" data-halaman-form>
     <div class="mx-auto max-w-[920px]">
         <a href="{{ $urlKembali }}" @click.prevent="tinggalkan($el.href)" data-kembali-daftar
-           class="inline-flex min-h-9 items-center gap-1.5 text-[13px] font-medium text-clay-600 hover:text-clay-500 hover:no-underline">
+           class="inline-flex min-h-9 items-center gap-1.5 text-[13px] pointer-coarse:min-h-11 font-medium text-clay-600 hover:text-clay-500 hover:no-underline">
             <span aria-hidden="true">←</span> Kembali ke daftar
         </a>
         <h2 class="m-0 mt-1 font-sans text-2xl font-semibold normal-case tracking-normal text-[#2B211A]">{{ $judul }}</h2>

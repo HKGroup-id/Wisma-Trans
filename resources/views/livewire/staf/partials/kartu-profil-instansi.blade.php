@@ -13,7 +13,7 @@
         <span class="font-semibold">{{ $instansi->name }}</span>
         <x-staf.status-instansi :instansi="$instansi" />
         @if (! empty($tautan))
-            <a href="{{ $tautan }}" class="ml-auto text-[12px] font-semibold text-clay-600" data-lihat-instansi>Lihat instansi</a>
+            <a href="{{ $tautan }}" class="wt-sentuh ml-auto text-[12px] font-semibold text-clay-600" data-lihat-instansi>Lihat instansi</a>
         @endif
     </div>
     <p class="m-0 mt-1.5" data-kunjungan-instansi>

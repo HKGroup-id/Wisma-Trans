@@ -7,7 +7,7 @@
         <x-tamu.ikon nama="topi-chef-isi" ukuran="12" />
     </span>
 @else
-    <span {{ $attributes->merge(['class' => 'inline-flex flex-none items-center gap-1 rounded-full bg-[rgba(181,113,74,.12)] py-0.5 pl-0.5 pr-2 font-display text-[9px] font-bold uppercase tracking-[.12em] text-clay-600']) }} data-lencana-chef>
+    <span {{ $attributes->merge(['class' => 'inline-flex flex-none items-center gap-1 rounded-full bg-[rgba(181,113,74,.12)] py-0.5 pl-0.5 pr-2 font-display text-[10.5px] font-bold uppercase tracking-[.12em] sm:text-[9px] text-clay-600']) }} data-lencana-chef>
         <span class="flex h-4 w-4 items-center justify-center rounded-full bg-[rgba(181,113,74,.18)]" aria-hidden="true"><x-tamu.ikon nama="topi-chef-isi" ukuran="11" /></span>
         Rekomendasi Chef
     </span>

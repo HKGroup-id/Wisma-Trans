@@ -108,14 +108,14 @@
     @endif
 
     @auth
-        <a href="{{ route('pesanan') }}" class="mb-4 inline-flex items-center gap-1.5 text-[13px] text-ink-500 hover:text-clay-600">
+        <a href="{{ route('pesanan') }}" class="mb-4 inline-flex items-center gap-1.5 pointer-coarse:min-h-11 text-[13px] text-ink-500 hover:text-clay-600">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Pesanan saya
         </a>
     @endauth
     <div class="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
             <div class="wt-eyebrow">Pesanan makanan</div>
-            <h1 class="mb-0 mt-1.5 font-display text-2xl font-extrabold tracking-[.02em] tabular-nums">{{ $order->order_code }}</h1>
+            <h1 class="mb-0 mt-1.5 font-display text-2xl font-extrabold tracking-[.02em] tabular-nums break-all">{{ $order->order_code }}</h1>
             {{-- Lencana: status tamu, waktu, dan penyajian --}}
             <div class="mt-2.5 flex flex-wrap gap-2 text-[12.5px]" data-lencana-pesanan>
                 <span class="inline-flex items-center rounded-full border border-cream-400 bg-cream-200 px-3 py-1 font-bold text-brown-800" data-lencana-status>{{ $order->keadaanTamu()[1] }}</span>
@@ -134,7 +134,7 @@
             </div>
         </div>
         @unless ($hanyaLihat)
-        <button type="button" @click="salin()" class="inline-flex h-9 items-center gap-2 rounded-full border border-cream-300 bg-cream-50 px-4 text-[13px] text-brown-800 hover:bg-cream-200">
+        <button type="button" @click="salin()" class="inline-flex h-9 pointer-coarse:h-11 items-center gap-2 rounded-full border border-cream-300 bg-cream-50 px-4 text-[13px] text-brown-800 hover:bg-cream-200">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
             Salin tautan pesanan
         </button>
@@ -200,7 +200,7 @@
                 <div class="flex justify-between gap-3"><dt class="text-ink-500">Pemesan</dt><dd class="m-0 truncate font-semibold">{{ $order->customer?->full_name }}</dd></div>
                 <div class="flex justify-between gap-3"><dt class="text-ink-500">Penyajian</dt><dd class="m-0 text-right font-semibold">{{ $penyajianLengkap }}</dd></div>
                 <div class="flex justify-between gap-3"><dt class="text-ink-500">Disiapkan</dt><dd class="m-0 text-right font-semibold" data-disiapkan>{{ $teksDisiapkan ?? $waktuTamu }}</dd></div>
-                <div class="flex justify-between gap-3"><dt class="text-ink-500">Nomor nota</dt><dd class="m-0 font-semibold tabular-nums">{{ $order->invoice?->invoice_number }}</dd></div>
+                <div class="flex justify-between gap-3"><dt class="text-ink-500">Nomor nota</dt><dd class="m-0 min-w-0 break-all text-right font-semibold tabular-nums">{{ $order->invoice?->invoice_number }}</dd></div>
             </dl>
             {{-- Hanya bila tamu boleh membatalkan sendiri (JadwalResto::bolehBatalTamu) --}}
             @if (! $hanyaLihat && JadwalResto::bolehBatalTamu($order))
@@ -278,7 +278,7 @@
             <div><dt class="text-xs text-ink-500">Nomor WhatsApp</dt><dd class="m-0 font-semibold tabular-nums">{{ $hpSamar }}</dd></div>
         @endif
         @if ($order->invoice)
-            <div><dt class="text-xs text-ink-500">Nomor nota</dt><dd class="m-0 font-semibold tabular-nums">{{ $order->invoice->invoice_number }}</dd></div>
+            <div><dt class="text-xs text-ink-500">Nomor nota</dt><dd class="m-0 break-all font-semibold tabular-nums">{{ $order->invoice->invoice_number }}</dd></div>
         @endif
         <div>
             <dt class="text-xs text-ink-500">Pembayaran</dt>

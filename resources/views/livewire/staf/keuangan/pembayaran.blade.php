@@ -39,7 +39,7 @@
             // Tombol salin kecil: teks disalin apa adanya (nomor rekening, nominal tanpa titik, tautan)
             $salin = fn (string $teks, string $label, string $data) => '<button type="button" x-data @click="navigator.clipboard?.writeText('.e(json_encode($teks, JSON_UNESCAPED_SLASHES)).').then(() => $store.toasts.tampil('.e(json_encode($label.' disalin')).')).catch(() => $store.toasts.tampil('.e(json_encode($label.' tidak dapat disalin')).', \'#E8AC45\'))" class="ml-1 inline-flex h-6 items-center rounded-full border border-cream-300 bg-cream-50 px-2 text-[11px] font-semibold text-brown-800 hover:bg-cream-200" '.$data.'>Salin</button>';
         @endphp
-        <div class="wt-card overflow-x-auto shadow-wt-xs">
+        <div class="wt-card @container overflow-x-auto shadow-wt-xs">
             <table class="w-full min-w-[1100px] border-collapse">
                 <thead><tr><th class="wt-th">Nota</th><th class="wt-th">Pelanggan</th><th class="wt-th text-right">Jumlah</th><th class="wt-th">Alasan</th><th class="wt-th">Cara pengembalian</th><th class="wt-th">Tujuan transfer</th><th class="wt-th">Umur</th><th class="wt-th"></th></tr></thead>
                 <tbody>
@@ -93,7 +93,7 @@
                                     @if ($c['kode'] === 'midtrans')
                                         <button type="button" wire:click="cobaLagi({{ $p->id }})" wire:loading.attr="disabled" class="h-8 rounded border border-clay-500 bg-transparent px-3 text-xs font-bold text-clay-600 hover:bg-[rgba(181,113,74,.08)]" data-coba-refund>Coba refund lagi</button>
                                     @endif
-                                    <button type="button" wire:click="mulai({{ $p->id }}, 'selesai')" class="ml-1 h-8 rounded border-0 bg-brown-800 px-3 text-xs font-bold text-cream-50 hover:bg-brown-900" data-tandai-ditransfer>Tandai sudah ditransfer</button>
+                                    <button type="button" wire:click="mulai({{ $p->id }}, 'selesai')" class="ml-1 h-8 rounded border-0 bg-brown-800 px-3 text-[13px] font-bold sm:text-xs text-cream-50 hover:bg-brown-900" data-tandai-ditransfer>Tandai sudah ditransfer</button>
                                     <button type="button" wire:click="mulai({{ $p->id }}, 'hangus')" class="wt-btn-sm ml-1 h-8 !text-status-dirty" data-tandai-tidak-diambil>Dana tidak dikembalikan</button>
                                 @else
                                     <span class="text-[12px] text-ink-500" data-diproses-manager>Diproses Manager</span>
@@ -147,7 +147,7 @@
                             </tr>
                         @endif
                     @empty
-                        <tr><td colspan="8" class="wt-td py-16 text-center text-sm text-ink-500">Tidak ada dana yang perlu dikembalikan.</td></tr>
+                        <x-staf.baris-kosong kolom="8">Tidak ada dana yang perlu dikembalikan.</x-staf.baris-kosong>
                     @endforelse
                 </tbody>
             </table>
@@ -190,7 +190,7 @@
                         @foreach ($rekap['kelompok'] as $m => $x)
                             <tr wire:key="rekap-{{ $m }}" @class(['bg-[rgba(232,172,69,.10)]' => $metode === $m, 'text-ink-500' => $x['jumlah'] === 0])>
                                 <td class="wt-td">
-                                    <button type="button" wire:click="$set('metode', '{{ $metode === $m ? '' : $m }}')" class="border-0 bg-transparent p-0 text-left font-medium text-inherit hover:text-clay-600 hover:underline" title="{{ $metode === $m ? 'Tampilkan semua metode' : 'Tampilkan transaksi '.$x['label'] }}">{{ $x['label'] }}</button>
+                                    <button type="button" wire:click="$set('metode', '{{ $metode === $m ? '' : $m }}')" class="border-0 bg-transparent p-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-left font-medium text-inherit hover:text-clay-600 hover:underline" title="{{ $metode === $m ? 'Tampilkan semua metode' : 'Tampilkan transaksi '.$x['label'] }}">{{ $x['label'] }}</button>
                                 </td>
                                 <td class="wt-td text-right tabular-nums">{{ $x['jumlah'] }}</td>
                                 <td class="wt-td text-right tabular-nums">{{ $rp($x['masuk']) }}</td>
@@ -211,7 +211,7 @@
             </div>
         </section>
 
-        <div class="wt-card overflow-x-auto shadow-wt-xs">
+        <div class="wt-card @container overflow-x-auto shadow-wt-xs">
             <table class="w-full min-w-[1000px] border-collapse">
                 <thead><tr><th class="wt-th">Kode</th><th class="wt-th">Waktu</th><th class="wt-th">Nota</th><th class="wt-th">Tujuan</th><th class="wt-th">Metode</th><th class="wt-th">Kanal</th><th class="wt-th">Status</th><th class="wt-th text-right">Jumlah</th><th class="wt-th">Penerima</th></tr></thead>
                 <tbody>
@@ -243,7 +243,7 @@
                             <td class="wt-td text-[13px]">{{ $p->receivedBy?->name ?? ($p->channel === 'online' ? 'Midtrans' : '—') }}</td>
                         </tr>
                     @empty
-                        <tr><td colspan="9" class="wt-td py-16 text-center text-sm text-ink-500">Tidak ada transaksi pada tanggal ini.</td></tr>
+                        <x-staf.baris-kosong kolom="9">Tidak ada transaksi pada tanggal ini.</x-staf.baris-kosong>
                     @endforelse
                 </tbody>
             </table>

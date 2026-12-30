@@ -56,7 +56,7 @@
                         <span class="mr-1 text-[12px] text-ink-500">Jenis kasur:</span>
                         @foreach (['' => 'Semua'] + $jenisKasur->mapWithKeys(fn ($b) => [$b => Room::labelKasur($b)])->all() as $v => $l)
                             <button type="button" wire:click="$set('saringKasur', '{{ $v }}')" aria-pressed="{{ $saringKasur === $v ? 'true' : 'false' }}"
-                                    @class(['h-8 rounded-full border px-3 text-[12px] font-semibold transition-colors',
+                                    @class(['h-8 rounded-full border px-3 text-[13px] font-semibold transition-colors sm:text-[12px]',
                                         'border-brown-800 bg-brown-800 text-cream-50' => $saringKasur === $v, 'border-cream-300 bg-cream-50 text-ink-500 hover:text-ink-900' => $saringKasur !== $v])>{{ $l }}</button>
                         @endforeach
                     </div>
@@ -164,11 +164,11 @@
         </div>
         <div class="flex flex-col gap-3 border-t border-cream-300 px-5 py-4">
             @if ($hariIni)
-                <label class="flex min-h-6 items-center gap-2.5 text-[13px]">
+                <label class="flex min-h-6 pointer-coarse:min-h-11 items-center gap-2.5 text-[13px]">
                     <input type="checkbox" wire:model.live="langsungCheckIn" class="h-4 w-4 accent-brown-800"> Langsung check-in
                 </label>
                 @if ($langsungCheckIn)
-                    <label class="flex min-h-6 items-center gap-2.5 text-[13px]">
+                    <label class="flex min-h-6 pointer-coarse:min-h-11 items-center gap-2.5 text-[13px]">
                         <input type="checkbox" wire:model.live="ktpDitahan" class="h-4 w-4 accent-brown-800"> KTP ditahan
                     </label>
                     @if ($ktpDitahan)

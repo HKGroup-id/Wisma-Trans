@@ -15,15 +15,15 @@
                 <div class="font-display text-[22px] font-semibold uppercase leading-[1.4] tracking-[.08em] text-cream-150">Kata sandi baru</div>
                 <div class="max-w-[260px] text-sm leading-[1.7] text-[rgba(242,235,220,.78)]">Setelah disimpan, Anda langsung masuk dengan kata sandi yang baru.</div>
             </div>
-            <div class="absolute inset-x-0 bottom-10 text-center font-display text-[10px] font-semibold uppercase tracking-[.24em] text-sand-300">Simple · Clean · Favour</div>
+            <div class="absolute inset-x-0 bottom-10 text-center font-display text-[10.5px] font-semibold uppercase tracking-[.24em] sm:text-[10px] text-sand-300">Simple · Clean · Favour</div>
         </div>
 
         <div class="relative flex flex-col justify-center gap-4 px-6 py-8 sm:px-10">
             <a href="{{ route('home') }}" title="Tutup"
-               class="absolute right-4 top-4 flex h-[34px] w-[34px] items-center justify-center rounded-lg hover:bg-cream-200">
+               class="absolute right-4 top-4 flex h-[34px] w-[34px] pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-lg hover:bg-cream-200">
                 <img src="{{ asset('ds/icons/x-olive.svg') }}" alt="Tutup" width="16" height="16">
             </a>
-            <div class="font-display text-[10px] font-bold uppercase tracking-[.24em] text-clay-500">Lupa kata sandi</div>
+            <div class="font-display text-[10.5px] font-bold uppercase tracking-[.24em] sm:text-[10px] text-clay-500">Lupa kata sandi</div>
 
             @if ($aturUlang['berlaku'])
                 <div class="flex flex-col gap-0.5">
@@ -75,7 +75,7 @@
                 </div>
                 <a href="{{ route('login') }}?lupa=1"
                    class="flex h-11 w-full items-center justify-center rounded-[10px] bg-clay-500 font-display text-xs font-semibold uppercase tracking-[.16em] text-cream-50 hover:bg-clay-600 hover:text-cream-50 hover:no-underline">Minta tautan baru</a>
-                <a href="{{ route('home') }}" class="self-center text-[13px] text-olive-600 hover:text-brown-800">Kembali ke beranda</a>
+                <a href="{{ route('home') }}" class="wt-sentuh self-center text-[13px] text-olive-600 hover:text-brown-800">Kembali ke beranda</a>
             @endif
         </div>
     </div>

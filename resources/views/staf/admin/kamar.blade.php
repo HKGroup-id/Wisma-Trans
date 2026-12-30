@@ -43,7 +43,7 @@
         </a>
     </form>
 
-    <div class="wt-card overflow-x-auto">
+    <div class="wt-card @container overflow-x-auto">
         <table class="w-full min-w-[820px] border-collapse">
             <thead>
                 <tr>
@@ -74,7 +74,7 @@
                         <td class="wt-td"><x-staf.aksi :i="$i" :url-ubah="route('staf.kamar.edit', $k)" /></td>
                     </tr>
                 @empty
-                    <tr><td colspan="8" class="wt-td py-10 text-center text-sm text-ink-500">Tidak ada kamar yang cocok dengan saringan.</td></tr>
+                    <x-staf.baris-kosong kolom="8" jarak="py-10">Tidak ada kamar yang cocok dengan saringan.</x-staf.baris-kosong>
                 @endforelse
             </tbody>
         </table>

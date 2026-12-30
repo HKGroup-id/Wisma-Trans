@@ -25,7 +25,7 @@
 <div x-data="dataMaster(@js(['baris' => $baris, 'kosong' => $kosong, 'urlSimpan' => route('staf.aula.store')]))">
     <x-staf.toolbar tambah="Tambah aula" cari="Cari aula" :url-tambah="route('staf.aula.create')" />
 
-    <div class="wt-card overflow-x-auto">
+    <div class="wt-card @container overflow-x-auto">
         <table class="w-full min-w-[820px] border-collapse">
             <thead>
                 <tr>
@@ -58,7 +58,7 @@
                         <td class="wt-td"><x-staf.aksi :i="$i" :url-ubah="route('staf.aula.edit', $a)" /></td>
                     </tr>
                 @endforeach
-                <tr x-show="jumlah === 0" x-cloak><td colspan="6" class="wt-td py-10 text-center text-sm text-ink-500">Tidak ada aula yang cocok dengan pencarian.</td></tr>
+                <x-staf.baris-kosong kolom="6" jarak="py-10" x-show="jumlah === 0" x-cloak>Tidak ada aula yang cocok dengan pencarian.</x-staf.baris-kosong>
             </tbody>
         </table>
     </div>

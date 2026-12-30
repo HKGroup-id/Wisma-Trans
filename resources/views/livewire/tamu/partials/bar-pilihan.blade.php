@@ -11,9 +11,9 @@
          x-effect="document.documentElement.classList.toggle('overflow-hidden', rincian && window.innerWidth < 768)"
          @keydown.escape.window="rincian = false" @buka-rincian.window="rincian = true" data-bar-pilihan>
         {{-- Latar halaman diredupkan saat rincian terbuka --}}
-        <div x-show="rincian" x-cloak x-transition.opacity.duration.200ms @click="rincian = false" class="fixed inset-0 z-[70] bg-[rgba(40,27,18,.45)]" aria-hidden="true"></div>
+        <div x-show="rincian" x-cloak x-transition.opacity.duration.200ms @click="rincian = false" class="fixed inset-0 z-[60] bg-[rgba(40,27,18,.45)]" aria-hidden="true"></div>
 
-        <div class="fixed inset-x-0 bottom-0 z-[71] flex flex-col" :class="rincian && 'max-md:top-0'">
+        <div class="fixed inset-x-0 bottom-0 z-30 flex flex-col" :class="rincian && '!z-[60] max-md:top-0'">
             {{-- Rincian pilihan (bottom sheet; layar penuh di HP) --}}
             <section x-show="rincian" x-cloak id="rincian-pilihan" role="dialog" aria-modal="true" aria-labelledby="judul-rincian"
                      x-transition:enter="transition duration-200 ease-out" x-transition:enter-start="translate-y-6 opacity-0" x-transition:enter-end="translate-y-0 opacity-100"
@@ -45,7 +45,7 @@
                                     <div class="text-[15px] font-semibold leading-snug text-ink-900 md:truncate">{{ $k['judul'] }}</div>
                                     <div class="text-[13px] leading-snug text-ink-500 md:truncate">{{ $k['maks'] }}</div>
                                 </div>
-                                <button type="button" wire:click="kurangiKamar({{ $i }})" class="flex h-8 w-8 items-center justify-center justify-self-end rounded-full border-0 bg-transparent text-ink-500 hover:bg-cream-200 hover:text-status-dirty md:order-5"
+                                <button type="button" wire:click="kurangiKamar({{ $i }})" class="flex h-8 w-8 pointer-coarse:-m-1.5 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center justify-self-end rounded-full border-0 bg-transparent text-ink-500 hover:bg-cream-200 hover:text-status-dirty md:order-5"
                                         aria-label="Hapus satu {{ $k['judul'] }}">
                                     <x-tamu.ikon nama="tutup" ukuran="15" />
                                 </button>
@@ -97,9 +97,9 @@
             </section>
 
             {{-- Bar ringkasan --}}
-            <div @class(['bg-brown-900 pb-[max(12px,env(safe-area-inset-bottom))] text-cream-50 shadow-[0_-12px_32px_-12px_rgba(40,27,18,.55)]', 'lg:hidden' => $sembunyiBarLg ?? false]) data-bar-ringkasan>
-                <div class="wt-container flex max-w-[1188px] flex-wrap items-center gap-x-5 gap-y-3 pt-3 md:flex-nowrap md:py-3.5">
-                    <div class="min-w-0 flex-1 md:flex-none">
+            <div @class(['bg-brown-900 pb-[max(12px,env(safe-area-inset-bottom))] text-cream-50 shadow-[0_-12px_32px_-12px_rgba(40,27,18,.55)]', 'lg:hidden' => $sembunyiBarLg ?? false]) data-bar-ringkasan :class="rincian || 'max-md:rounded-t-2xl'">
+                <div class="wt-container flex max-w-[1188px] flex-wrap items-center gap-x-5 gap-y-3 pt-3 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-0 md:flex-nowrap md:py-3.5">
+                    <div class="min-w-0 flex-1 max-md:col-start-1 max-md:row-start-1 md:flex-none">
                         <div class="text-xs text-[rgba(242,235,220,.75)]" data-ringkas-bar>{{ $r['jumlah'] }} kamar{{ $r['malam'] ? ' · '.$r['malam'].' malam · '.$r['rentang'] : '' }}</div>
                         <div class="font-display text-[22px] font-extrabold leading-tight tabular-nums" data-total-bar>{{ $rp($r['total']) }}</div>
                     </div>
@@ -108,7 +108,7 @@
                             <li class="whitespace-nowrap rounded-full border border-[rgba(242,235,220,.35)] px-3 py-1 text-xs text-cream-50" data-chip>{{ $c }}</li>
                         @endforeach
                     </ul>
-                    <div class="flex flex-none flex-col items-end gap-1">
+                    <div class="flex flex-none flex-col items-end gap-1 max-md:col-start-1 max-md:row-start-2 max-md:mt-0.5 max-md:items-start">
                         <button type="button" @click="rincian = !rincian" :aria-expanded="rincian" aria-controls="rincian-pilihan"
                                 class="border-0 bg-transparent p-0 text-[13px] text-cream-50 underline underline-offset-4 hover:text-sand-300">
                             <span x-text="rincian ? 'Tutup rincian ▾' : 'Lihat rincian ▴'">Lihat rincian ▴</span>
@@ -117,13 +117,13 @@
                             <a href="{{ $urlKamar }}" class="text-xs text-sand-300 hover:text-cream-50">Lihat kamar lain</a>
                         @endif
                     </div>
-                    <div class="flex w-full flex-col gap-1 md:w-auto md:flex-none">
+                    <div class="flex w-full flex-col gap-1 max-md:contents md:w-auto md:flex-none">
                         @if ($r['urlLanjut'])
-                            <a href="{{ $r['urlLanjut'] }}"@if ($klikLanjut) @click.prevent="{{ $klikLanjut }}" data-lanjutkan-masuk @endif class="wt-btn-primary h-12 w-full px-6 text-xs tracking-[.12em] md:w-auto" data-lanjutkan>Lanjutkan pemesanan →</a>
+                            <a href="{{ $r['urlLanjut'] }}"@if ($klikLanjut) @click.prevent="{{ $klikLanjut }}" data-lanjutkan-masuk @endif class="wt-btn-primary h-12 w-full px-6 text-xs tracking-[.12em] max-md:col-start-2 max-md:row-span-2 max-md:row-start-1 max-md:w-auto max-md:px-5 md:w-auto" data-lanjutkan><span class="md:hidden">Lanjutkan →</span><span class="max-md:hidden">Lanjutkan pemesanan →</span></a>
                         @else
-                            <button type="button" disabled class="wt-btn-primary h-12 w-full cursor-not-allowed px-6 text-xs tracking-[.12em] opacity-50 md:w-auto" data-lanjutkan aria-describedby="alasan-lanjut">Lanjutkan pemesanan →</button>
+                            <button type="button" disabled class="wt-btn-primary h-12 w-full cursor-not-allowed px-6 text-xs tracking-[.12em] opacity-50 max-md:col-start-2 max-md:row-span-2 max-md:row-start-1 max-md:w-auto max-md:px-5 md:w-auto" data-lanjutkan aria-describedby="alasan-lanjut"><span class="md:hidden">Lanjutkan →</span><span class="max-md:hidden">Lanjutkan pemesanan →</span></button>
                             <button type="button" id="alasan-lanjut" @click="{{ $r['aktif'] ? 'rincian = true' : 'rincian = false; ubahTanggal()' }}"
-                                    class="border-0 bg-transparent p-0 text-left text-[12px] text-sand-300 underline-offset-2 hover:underline md:text-right">
+                                    class="border-0 bg-transparent p-0 text-left text-[12px] text-sand-300 underline-offset-2 hover:underline max-md:col-span-2 max-md:mt-2 md:text-right">
                                 {{ ! $r['aktif'] ? 'Pilih tanggal menginap dulu' : Str::before($st['pesan'], '. ').'.' }}
                             </button>
                         @endif

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Staf\Dashboard\KartuRingkas;
 use App\Livewire\Staf\Dashboard\Operasional;
 use App\Livewire\Staf\Reservasi\CheckIn;
 use App\Models\Customer;
@@ -124,8 +125,9 @@ class DashboardTest extends TestCase
 
         // Teks yang tampil sama dengan halaman Laporan untuk preset "bulan ini"
         $t->assertSee(Format::tampil($uang['kamar'], 'rp'))->assertSee(Format::tampil($h['okupansi'], 'persen'))->assertSee(Format::tampil($h['adr'], 'rp'))
-            ->assertSee(route('staf.laporan.pendapatan', ['periode' => 'bulan-ini']), false)
-            ->assertSee(route('staf.laporan.hunian', ['periode' => 'hari-ini']), false);
+            ->assertSee(route('staf.laporan.pendapatan', ['periode' => 'bulan-ini']), false);
+        // Ubin Tamu menginap di kartu Kamar hari ini (KartuRingkas) menaut ke Laporan Hunian hari ini
+        Livewire::actingAs($this->akun('manager'))->test(KartuRingkas::class)->assertSee(route('staf.laporan.hunian', ['periode' => 'hari-ini']), false);
         $this->actingAs($this->akun('manager'))->get(route('staf.laporan.hunian', ['periode' => 'bulan-ini']))->assertSee(Format::tampil($h['okupansi'], 'persen'));
         $this->actingAs($this->akun('manager'))->get(route('staf.dashboard'))->assertOk()->assertSee('Bulan ini')->assertSee('Piutang instansi')->assertSee('wire:poll.10s', false);
     }
@@ -190,7 +192,7 @@ class DashboardTest extends TestCase
 
         $kartu = fn () => $this->kartu(Livewire::actingAs($this->akun('manager'))->test(Operasional::class), 'hariIni')['transaksi'];
         $k = $kartu();
-        $this->assertSame(['Transaksi hari ini', 'Rp150.000', '2 pembayaran berhasil'], [$k['label'], $k['nilai'], $k['ket']]);
+        $this->assertSame(['Uang masuk hari ini', 'Rp150.000', '2 pembayaran berhasil'], [$k['label'], $k['nilai'], $k['ket']]);
         $this->assertSame(['Tunai Rp100.000', 'VA Rp0', 'QRIS Rp50.000'], $k['rincian']);
         $this->assertSame(route('staf.keuangan.pembayaran', ['tanggal' => '2026-10-12']), $k['url']);
         // Sama dengan Rekap Kas di Keuangan › Pembayaran
@@ -202,7 +204,7 @@ class DashboardTest extends TestCase
         $this->assertSame(['Rp175.000', '3 pembayaran berhasil', 'VA Rp25.000'], [$k['nilai'], $k['ket'], $k['rincian'][1]]);
 
         $this->actingAs($this->akun('manager'))->get(route('staf.dashboard'))->assertOk()
-            ->assertSee('Transaksi hari ini')->assertSee('Tunai Rp100.000');
+            ->assertSee('Uang masuk hari ini')->assertSeeInOrder(['data-kelompok-uang="tunai"', 'Rp100.000'], false);
     }
 
     public function test_D08_admin_melihat_kartu_manager_baca_saja_dan_admin_manager_sekali(): void

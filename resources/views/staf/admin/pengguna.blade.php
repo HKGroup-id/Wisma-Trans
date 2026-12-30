@@ -48,7 +48,7 @@
         </div>
     </x-staf.toolbar>
 
-    <div class="wt-card overflow-x-auto">
+    <div class="wt-card @container overflow-x-auto">
         <table class="w-full min-w-[900px] border-collapse">
             <thead>
                 <tr>
@@ -86,7 +86,7 @@
                         </td>
                     </tr>
                 @endforeach
-                <tr x-show="jumlah === 0" x-cloak><td colspan="5" class="wt-td py-10 text-center text-sm text-ink-500">Tidak ada pengguna yang cocok dengan pencarian atau saringan peran.</td></tr>
+                <x-staf.baris-kosong kolom="5" jarak="py-10" x-show="jumlah === 0" x-cloak>Tidak ada pengguna yang cocok dengan pencarian atau saringan peran.</x-staf.baris-kosong>
             </tbody>
         </table>
     </div>

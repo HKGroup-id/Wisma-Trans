@@ -99,11 +99,11 @@
                         @foreach ([
                             ['name', 'Nama penanggung jawab', 'text', 'name', 'Nama lengkap', '', $ulang('nama', 100) ?? $pelanggan?->full_name ?? $pengguna?->name],
                             ['phone', 'Nomor WhatsApp', 'tel', 'tel', '08xxxxxxxxxx', '', $ulang('hp', 20) ?? $pelanggan?->phone ?? $pengguna?->phone],
-                            ['email', 'Email (opsional)', 'email', 'email', 'Untuk konfirmasi dan tagihan', 'sm:col-span-2', $ulang('email', 150) ?? $pelanggan?->email ?? $pengguna?->email],
+                            ['email', 'Email', 'email', 'email', 'Untuk konfirmasi dan tagihan', 'sm:col-span-2', $ulang('email', 150) ?? $pelanggan?->email ?? $pengguna?->email],
                         ] as [$f, $label, $type, $auto, $ph, $kolom, $bawaan])
                             <label class="block {{ $kolom }}">
-                                <span class="wt-field-label mb-1.5 block">{{ $label }}@if ($f !== 'email') <x-tanda-wajib />@endif</span>
-                                <input type="{{ $type }}" name="{{ $f }}" value="{{ $lama($f, $bawaan) }}" autocomplete="{{ $auto }}" placeholder="{{ $ph }}" @if ($f !== 'email') aria-required="true" @endif class="wt-input h-11 {{ $isian($f) }}">
+                                <span class="wt-field-label mb-1.5 block">{{ $label }} <x-tanda-wajib /></span>
+                                <input type="{{ $type }}" name="{{ $f }}" value="{{ $lama($f, $bawaan) }}" autocomplete="{{ $auto }}" placeholder="{{ $ph }}" aria-required="true" class="wt-input h-11 {{ $isian($f) }}">
                                 {!! $galat($f) !!}
                                 @if ($f === 'email')<span class="mt-1.5 block text-xs leading-snug text-ink-500" data-bantuan-email>Bukti pemesanan dan nota dikirim ke email ini.</span>@endif
                             </label>
@@ -134,11 +134,11 @@
                             <div>
                                 <div class="inline-flex overflow-hidden rounded-md border border-cream-400" role="group" aria-labelledby="label-jumlah" data-stepper-jumlah>
                                     <button type="button" @click="ubahJumlah(-1)" :disabled="jumlah <= 1" aria-label="Kurangi kamar"
-                                            class="flex h-11 w-10 items-center justify-center border-0 bg-cream-50 text-lg sm:w-11 text-brown-800 hover:bg-cream-200 disabled:cursor-not-allowed disabled:opacity-35">−</button>
+                                            class="flex h-11 w-10 pointer-coarse:w-11 items-center justify-center border-0 bg-cream-50 text-lg sm:w-11 text-brown-800 hover:bg-cream-200 disabled:cursor-not-allowed disabled:opacity-35">−</button>
                                     <input type="number" name="jumlah" x-model.number="jumlah" @blur="ubahJumlah(0)" value="{{ $jumlahAwal }}" min="1" max="32" inputmode="numeric" aria-labelledby="label-jumlah" aria-required="true"
-                                           class="h-11 w-12 border-0 border-x sm:w-14 border-cream-400 bg-brown-800 text-center font-display text-sm font-bold tabular-nums text-cream-50 [appearance:textfield] focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none">
+                                           class="h-11 w-12 max-sm:pointer-coarse:w-11 border-0 border-x sm:w-14 border-cream-400 bg-brown-800 text-center font-display text-sm font-bold tabular-nums text-cream-50 [appearance:textfield] focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none">
                                     <button type="button" @click="ubahJumlah(1)" :disabled="jumlah >= 32" aria-label="Tambah kamar"
-                                            class="flex h-11 w-10 items-center justify-center border-0 bg-clay-500 text-lg sm:w-11 text-cream-50 hover:bg-clay-600 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-clay-500">+</button>
+                                            class="flex h-11 w-10 pointer-coarse:w-11 items-center justify-center border-0 bg-clay-500 text-lg sm:w-11 text-cream-50 hover:bg-clay-600 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-clay-500">+</button>
                                 </div>
                                 <span class="mt-1.5 block text-xs text-ink-500">Perkiraan, bisa berubah</span>
                             </div>
@@ -149,11 +149,11 @@
                             <div>
                                 <div @class(['inline-flex overflow-hidden rounded-md border', 'border-cream-400' => ! $errors->has('peserta'), 'border-status-dirty' => $errors->has('peserta')]) role="group" aria-labelledby="label-peserta" data-stepper-peserta>
                                     <button type="button" @click="ubahPeserta(-1)" :disabled="peserta <= 1" aria-label="Kurangi tamu"
-                                            class="flex h-11 w-10 items-center justify-center border-0 bg-cream-50 text-lg sm:w-11 text-brown-800 hover:bg-cream-200 disabled:cursor-not-allowed disabled:opacity-35">−</button>
+                                            class="flex h-11 w-10 pointer-coarse:w-11 items-center justify-center border-0 bg-cream-50 text-lg sm:w-11 text-brown-800 hover:bg-cream-200 disabled:cursor-not-allowed disabled:opacity-35">−</button>
                                     <input type="number" name="peserta" x-model.number="peserta" @input="pesertaDiubah = true" @blur="ubahPeserta(0)" value="{{ (int) old('peserta', min(200, $jumlahAwal * 2)) }}" min="1" max="200" inputmode="numeric" aria-labelledby="label-peserta" aria-required="true"
-                                           class="h-11 w-12 border-0 border-x sm:w-14 border-cream-400 bg-brown-800 text-center font-display text-sm font-bold tabular-nums text-cream-50 [appearance:textfield] focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none">
+                                           class="h-11 w-12 max-sm:pointer-coarse:w-11 border-0 border-x sm:w-14 border-cream-400 bg-brown-800 text-center font-display text-sm font-bold tabular-nums text-cream-50 [appearance:textfield] focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none">
                                     <button type="button" @click="ubahPeserta(1)" :disabled="peserta >= 200" aria-label="Tambah tamu"
-                                            class="flex h-11 w-10 items-center justify-center border-0 bg-clay-500 text-lg sm:w-11 text-cream-50 hover:bg-clay-600 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-clay-500">+</button>
+                                            class="flex h-11 w-10 pointer-coarse:w-11 items-center justify-center border-0 bg-clay-500 text-lg sm:w-11 text-cream-50 hover:bg-clay-600 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-clay-500">+</button>
                                 </div>
                                 <span class="mt-1.5 block text-xs text-ink-500">Perkiraan, bisa berubah</span>
                             </div>
@@ -179,7 +179,7 @@
                     <div class="clear-left mb-3 flex flex-wrap gap-2" data-chip-catatan>
                         @foreach (\App\Models\Reservation::KEBUTUHAN_INSTANSI as $chip)
                             <button type="button" @click="chip(@js($chip))" :aria-pressed="adaChip(@js($chip))"
-                                    class="inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-[13px] transition"
+                                    class="inline-flex h-9 pointer-coarse:h-11 items-center gap-1.5 rounded-full border px-3.5 text-[13px] transition"
                                     :class="adaChip(@js($chip)) ? 'border-brown-800 bg-brown-800 text-cream-50' : 'border-cream-300 bg-cream-50 text-brown-800 hover:bg-cream-200'">
                                 <span aria-hidden="true" x-text="adaChip(@js($chip)) ? '✓' : '+'">+</span>{{ $chip }}
                             </button>
@@ -205,8 +205,8 @@
                                 <div><dt class="inline font-semibold text-ink-900">{{ $p['judul'] }}:</dt> <dd class="m-0 inline text-ink-900">{{ $p['teks'] }}</dd></div>
                             @endforeach
                         </dl>
-                        <a href="{{ route('ketentuan') }}#instansi" target="_blank" rel="noopener" class="mt-2 inline-block text-[12px] font-semibold text-clay-600 hover:text-clay-500" data-tautan-ketentuan>Baca ketentuan lengkap</a>
-                        <label class="mt-2.5 flex items-start gap-2 text-[13px] font-semibold text-ink-900">
+                        <a href="{{ route('ketentuan') }}#instansi" target="_blank" rel="noopener" class="wt-sentuh mt-2 inline-block text-[12px] font-semibold text-clay-600 hover:text-clay-500" data-tautan-ketentuan>Baca ketentuan lengkap</a>
+                        <label class="mt-2.5 flex items-start gap-2 pointer-coarse:min-h-11 pointer-coarse:items-center text-[13px] font-semibold text-ink-900">
                             <input type="checkbox" name="setuju_ketentuan" value="1" @checked(old('setuju_ketentuan')) aria-required="true" class="mt-0.5 h-4 w-4 flex-none accent-clay-500" data-setuju-ketentuan>
                             <span>Saya sudah membaca ketentuan reservasi instansi <x-tanda-wajib /></span>
                         </label>

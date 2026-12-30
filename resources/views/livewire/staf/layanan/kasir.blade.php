@@ -59,7 +59,7 @@
                 <nav class="mt-5 flex gap-6 overflow-x-auto text-sm shadow-[inset_0_-1px_0_#EEE6DA] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Kategori menu" data-tab-kategori>
                     @foreach ($tab as $kunci => [$label, $n])
                         <button type="button" wire:click="$set('kategori', @js((string) $kunci))" aria-pressed="{{ $tabAktif === (string) $kunci ? 'true' : 'false' }}" wire:key="tab-{{ Str::slug($kunci) }}"
-                                @class(['flex-none whitespace-nowrap border-0 border-b-2 bg-transparent px-0 pb-3 pt-1',
+                                @class(['flex-none whitespace-nowrap border-0 border-b-2 bg-transparent px-0 pb-3 pt-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11',
                                     'border-[#2B211A] font-semibold text-[#2B211A]' => $tabAktif === (string) $kunci,
                                     'border-transparent text-[#A08C7A] hover:text-[#2B211A]' => $tabAktif !== (string) $kunci])>{{ $label }}</button>
                     @endforeach
@@ -91,9 +91,9 @@
                                     @endif
                                 </button>
                                 @if ($habis)
-                                    <span class="pointer-events-none absolute left-2 top-2 rounded-full bg-[#2B211A] px-2 py-0.5 text-[10px] font-semibold uppercase text-white">Habis</span>
+                                    <span class="pointer-events-none absolute left-2 top-2 rounded-full bg-[#2B211A] px-2 py-0.5 text-[11px] font-semibold uppercase text-white sm:text-[10px]">Habis</span>
                                 @elseif ($m->direkomendasikan())
-                                    <span class="pointer-events-none absolute left-2 top-2 flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-semibold text-[#9C5D3B]" data-lencana-chef>
+                                    <span class="pointer-events-none absolute left-2 top-2 flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-[#9C5D3B] sm:text-[10px]" data-lencana-chef>
                                         <x-tamu.ikon nama="topi-chef-isi" ukuran="11" />CHEF
                                     </span>
                                 @endif
@@ -107,7 +107,7 @@
                                         </div>
                                     @else
                                         <button type="button" wire:click.stop="tambah({{ $m->id }})" @click="$dispatch('kasir-tambah', { id: {{ $m->id }}, ukuran: {{ $m->price === null ? 'true' : 'false' }} })"
-                                                class="absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-full border-0 bg-white p-0 text-base leading-none text-[#2B211A] shadow-[0_2px_8px_rgba(0,0,0,.1)] before:absolute before:-inset-2 before:content-['']" aria-label="Tambah {{ $m->name }}">+</button>
+                                                class="absolute bottom-2 right-2 flex h-7 w-7 pointer-coarse:h-11 pointer-coarse:w-11 items-center justify-center rounded-full border-0 bg-white p-0 text-base leading-none text-[#2B211A] shadow-[0_2px_8px_rgba(0,0,0,.1)] before:absolute before:-inset-2 before:content-['']" aria-label="Tambah {{ $m->name }}">+</button>
                                     @endif
                                 @endif
                                 </div>
@@ -286,7 +286,7 @@
                         @error('meja')<p class="m-0 text-xs font-medium text-status-dirty" data-galat data-error>{{ $message }}</p>@enderror
                     @endif
                     <div x-data="{ buka: @js($catatan !== '') }">
-                        <button type="button" x-show="!buka" @click="buka = true; $nextTick(() => $refs.catatanPesanan.focus())" class="border-0 bg-transparent p-0 text-xs text-[#9C5D3B] hover:underline">+ Catatan pesanan</button>
+                        <button type="button" x-show="!buka" @click="buka = true; $nextTick(() => $refs.catatanPesanan.focus())" class="wt-sentuh border-0 bg-transparent p-0 text-xs text-[#9C5D3B] hover:underline">+ Catatan pesanan</button>
                         <input type="text" x-ref="catatanPesanan" x-show="buka" x-cloak wire:model="catatan" maxlength="255" placeholder="Catatan pesanan, misalnya tanpa sambal" aria-label="Catatan pesanan"
                                class="w-full rounded-xl border border-[#EEE6DA] bg-white px-3 py-2 text-[13px] outline-none placeholder-[#A08C7A] focus:border-[#2B211A]">
                     </div>

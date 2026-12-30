@@ -159,7 +159,7 @@ class HalamanKamarTamuTest extends TestCase
                 'Kamar', 'Jenis kasur dijamin', 'Sesuai pilihan Anda saat memesan.',
                 // Baris bawah: pertanyaan, tombol ke /kontak, lalu ketentuan lengkap
                 'Ada pertanyaan sebelum memesan?', 'Hubungi resepsionis', 'Lihat ketentuan lengkap'])
-            ->assertDontSee('Check-out 12.00 WITA')->assertSee('href="'.route('kontak').'" class="inline-flex min-h-11', false)
+            ->assertSee('href="'.route('kontak').'" class="inline-flex min-h-11', false)
             ->assertSee('md:grid-cols-2 md:grid-rows-2', false)
             // Tanpa tanggal: modal kebijakan berisi aturan umum tanpa tanggal dan nominal
             ->assertSee('data-kebijakan-umum', false)->assertSee('Pembatalan gratis sebelum <strong>H-1 pukul 14.00 WITA</strong>. Uang muka dikembalikan 100%.', false)
@@ -170,6 +170,8 @@ class HalamanKamarTamuTest extends TestCase
                 'Bukti pemesanan resmi untuk instansi setelah disetujui', 'Ajukan pemesanan instansi', 'Sudah mengajukan? Cek status pengajuan'])
             ->assertSee('href="'.route('instansi').'"', false)->assertSee('href="'.route('cek').'"', false);
         $this->assertSame(4, substr_count(Livewire::test(DaftarKamar::class)->html(), 'data-ketentuan'));
+        // Kotak jam menginap tanpa "WITA" (pil kepala halaman HP boleh menyebut "Check-out 12.00 WITA")
+        $this->assertStringNotContainsString('Check-out 12.00 WITA', \Illuminate\Support\Str::between(Livewire::test(DaftarKamar::class)->html(), 'data-sebelum-memesan', 'data-ajakan-instansi'));
 
         // Dengan tanggal: batas bertanggal
         Livewire::test(DaftarKamar::class, ['masuk' => '2026-10-20', 'keluar' => '2026-10-22'])

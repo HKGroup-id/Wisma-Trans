@@ -15,7 +15,7 @@
     <div class="flex gap-2">
         <input id="hp-kelola" type="tel" name="hp" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="08xxxxxxxxxx" value="{{ old('hp') }}"
                class="wt-input min-w-0 flex-1 @error('hp') is-invalid @enderror" @error('hp') aria-invalid="true" aria-describedby="galat-hp-kelola" @enderror>
-        <button type="submit" class="h-10 flex-none rounded-lg border-0 bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900">Konfirmasi</button>
+        <button type="submit" class="h-10 pointer-coarse:h-11 flex-none rounded-lg border-0 bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900">Konfirmasi</button>
     </div>
     @error('hp')<p id="galat-hp-kelola" class="mb-0 mt-1.5 text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</p>@enderror
     @if ($petunjukHp)

@@ -79,7 +79,7 @@
     </div>
 
     {{-- Bilah penyaring --}}
-    <div class="sticky top-[72px] z-20 -mx-4 mt-6 border-b border-cream-300 bg-[rgba(245,241,230,.92)] px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-xl sm:border sm:px-3">
+    <div class="sticky top-[72px] z-20 max-md:top-16 -mx-4 mt-6 border-b border-cream-300 bg-[rgba(245,241,230,.92)] px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-xl sm:border sm:px-3">
         <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div class="-mx-4 min-w-0 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
                 <div class="inline-flex gap-1 rounded-full bg-cream-200 p-1" role="tablist" aria-label="Jenis pesanan">

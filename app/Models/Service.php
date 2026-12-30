@@ -129,6 +129,28 @@ class Service extends Model
             ->all());
     }
 
+    /**
+     * Jumlah porsi terjual per menu [service_id => total quantity], dengan filter yang sama dengan terlarisIds
+     * (fnb, aktif, bukan tambahan kamar, bukan pesanan terjadwal, tidak batal) tanpa batas jumlah menu.
+     * Dipakai foto kategori Resto (menu ber-foto yang paling laris di kategorinya).
+     */
+    public static function jumlahTerjual(): array
+    {
+        return Cache::remember('menu.terjual', 600, fn () => DB::table('service_order_items as i')
+            ->join('service_orders as o', 'o.id', '=', 'i.service_order_id')
+            ->join('services as s', 's.id', '=', 'i.service_id')
+            ->where('s.category', 'fnb')
+            ->where('s.is_active', true)
+            ->whereNotIn('s.code', self::KODE_TAMBAHAN_KAMAR)
+            ->whereNull('o.service_start_date')
+            ->where('o.status', '!=', 'cancelled')
+            ->groupBy('i.service_id')
+            ->selectRaw('i.service_id, SUM(i.quantity) as jumlah')
+            ->pluck('jumlah', 'service_id')
+            ->mapWithKeys(fn ($n, $id) => [(int) $id => (int) $n])
+            ->all());
+    }
+
     /** Termasuk 5 menu paling laris (bertanda bintang). */
     public function isTerlaris(): bool
     {

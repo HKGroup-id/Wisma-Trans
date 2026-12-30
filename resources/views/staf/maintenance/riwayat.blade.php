@@ -64,7 +64,7 @@
             @endif
         </div>
         @if ($adaSaringan)
-            <a href="{{ route('staf.maintenance.riwayat') }}" class="whitespace-nowrap text-[13px] font-semibold" data-reset-saringan>Reset</a>
+            <a href="{{ route('staf.maintenance.riwayat') }}" class="wt-sentuh whitespace-nowrap text-[13px] font-semibold" data-reset-saringan>Reset</a>
         @endif
     </form>
     @if ($saring['lengkapi'])
@@ -88,11 +88,11 @@
         <div @class(['wt-card min-w-0 px-4 py-3', '!border-[rgba(232,172,69,.55)] !bg-[rgba(232,172,69,.12)]' => $perluLengkapi > 0]) data-kartu="lengkapi">
             <div @class(['text-[11px] font-semibold uppercase tracking-[.06em]', 'text-[#7A520C]' => $perluLengkapi > 0, 'text-ink-500' => $perluLengkapi === 0])>Perlu dilengkapi</div>
             <div @class(['mt-1 break-words font-display text-2xl font-extrabold tabular-nums', 'text-[#7A520C]' => $perluLengkapi > 0])>{{ $perluLengkapi }}</div>
-            <div class="text-[12px] text-ink-500">Jalur cepat, biaya belum diisi · <a href="{{ $dengan(['lengkapi' => '1']) }}" class="font-semibold">Lihat</a></div>
+            <div class="text-[12px] text-ink-500">Jalur cepat, biaya belum diisi · <a href="{{ $dengan(['lengkapi' => '1']) }}" class="font-semibold pointer-coarse:-mx-2 pointer-coarse:px-2 pointer-coarse:py-4">Lihat</a></div>
         </div>
     </div>
 
-    <div class="wt-card overflow-x-auto">
+    <div class="wt-card @container overflow-x-auto">
         <table class="w-full min-w-[860px] border-collapse">
             <thead>
                 <tr>
@@ -149,7 +149,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="5" class="wt-td py-10 text-center text-sm text-ink-500">Belum ada perawatan selesai{{ $adaSaringan ? ' yang cocok dengan saringan' : '' }}.</td></tr>
+                    <x-staf.baris-kosong kolom="5" jarak="py-10">Belum ada perawatan selesai{{ $adaSaringan ? ' yang cocok dengan saringan' : '' }}.</x-staf.baris-kosong>
                 @endforelse
             </tbody>
         </table>

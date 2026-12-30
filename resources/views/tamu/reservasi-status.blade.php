@@ -105,7 +105,7 @@
     @endif
 
     @if (auth()->check() && ! $dibagikan)
-        <a href="{{ route('pesanan') }}" class="mb-4 inline-flex items-center gap-1.5 text-[13px] text-ink-500 hover:text-clay-600">
+        <a href="{{ route('pesanan') }}" class="mb-4 inline-flex items-center gap-1.5 pointer-coarse:min-h-11 text-[13px] text-ink-500 hover:text-clay-600">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Pesanan saya
         </a>
     @endif
@@ -168,7 +168,7 @@
                  }"
                  @keydown.escape.window="tutup()" @click.outside="tutup(false)">
                 <button type="button" x-ref="tombol" @click="menu = ! menu" :aria-expanded="menu" aria-haspopup="menu" aria-controls="menu-bagikan"
-                        class="inline-flex h-9 items-center gap-2 rounded-full border border-cream-300 bg-cream-50 px-4 text-[13px] text-brown-800 hover:bg-cream-200">
+                        class="inline-flex h-9 pointer-coarse:h-11 items-center gap-2 rounded-full border border-cream-300 bg-cream-50 px-4 text-[13px] text-brown-800 hover:bg-cream-200">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/></svg>
                     Bagikan
                 </button>
@@ -204,7 +204,7 @@
                     </p>
                 </div>
                 @if ($urlEmail)
-                    <div x-show="surel.buka" x-cloak class="fixed inset-0 z-[340] flex items-center justify-center p-4" @keydown.escape.window="surel.buka = false" data-dialog-email>
+                    <div x-show="surel.buka" x-cloak class="fixed inset-0 z-[60] flex items-center justify-center p-4" @keydown.escape.window="surel.buka = false" data-dialog-email>
                         <div class="absolute inset-0 bg-[rgba(62,42,28,.44)]" @click="surel.buka = false"></div>
                         <form @submit.prevent="kirimEmail()" novalidate role="dialog" aria-modal="true" aria-labelledby="judul-email"
                               class="relative w-[400px] max-w-full rounded-lg border border-cream-300 bg-cream-50 p-5 shadow-wt-lg">
@@ -471,7 +471,7 @@
                     </p>
                 </div>
                 <div class="flex flex-none flex-wrap items-center gap-2">
-                    <a href="{{ $r->urlPesanMakanan($denganToken) }}" data-pesan-makanan class="inline-flex h-10 items-center justify-center rounded-full bg-clay-500 px-5 text-[13px] font-semibold text-cream-50 hover:bg-clay-600 hover:text-cream-50 hover:no-underline">Pesan makanan</a>
+                    <a href="{{ $r->urlPesanMakanan($denganToken) }}" data-pesan-makanan class="inline-flex h-10 pointer-coarse:h-11 items-center justify-center rounded-full bg-clay-500 px-5 text-[13px] font-semibold text-cream-50 hover:bg-clay-600 hover:text-cream-50 hover:no-underline">Pesan makanan</a>
                     @if ($menginapSekarang)
                         <a href="{{ $r->urlPesanLaundry($denganToken) }}" data-pesan-laundry class="inline-flex h-10 items-center justify-center rounded-full border border-clay-500 px-5 text-[13px] font-semibold text-clay-600 hover:bg-[rgba(181,113,74,.08)] hover:no-underline">Pesan laundry</a>
                     @endif
@@ -612,7 +612,7 @@
         @if ($urlNota || $kelolaTampil)
             <div class="flex flex-wrap items-center gap-2.5 border-t border-cream-300 px-5 py-4 sm:px-6">
                 @if ($urlNota)
-                    <a href="{{ $urlNota }}" target="_blank" rel="noopener" class="inline-flex h-10 items-center gap-2 rounded bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900 hover:text-cream-50 hover:no-underline">
+                    <a href="{{ $urlNota }}" target="_blank" rel="noopener" class="inline-flex h-10 pointer-coarse:h-11 items-center gap-2 rounded bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900 hover:text-cream-50 hover:no-underline">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M5 21h14"/></svg>
                         Unduh nota (PDF)
                     </a>
@@ -620,7 +620,7 @@
                 @if ($kelolaTampil)
                     {{-- Ubah tanggal dan pembatalan ada di kartu Kelola reservasi di bawah --}}
                     {{-- Gulir halus ke kartu Kelola (langsung lompat bila pengguna memilih kurangi gerakan) --}}
-                    <a href="#kelola-reservasi" class="text-[13px] font-semibold text-clay-600 underline underline-offset-2 hover:text-clay-500" data-tautan-kelola
+                    <a href="#kelola-reservasi" class="wt-sentuh text-[13px] font-semibold text-clay-600 underline underline-offset-2 hover:text-clay-500" data-tautan-kelola
                        @click.prevent="document.getElementById('kelola-reservasi')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })">Kelola reservasi</a>
                 @endif
             </div>
@@ -717,7 +717,7 @@
                 @endif
                 <li data-perubahan-pengelola>{{ \App\Support\KetentuanReservasi::perubahanOlehPengelola() }}</li>
             </ul>
-            <a href="{{ route('ketentuan') }}#instansi" class="mt-3 inline-block text-[13px] font-semibold text-clay-600 hover:text-clay-500" data-tautan-ketentuan>Baca ketentuan lengkap</a>
+            <a href="{{ route('ketentuan') }}#instansi" class="wt-sentuh mt-3 inline-block text-[13px] font-semibold text-clay-600 hover:text-clay-500" data-tautan-ketentuan>Baca ketentuan lengkap</a>
         </section>
     @endif
 
@@ -744,9 +744,9 @@
             };
             $baris = 'flex flex-col gap-3 border-t border-cream-300 py-4 first:border-t-0 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:gap-5';
             $lingkaran = 'flex h-9 w-9 flex-none items-center justify-center rounded-full';
-            $tombol = 'inline-flex h-10 w-full items-center justify-center whitespace-nowrap rounded-lg border bg-cream-50 px-4 text-[13px] font-semibold hover:no-underline sm:w-auto';
+            $tombol = 'inline-flex h-10 pointer-coarse:h-11 w-full items-center justify-center whitespace-nowrap rounded-lg border bg-cream-50 px-4 text-[13px] font-semibold hover:no-underline sm:w-auto';
             $tombolBiasa = $tombol.' border-cream-400 text-brown-800 hover:bg-cream-200 hover:text-brown-800';
-            $perluTautan = '<a href="#mode-lihat" class="text-[13px] text-ink-500 underline decoration-cream-400 underline-offset-2 hover:text-clay-600" data-perlu-tautan>Perlu tautan kelola</a>';
+            $perluTautan = '<a href="#mode-lihat" class="text-[13px] text-ink-500 pointer-coarse:py-3.5 underline decoration-cream-400 underline-offset-2 hover:text-clay-600" data-perlu-tautan>Perlu tautan kelola</a>';
         @endphp
         @if ($ubahSendiri)
             @once

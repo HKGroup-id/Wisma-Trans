@@ -20,7 +20,7 @@
 @endphp
 
 <div data-halaman-check-out x-data="{ tanyaLaundry: false }">
-    <a href="{{ route('staf.check-out') }}" wire:navigate class="mb-3 inline-flex items-center gap-1 text-[13px] font-semibold text-clay-600 hover:text-clay-500 hover:no-underline" data-kembali-daftar>← Kembali ke daftar check-out</a>
+    <a href="{{ route('staf.check-out') }}" wire:navigate class="mb-3 inline-flex items-center gap-1 pointer-coarse:min-h-11 text-[13px] font-semibold text-clay-600 hover:text-clay-500 hover:no-underline" data-kembali-daftar>← Kembali ke daftar check-out</a>
 
     {{-- Kepala --}}
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">

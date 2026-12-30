@@ -69,7 +69,7 @@ class MasukSaatLanjutkanTest extends TestCase
 
         $this->assertNull(RingkasanMasukPesan::klikLanjut($r));
         $this->assertStringNotContainsString('data-lanjutkan-masuk', $html);
-        $this->assertStringContainsString('<a href="'.e($r['urlLanjut']).'" class="wt-btn-primary h-12 w-full px-6 text-xs tracking-[.12em] md:w-auto" data-lanjutkan>', $html);
+        $this->assertStringContainsString('<a href="'.e($r['urlLanjut']).'" class="wt-btn-primary h-12 w-full px-6 text-xs tracking-[.12em] max-md:col-start-2 max-md:row-span-2 max-md:row-start-1 max-md:w-auto max-md:px-5 md:w-auto" data-lanjutkan>', $html);
     }
 
     public function test_MS03_halaman_pesan_tanpa_tombol_masuk_dan_tombol_bayar_uang_muka_untuk_semua(): void

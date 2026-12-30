@@ -156,7 +156,7 @@ class SewaAula extends Component
             'instansi' => ['nullable', 'string', 'max:150'],
             'nama' => ['required', 'string', 'min:3', 'max:100', PersonName::rule()],
             'hp' => ['required', new NomorHp('Nomor WhatsApp belum benar. Gunakan format 08xxxxxxxxxx.')],
-            'email' => ['nullable', 'max:150', new EmailWajar],
+            'email' => ['required', 'max:150', new EmailWajar],
             'catatan' => ['nullable', 'string', 'max:200'],
         ], [
             // Nama isian di pesan mengikuti label formulir
@@ -175,6 +175,7 @@ class SewaAula extends Component
             'nama.min' => 'Nama kontak minimal 3 huruf.',
             'nama.regex' => PersonName::MESSAGE,
             'hp.required' => 'Nomor WhatsApp wajib diisi.',
+            'email.required' => 'Wajib diisi.',
             'catatan.max' => 'Catatan tambahan terlalu panjang. Isi paling banyak 200 karakter.',
         ]);
         [$mulai, $selesai] = $this->waktu() ?? [null, null];

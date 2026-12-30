@@ -38,7 +38,7 @@ class PemesanEmailTest extends TestCase
     {
         $this->pastikanTamuMasuk();
         Livewire::withQueryParams(['masuk' => '2026-10-20', 'keluar' => '2026-10-22', 'tamu' => '2-0'])->test(PesanKamar::class, ['kode' => 'std'])
-            ->set('nama', $isian['nama'] ?? 'Rizky Pratama')->set('hp', $isian['hp'] ?? '081299110022')->set('email', $isian['email'] ?? '')
+            ->set('nama', $isian['nama'] ?? 'Rizky Pratama')->set('hp', $isian['hp'] ?? '081299110022')->set('email', $isian['email'] ?? 'lama@contoh.id')
             ->set('metode', 'qris')->call('pesan')->assertHasNoErrors();
 
         return Reservation::latest('id')->first();
@@ -80,13 +80,16 @@ class PemesanEmailTest extends TestCase
     public function test_PE03_email_kosong_email_lama_tetap(): void
     {
         $lama = Customer::create(['full_name' => 'Rizky Pratama', 'phone' => '081299110022', 'email' => 'lama@contoh.id']);
-        $r = $this->pesan(['email' => '']);
-
+        // Email wajib diisi (sama dengan form Daftar): kiriman tanpa email ditolak dan email lama tetap
+        $this->pastikanTamuMasuk();
+        Livewire::withQueryParams(['masuk' => '2026-10-20', 'keluar' => '2026-10-22', 'tamu' => '2-0'])->test(PesanKamar::class, ['kode' => 'std'])
+            ->set('nama', 'Rizky Pratama')->set('hp', '081299110022')->set('email', '')->set('metode', 'qris')
+            ->call('pesan')->assertHasErrors(['email'])->assertSee('Wajib diisi.');
+        $this->assertSame('lama@contoh.id', $lama->fresh()->email);
+        // Sama persis (beda huruf besar saja) tidak dianggap perubahan
+        $r = $this->pesan(['email' => 'LAMA@contoh.id']);
         $this->assertSame('lama@contoh.id', $lama->fresh()->email);
         $this->assertFalse($r->logs()->where('note', 'like', 'Email pemesan%')->exists());
-        // Sama persis (beda huruf besar saja) juga tidak dianggap perubahan
-        $this->pesan(['email' => 'LAMA@contoh.id']);
-        $this->assertSame('lama@contoh.id', $lama->fresh()->email);
     }
 
     public function test_PE04_nama_berbeda_tidak_menimpa_data_pelanggan_tetapi_dicatat(): void

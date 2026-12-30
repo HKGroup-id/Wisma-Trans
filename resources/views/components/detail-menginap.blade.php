@@ -19,7 +19,7 @@
 
     $baris = 'flex items-start gap-2.5';
     $ikon = 'mt-px text-ink-500';
-    $tombolInfo = 'flex h-6 w-6 flex-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-ink-500 hover:bg-cream-200 hover:text-clay-600';
+    $tombolInfo = 'flex h-6 w-6 pointer-coarse:-m-2.5 pointer-coarse:h-11 pointer-coarse:w-11 flex-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-ink-500 hover:bg-cream-200 hover:text-clay-600';
     $kebijakan = $masuk ? $kebijakan : null;
     $tampilAwal = 2;
     $sisaTipe = max(0, count($kelompok) - $tampilAwal);

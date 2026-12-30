@@ -87,7 +87,7 @@
                     <span class="flex-none whitespace-nowrap rounded-full bg-[rgba(212,81,74,.12)] px-2 py-0.5 text-[11px] font-semibold text-status-dirty">{{ $t['lewatHari'] > 0 ? 'Lewat '.$t['lewatHari'].' hari' : 'Lewat jam keluar' }}</span>
                 </a>
             @endforeach
-            <a href="{{ route('staf.check-out') }}#terlambat" class="block px-4 pb-3 pt-1 text-[13px] font-semibold text-clay-600 hover:no-underline">Lihat semua di Check-out ›</a>
+            <a href="{{ route('staf.check-out') }}#terlambat" class="block px-4 pb-3 pt-1 pointer-coarse:py-3 text-[13px] font-semibold text-clay-600 hover:no-underline">Lihat semua di Check-out ›</a>
         </div>
     @endif
 </section>

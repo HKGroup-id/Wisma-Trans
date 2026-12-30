@@ -42,7 +42,7 @@
             <div class="ml-auto flex flex-wrap items-center justify-end gap-3">
                 <span class="font-display text-base font-extrabold tabular-nums text-ink-900">{{ $rp($p['total']) }}</span>
                 @foreach ($p['aksi'] as [$teks, $url, $utama])
-                    <a href="{{ $url }}" @class(['h-9 px-4 text-[11px] tracking-[.08em]', 'wt-btn-primary' => $utama, 'wt-btn-outline' => ! $utama])>{{ $teks }}</a>
+                    <a href="{{ $url }}" @class(['h-9 px-4 text-[13px] tracking-[.08em] sm:text-[11px]', 'wt-btn-primary' => $utama, 'wt-btn-outline' => ! $utama])>{{ $teks }}</a>
                 @endforeach
                 {{ $slot }}
             </div>

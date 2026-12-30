@@ -9,7 +9,6 @@ use App\Models\User;
 use App\Services\Dashboard\SampingDashboard;
 use App\Services\Keuangan\PembayaranMidtrans;
 use App\Support\KesehatanSistem;
-use App\Support\MenuStaf;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -44,8 +43,6 @@ class DashboardController extends Controller
                 $user->hasRole('fnb') => 'fnb',
                 default => null,
             },
-            // Pintasan ke menu peran lain (selain Dashboard dan menu Admin sendiri)
-            'pintasan' => collect(MenuStaf::untuk($user))->filter(fn ($g) => $g['anak'] && ! in_array($g['label'], ['Data Master', 'Pengguna dan Akses']))->values(),
         ]);
     }
 

@@ -176,7 +176,7 @@ class WajibMasukBayarTest extends TestCase
         Service::create(['code' => 'L-KG', 'name' => 'Laundry kiloan', 'category' => 'laundry', 'department' => 'housekeeping', 'unit' => 'kg', 'price' => 8000, 'is_active' => true]);
         Livewire::withQueryParams(['jenis' => 'luar'])->test(PesanLaundry::class)
             ->assertSee('data-masuk-bayar', false)
-            ->set('nama', 'Dian Permata')->set('hp', '081234567890')->call('kirim')
+            ->set('nama', 'Dian Permata')->set('hp', '081234567890')->set('email', 'dian.permata@contoh.id')->call('kirim')
             ->assertHasErrors('aksi')->assertDispatched('buka-akun');
         $this->assertSame(0, ServiceOrder::count());
 
