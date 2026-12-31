@@ -23,7 +23,7 @@
 
 <x-layouts.staf title="Aula">
 <div x-data="dataMaster(@js(['baris' => $baris, 'kosong' => $kosong, 'urlSimpan' => route('staf.aula.store')]))">
-    <x-staf.toolbar tambah="Tambah aula" cari="Cari aula" :url-tambah="route('staf.aula.create')" />
+    <x-staf.toolbar judul="Semua aula" satuan="aula" tambah="Tambah aula" cari="Cari aula" :url-tambah="route('staf.aula.create')" />
 
     <div class="wt-card @container overflow-x-auto">
         <table class="w-full min-w-[820px] border-collapse">

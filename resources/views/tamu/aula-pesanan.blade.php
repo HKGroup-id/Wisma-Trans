@@ -19,7 +19,7 @@
 @endphp
 
 <x-layouts.guest :title="$title">
-<div @class(['wt-container animate-wt-masuk py-10 sm:py-14', 'max-w-[980px]' => $nota, 'max-w-[760px]' => ! $nota]) x-data>
+<div @class(['wt-teks-ringkas wt-container animate-wt-masuk py-10 sm:py-14', 'max-w-[980px]' => $nota, 'max-w-[760px]' => ! $nota]) x-data>
     @auth
         <a href="{{ route('pesanan') }}" class="mb-4 inline-flex items-center gap-1.5 pointer-coarse:min-h-11 text-[13px] text-ink-500 hover:text-clay-600">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Pesanan saya

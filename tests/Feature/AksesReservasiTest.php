@@ -203,9 +203,9 @@ class AksesReservasiTest extends TestCase
         $this->assertSame('2026-10-10', end($res['jadwal'])['tanggal']);
         $this->assertStringStartsWith('Pra-pesan untuk kedatangan', $res['keterangan']);
 
-        // Halaman Resto setelah token cocok: tab Tamu menginap, ringkasan, keterangan Antar ke kamar
+        // Halaman Resto setelah token cocok: tab Tamu menginap, ringkasan, pilihan Antar ke kamar
         $this->get(route('menu'))->assertOk()->assertViewHas('jenisAwal', 'menginap')->assertViewHas('reservasiAwal', 'RSV-0111')
-            ->assertSee('Tamu menginap')->assertDontSee('Sedang menginap</button>', false)->assertSee('Diantar setelah Anda check-in');
+            ->assertSee('Tamu menginap')->assertDontSee('Sedang menginap</button>', false)->assertSee('Antar ke kamar');
 
         // Pra-pesan terjadwal ke kamar yang dipilih; pesan sekarang dan jadwal sebelum jam check-in ditolak
         $this->pesanKamar($this->baris($r, '209'), 'kamar', ['jadwal' => '2026-10-08 18:00'])->assertOk();
@@ -222,7 +222,7 @@ class AksesReservasiTest extends TestCase
     {
         $r = $this->reservasi('RSV-0111', 'HHHH9999', 'confirmed', ['208' => 'booked'], null, '2026-10-08', '2026-10-10');
 
-        Livewire::test(PesanLaundry::class)->assertSee('Tamu menginap')->assertSee('Token reservasi')->assertSee('Lupa token?')
+        Livewire::test(PesanLaundry::class)->assertSee('Tamu menginap')->assertSee('Token reservasi')->assertSee('Lupa?')
             ->set('token', 'hhhh9999')->call('cekToken')->assertHasNoErrors()
             ->assertSee('data-ringkasan-reservasi', false)->assertSee('RSV-0111')->assertSee('Belum check-in · pra-pesan')
             ->assertSee(AksesReservasi::LAUNDRY_NANTI)->assertSee('data-laundry-nanti', false)
@@ -361,7 +361,7 @@ class AksesReservasiTest extends TestCase
         $this->get(route('menu'))->assertOk()->assertSee('data-isian-token', false)->assertSee('Lupa token?');
 
         $this->cekToken('lk7q-2m9x')->assertOk();
-        Livewire::test(PesanLaundry::class)->assertSee('Kamar 205')->assertSee('Kamar 206')->assertSee('Ganti token')->assertDontSee('id="token-laundry"', false)
+        Livewire::test(PesanLaundry::class)->assertSee('Kamar 205')->assertSee('Kamar 206')->assertSee('data-ganti-token', false)->assertDontSee('id="token-laundry"', false)
             ->set('kamar', (string) $this->baris($this->budi, '206')->id)->set('tagih', 'kamar')->call('kirim')->assertHasNoErrors();
         $this->assertSame([$this->baris($this->budi, '206')->id, 'charge_to_room'], [ServiceOrder::sole()->reservation_room_id, ServiceOrder::sole()->payment_mode]);
 

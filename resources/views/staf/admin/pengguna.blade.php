@@ -9,6 +9,7 @@
             'peran' => $u->roles->whereIn('code', \App\Models\Role::STAFF)->pluck('id')->map(fn ($id) => (string) $id)->values(),
             'password' => '',
         ],
+        'aktif' => (bool) $u->is_active,
         'url' => route('staf.pengguna.update', $u),
         'urlAktif' => route('staf.pengguna.toggle', $u),
         'judulNonaktif' => "Nonaktifkan akun {$u->name}?",
@@ -21,7 +22,9 @@
 {{-- ?peran=front_office (dari Dashboard Admin, Staf aktif per peran): saringan peran langsung terpasang --}}
 @php $saringAwal = $peran->where('code', request()->query('peran'))->pluck('id')->map(fn ($id) => (string) $id)->values(); @endphp
 <div x-data="dataMaster(@js(['baris' => $baris, 'kosong' => $kosong, 'urlSimpan' => route('staf.pengguna.store'), 'saringPeran' => $saringAwal]))">
-    <x-staf.toolbar tambah="Tambah pengguna" cari="Cari nama, email, atau peran" :url-tambah="route('staf.pengguna.create')">
+    <x-staf.toolbar judul="Semua pengguna" satuan="pengguna" tambah="Tambah pengguna" cari="Cari nama, email, atau peran" :url-tambah="route('staf.pengguna.create')">
+        {{-- Jumlah baris terlihat dan yang akunnya aktif (data sudah dimuat, tanpa kueri baru) --}}
+        <x-slot:keterangan><span x-text="jumlah + ' pengguna · ' + baris.filter((b) => b.aktif && cocok(b)).length + ' aktif'"></span></x-slot:keterangan>
         {{-- Saring peran: boleh lebih dari satu; tampil pengguna yang punya salah satu peran terpilih --}}
         <div class="relative" x-data="{ bukaPeran: false }" @click.outside="bukaPeran = false" @keydown.escape="bukaPeran = false">
             <button type="button" @click="bukaPeran = !bukaPeran" :aria-expanded="bukaPeran"

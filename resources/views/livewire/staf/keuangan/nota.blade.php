@@ -144,7 +144,7 @@
     <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div class="min-w-0">
             <h2 class="m-0 font-sans text-2xl font-semibold normal-case leading-tight tracking-normal text-ink-900">Nota</h2>
-            <p class="m-0 mt-0.5 text-[13px] text-ink-500">Tagihan menginap, layanan, dan instansi</p>
+            <p class="m-0 mt-0.5 text-[12px] sm:text-[13px] text-ink-500">Tagihan menginap, layanan, dan instansi</p>
         </div>
         <x-staf.pantau :jalan="$pantauJalan" class="text-[12px] text-ink-500" />
     </div>
@@ -415,7 +415,7 @@
     {{-- Paginasi: ringkasan, jumlah per halaman, dan tombol halaman --}}
     @if ($daftar->total() > 0)
         <div class="mt-4 flex flex-wrap items-center justify-between gap-3" data-paginasi-nota>
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-ink-500">
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] sm:text-[13px] text-ink-500">
                 <span>Menampilkan {{ $daftar->firstItem() }}–{{ $daftar->lastItem() }} dari {{ $daftar->total() }} {{ $satuan }}</span>
                 <label class="flex items-center gap-2">
                     Per halaman
@@ -439,7 +439,7 @@
                         <div id="nota-judul" class="flex flex-wrap items-center gap-2 font-display text-[17px] font-extrabold tracking-[.02em]">
                             {{ $n->invoice_number }} <span class="wt-lencana {{ $w }} font-sans text-[11px]">{{ $l }}</span>
                         </div>
-                        <div class="mt-0.5 truncate text-[13px] text-ink-500">
+                        <div class="mt-0.5 truncate text-[12px] sm:text-[13px] text-ink-500">
                             {{ $n->jenis() }} · {{ $n->institution?->name ? $n->institution->name.' · ' : '' }}{{ $n->customer?->full_name }}{{ $n->customer?->phone ? ' · '.$n->customer->phone : '' }}
                         </div>
                     </div>
@@ -459,7 +459,7 @@
                         @include('livewire.staf.keuangan.partials.surat-tagihan', ['t' => $n, 'jenis' => 'nota'])
                     @endif
                     @if ($penghalang && $n->status !== 'cancelled')
-                        <p class="m-0 rounded bg-cream-200 px-4 py-2.5 text-[13px] text-ink-500" data-penghalang>{{ $penghalang }}</p>
+                        <p class="m-0 rounded bg-cream-200 px-4 py-2.5 text-[12px] sm:text-[13px] text-ink-500" data-penghalang>{{ $penghalang }}</p>
                     @endif
 
                     {{-- Sumber --}}
@@ -542,7 +542,7 @@
                     <div>
                         <div class="wt-field-label mb-1.5">Pembayaran</div>
                         @if ($n->payments->isEmpty())
-                            <p class="m-0 text-[13px] text-ink-500">Belum ada pembayaran.</p>
+                            <p class="m-0 text-[12px] sm:text-[13px] text-ink-500">Belum ada pembayaran.</p>
                         @else
                             <ul class="m-0 flex list-none flex-col divide-y divide-cream-300 rounded border border-cream-300 p-0 text-[13px]">
                                 @foreach ($n->payments as $p)

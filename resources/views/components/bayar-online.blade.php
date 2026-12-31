@@ -118,7 +118,7 @@
                             <div class="text-xs leading-snug text-[#7A520C]" data-keterangan-batas>{{ $barBatas['keterangan'] }}</div>
                         </div>
                         <div class="flex-none text-right" role="timer" aria-live="off">
-                            <div class="font-display text-[24px] font-extrabold leading-none tabular-nums text-clay-600" x-text="sisa" data-hitung-mundur></div>
+                            <div class="font-display text-[20px] sm:text-[24px] font-extrabold leading-none tabular-nums text-clay-600" x-text="sisa" data-hitung-mundur></div>
                             <div class="mt-1 text-[11px] leading-none text-ink-500">sisa waktu</div>
                         </div>
                     </div>
@@ -281,7 +281,7 @@
         {{-- Ringkasan yang dibayar --}}
         <aside class="flex flex-col border-t border-cream-300 bg-cream-100 p-5 sm:p-6 lg:border-l lg:border-t-0">
             <div class="text-xs text-ink-500">{{ $labelJumlah }}</div>
-            <div class="font-display text-[28px] font-extrabold leading-tight tabular-nums">{{ $rp($jumlah) }}</div>
+            <div class="font-display text-[20px] sm:text-[28px] font-extrabold leading-tight tabular-nums">{{ $rp($jumlah) }}</div>
             @unless ($barBatas)
                 <div class="mt-1 text-xs text-ink-500">Bayar sebelum <span class="font-semibold text-ink-900">{{ $batasTeks }} WITA</span></div>
             @endunless

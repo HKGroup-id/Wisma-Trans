@@ -112,12 +112,12 @@
         <div class="mt-4 flex flex-col items-center gap-2 rounded-[14px] bg-[rgba(92,158,103,.08)] px-4 py-6 text-center" data-semua-beres>
             <span class="flex h-11 w-11 items-center justify-center rounded-full bg-[rgba(92,158,103,.16)] text-status-available"><x-tamu.ikon nama="centang" ukuran="22" /></span>
             <p class="m-0 font-display text-[15px] font-bold">Semua pekerjaan hari ini beres.</p>
-            <p class="m-0 text-[13px] text-ink-500">Daftar ini diperbarui otomatis bila ada pekerjaan baru.</p>
+            <p class="m-0 text-[12px] sm:text-[13px] text-ink-500">Daftar ini diperbarui otomatis bila ada pekerjaan baru.</p>
         </div>
     @endif
 
     @if ($jumlah['semua'] > 0)
-        <p class="mb-0 mt-4 text-[13px] text-ink-500" x-show="saring !== 'semua' && ({{ $jumlah['merah'] }} === 0 && saring === 'merah' || {{ $jumlah['kuning'] }} === 0 && saring === 'kuning')" x-cloak
+        <p class="mb-0 mt-4 text-[12px] sm:text-[13px] text-ink-500" x-show="saring !== 'semua' && ({{ $jumlah['merah'] }} === 0 && saring === 'merah' || {{ $jumlah['kuning'] }} === 0 && saring === 'kuning')" x-cloak
            x-text="saring === 'merah' ? 'Tidak ada pekerjaan mendesak.' : 'Tidak ada pekerjaan yang harus selesai hari ini.'" data-saring-kosong></p>
     @endif
 

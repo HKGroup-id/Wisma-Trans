@@ -92,22 +92,18 @@ class RestoFotoDanTawaranAkunTest extends TestCase
     public function test_pilihan_jenis_tamu_berlabel_singkat_dengan_keterangan(): void
     {
         $this->menu('TEH01', 'Teh Manis');
-        $luar = 'Bayar langsung saat memesan.';
-        $menginap = 'Tagihan bisa masuk ke nota kamar Anda.';
-
-        // Resto: keterangan mengikuti pilihan aktif (Alpine), awalnya Tidak menginap
+        // Resto: kartu radio dengan keterangan di dalam kartu (tanpa paragraf keterangan terpisah)
         $this->get(route('menu'))->assertOk()
-            ->assertSeeInOrder(['Tidak menginap', 'Tamu menginap', 'data-keterangan-jenis'], false)
-            ->assertSee($luar)->assertSee($menginap)
+            ->assertSeeInOrder(['data-jenis-tamu', 'Tidak menginap', 'Bayar saat pesan', 'Tamu menginap', 'Tagih ke kamar'], false)
+            ->assertDontSee('data-keterangan-jenis', false)
             ->assertDontSee('Saya tamu luar')->assertDontSee('Saya tamu yang sedang menginap');
 
-        // Laundry: keterangan sesuai jenis yang dipilih, nilai jenis tetap menginap/luar; tamu luar membayar setelah ditimbang
-        $luarLaundry = 'Antar cucian ke resepsionis. Anda membayar setelah cucian ditimbang.';
-        $menginap = 'Petugas kami mengambil cucian ke kamar Anda. Tagihannya bisa digabung ke tagihan kamar.';
+        // Laundry: dua kartu jenis tamu dengan keterangan di dalam kartu; nilai jenis tetap menginap/luar, alur mengikuti jenis
         Livewire::test(PesanLaundry::class)
-            ->assertSeeInOrder(['Tamu menginap', 'Tamu dari luar'])->assertSee($menginap)->assertDontSee($luarLaundry)
+            ->assertSeeInOrder(['Tamu menginap', 'Cucian diambil ke kamar, tagihan bisa digabung', 'Tamu dari luar', 'Antar ke resepsionis, bayar setelah ditimbang'])
+            ->assertDontSee('data-keterangan-jenis', false)->assertSee('Petugas mengambil cucian')->assertDontSee('Antar cucian ke resepsionis')
             ->assertDontSee('Saya sedang menginap')->assertDontSee('Saya tamu luar')
             ->call('$set', 'jenis', 'luar')->assertSet('jenis', 'luar')
-            ->assertSee($luarLaundry)->assertDontSee($menginap)->assertDontSee($luar);
+            ->assertSee('Antar cucian ke resepsionis')->assertDontSee('Petugas mengambil cucian')->assertDontSee('Bayar langsung saat memesan.');
     }
 }

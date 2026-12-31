@@ -4,7 +4,7 @@
 @endphp
 
 <x-layouts.staf title="Lapor Kerusakan">
-<div class="mx-auto max-w-[760px]"
+<div class="max-w-[760px]"
      x-data="formStaf({
         lokasi: 'kamar', room_id: @js((string) (request()->integer('kamar') ?: '')), area_label: '', unit: '', deskripsi: '', priority: 'medium', tidakBisa: false, tetapKirim: false, foto: [],
         kamar: @js($kamar), unitKamar: @js($unitKamar), unitArea: @js($unitArea), unitTerbuka: @js($unitTerbuka),
@@ -30,20 +30,20 @@
         buangFoto(i) { this.foto.splice(i, 1); this.syncFoto(); },
         syncFoto() { const dt = new DataTransfer(); this.foto.forEach((f) => dt.items.add(f.file)); this.$refs.foto.files = dt.files; },
      })">
-    <p class="mb-5 mt-0 text-[13px] text-ink-500">Laporan langsung diterima Manager. Lengkapi lokasi dan jelaskan kerusakannya agar cepat ditangani.</p>
+    <p class="mb-5 mt-0 text-[12px] sm:text-[13px] text-ink-500">Laporan langsung diterima Manager. Lengkapi lokasi dan jelaskan kerusakannya agar cepat ditangani.</p>
 
     <form action="{{ route('staf.maintenance.lapor.store') }}" method="POST" enctype="multipart/form-data" novalidate
-          @submit.prevent="kirim($el)" class="wt-card flex flex-col gap-5 p-5 sm:p-6">
+          @submit.prevent="kirim($el)" class="flex flex-col gap-5">
         @csrf
         <input type="hidden" name="lokasi" :value="lokasi">
 
         {{-- Lokasi --}}
         <x-staf.field nama="lokasi" label="Lokasi" wajib tag="div">
-            <div class="inline-flex rounded-md border border-cream-300 bg-cream-100 p-0.5" role="radiogroup" aria-label="Lokasi kerusakan" aria-required="true">
+            <div class="flex w-full rounded-md border border-cream-300 bg-cream-100 p-0.5 sm:inline-flex sm:w-auto" role="radiogroup" aria-label="Lokasi kerusakan" aria-required="true">
                 @foreach (['kamar' => 'Kamar', 'area' => 'Area umum'] as $v => $l)
                     <button type="button" role="radio" :aria-checked="lokasi === '{{ $v }}'" @click="lokasi = '{{ $v }}'; unit = ''; hapus('unit')"
                             :class="lokasi === '{{ $v }}' ? 'bg-brown-800 text-cream-50 shadow-wt-xs' : 'bg-transparent text-ink-500 hover:text-ink-900'"
-                            class="h-9 rounded border-0 px-4 text-[13px] font-semibold transition">{{ $l }}</button>
+                            class="h-9 flex-1 rounded border-0 px-4 text-[13px] font-semibold transition sm:flex-none">{{ $l }}</button>
                 @endforeach
             </div>
         </x-staf.field>
@@ -99,7 +99,7 @@
 
         <x-staf.field nama="priority" label="Prioritas" wajib tag="div">
             <input type="hidden" name="priority" :value="priority">
-            <div class="grid grid-cols-3 gap-2 sm:max-w-[420px]" role="radiogroup" aria-label="Prioritas" aria-required="true">
+            <div class="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Prioritas" aria-required="true">
                 @foreach (['low' => ['Rendah', 'Bisa menunggu'], 'medium' => ['Sedang', 'Perlu segera'], 'high' => ['Tinggi', 'Mengganggu tamu']] as $v => [$l, $k])
                     <button type="button" role="radio" :aria-checked="priority === '{{ $v }}'" @click="priority = '{{ $v }}'"
                             :class="priority === '{{ $v }}' ? '{{ $v === 'high' ? 'border-status-dirty bg-[rgba(212,81,74,.08)] text-status-dirty' : 'border-clay-500 bg-[rgba(181,113,74,.08)] text-clay-600' }}' : 'border-cream-300 text-ink-900 hover:border-cream-400'"
@@ -127,7 +127,7 @@
             </div>
         </x-staf.field>
 
-        <div x-show="lokasi === 'kamar'" class="rounded-md border border-cream-300 bg-cream-100 p-4">
+        <div x-show="lokasi === 'kamar'" class="rounded-md border border-[rgba(212,81,74,.25)] bg-[rgba(212,81,74,.05)] p-4">
             <label class="flex cursor-pointer items-start gap-3 pointer-coarse:min-h-11">
                 <input type="checkbox" name="tidak_bisa_dipakai" value="1" x-model="tidakBisa" class="mt-0.5 h-4 w-4 accent-clay-500">
                 <span>
@@ -140,10 +140,10 @@
             </p>
         </div>
 
-        <div class="flex flex-wrap items-center gap-3 border-t border-cream-300 pt-5">
-            <button type="submit" :disabled="proses" :aria-busy="proses" class="h-11 rounded border-0 bg-clay-500 px-6 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70"
+        <div class="flex flex-col items-stretch gap-3 border-t border-cream-300 pt-5 sm:flex-row sm:flex-wrap sm:items-center">
+            <button type="submit" :disabled="proses" :aria-busy="proses" class="h-12 w-full rounded sm:h-11 sm:w-auto border-0 bg-clay-500 px-6 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70"
                     x-text="proses ? 'Mengirim…' : 'Kirim laporan'">Kirim laporan</button>
-            <a href="{{ route('staf.maintenance.saya', ['tab' => 'saya']) }}" class="wt-sentuh text-[13px] font-semibold">Lihat laporan saya</a>
+            <a href="{{ route('staf.maintenance.saya', ['tab' => 'saya']) }}" class="wt-sentuh self-center text-[13px] font-semibold sm:self-auto">Lihat laporan saya</a>
         </div>
     </form>
 </div>

@@ -15,7 +15,7 @@
     <header class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-cream-300 px-4 py-3 sm:px-5">
         <h2 id="judul-daftar-kerja" class="m-0 font-sans text-[15px] font-semibold normal-case tracking-normal text-ink-900">Daftar kerja hari ini</h2>
         @if ($kemajuan['total'])
-            <span class="text-[13px] tabular-nums text-ink-500" data-kemajuan>{{ $kemajuan['beres'] }} dari {{ $kemajuan['total'] }} beres</span>
+            <span class="text-[12px] sm:text-[13px] tabular-nums text-ink-500" data-kemajuan>{{ $kemajuan['beres'] }} dari {{ $kemajuan['total'] }} beres</span>
         @endif
     </header>
 

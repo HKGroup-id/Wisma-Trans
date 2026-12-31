@@ -117,7 +117,7 @@ class PengaturanController extends MasterController
         'cancellation_min_days' => ['0', 'integer', 'Batal dengan pengembalian uang muka paling lambat (tanggal masuk - N - 1 hari) pukul jam check-in'],
         // Bawaan sama dengan JadwalResto::JAM_BUKA dan JAM_TUTUP
         'resto_open_time' => ['07:00', 'time', 'Jam buka Resto untuk pesanan makanan'],
-        'resto_close_time' => ['22:00', 'time', 'Jam tutup Resto; pesanan harus siap sebelum jam ini'],
+        'resto_close_time' => ['21:00', 'time', 'Jam tutup Resto; pesanan harus siap sebelum jam ini'],
         // Bawaan sama dengan JadwalResto::MENIT_BAYAR_SEKARANG dan MENIT_BAYAR_NANTI
         'fnb_pay_now_minutes' => ['15', 'integer', 'Batas bayar online pesanan makanan pesan sekarang (menit sejak dibuat)'],
         'fnb_pay_later_minutes' => ['60', 'integer', 'Batas bayar online pesan nanti/pra-pesan (menit sejak dibuat, paling lambat 30 menit sebelum jam siap)'],

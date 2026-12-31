@@ -22,7 +22,7 @@
             @php $u = Format::perubahan($k['nilai'], $k['sebelum']); $teks = Format::teksPerubahan($k['nilai'], $k['sebelum']); @endphp
             <div class="wt-card relative min-w-0 px-4 py-4 shadow-wt-xs sm:px-5" data-kartu="{{ $k['label'] }}" x-data="{ info: false }" @click.outside="info = false">
                 <div class="flex items-start gap-1.5">
-                    <div class="min-w-0 text-[11px] font-semibold uppercase tracking-widest text-ink-500">{{ $k['label'] }}</div>
+                    <div class="min-w-0 text-[10px] font-semibold uppercase tracking-widest text-ink-500 sm:text-[11px]">{{ $k['label'] }}</div>
                     @if ($k['tujuan'] ?? null)
                         <button type="button" @click="info = !info" :aria-expanded="info" title="{{ $k['tujuan'] }}" aria-label="{{ $k['tujuan'] }}"
                                 class="-m-1 flex flex-none border-0 bg-transparent p-1 pointer-coarse:-m-[15.5px] pointer-coarse:h-11 pointer-coarse:w-11 pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:p-0 text-ink-500 hover:text-clay-600" data-info-kartu>

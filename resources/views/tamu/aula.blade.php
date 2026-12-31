@@ -52,7 +52,7 @@
                 </div>
                 {{-- Stiker kapasitas promosi (batas pemesanan tetap kolom capacity) --}}
                 <div class="absolute -bottom-5 -left-3 z-30 flex h-[96px] w-[96px] flex-col items-center justify-center rounded-full border-4 border-cream-50 bg-brown-900 text-center shadow-wt-md sm:-left-6 sm:h-[124px] sm:w-[124px]" data-kapasitas-aula>
-                    <span class="font-display text-[28px] font-extrabold leading-none text-sand-300 sm:text-[36px]">{{ Hall::KAPASITAS_PROMOSI }}</span>
+                    <span class="font-display text-[20px] font-extrabold leading-none text-sand-300 sm:text-[36px]">{{ Hall::KAPASITAS_PROMOSI }}</span>
                     <span class="mt-1 text-xs text-[rgba(242,235,220,.85)] sm:text-sm">orang</span>
                 </div>
                 @if ($foto)
@@ -63,7 +63,7 @@
 
             <div class="min-w-0">
                 <div class="{{ $alis }}"><span class="h-px w-7 flex-none bg-clay-500" aria-hidden="true"></span>Sewa aula · Malili</div>
-                <h1 id="judul-aula" class="mb-0 mt-4 font-display text-[27px] font-extrabold leading-[1.08] tracking-[-.01em] text-brown-900 sm:text-[46px] lg:text-[38px] xl:text-[44px]">
+                <h1 id="judul-aula" class="mb-0 mt-4 font-display text-[24px] font-extrabold leading-[1.15] tracking-[-.01em] text-brown-900 sm:text-[46px] sm:leading-[1.08] lg:text-[38px] xl:text-[44px]">
                     Ruang serbaguna,<br><span class="text-clay-500">siap untuk acara Anda.</span>
                 </h1>
                 <p class="mb-0 mt-4 max-w-[560px] text-[14px] leading-relaxed text-ink-500 sm:mt-5 sm:text-base">Rapat, pelatihan, syukuran, hingga acara keluarga di pusat kota Malili. Ajukan tanggal acara Anda, lalu staf kami akan menghubungi Anda.</p>
@@ -73,12 +73,12 @@
                     <div>
                         <div class="wt-micro-label">Mulai dari</div>
                         <div class="mt-1.5 flex items-baseline gap-1.5">
-                            <span class="font-display text-[28px] font-extrabold leading-none tabular-nums text-clay-500 sm:text-[34px]">{{ $rp($tarif['min']) }}</span>
+                            <span class="font-display text-[20px] font-extrabold leading-none tabular-nums text-clay-500 sm:text-[34px]">{{ $rp($tarif['min']) }}</span>
                             <span class="text-sm text-ink-500">/ hari</span>
                         </div>
                         <div class="mt-1.5 text-[13px] text-ink-500">{{ Str::ucfirst(Hall::KETERANGAN_HARGA) }}</div>
                     </div>
-                    <a href="{{ route('aula.ajukan') }}"{!! \App\Livewire\Tamu\SewaAula::klikMasuk() !!} class="wt-btn-primary h-12 flex-none px-8 text-[13px] tracking-[.18em] sm:text-xs" data-ajukan-atas>Ajukan sewa</a>
+                    <a href="{{ route('aula.ajukan') }}"{!! \App\Livewire\Tamu\SewaAula::klikMasuk() !!} class="wt-btn-primary h-12 flex-none px-8 text-[11.5px] tracking-[.14em] max-sm:text-[11.5px] sm:text-xs sm:tracking-[.18em]" data-ajukan-atas>Ajukan sewa</a>
                 </div>
 
                 <ul class="m-0 mt-5 flex list-none flex-col gap-2.5 p-0 text-[13px] text-ink-900 sm:flex-row sm:flex-wrap sm:gap-x-5 sm:gap-y-2" data-poin-aula>
@@ -139,7 +139,7 @@
             <div class="relative flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
                 <div>
                     <div class="wt-eyebrow">Cara sewa</div>
-                    <h2 id="judul-cara-sewa" class="mb-0 mt-2 font-display text-[23px] font-extrabold leading-tight text-brown-900 text-balance sm:text-[30px]">Ajukan dulu, bayar setelah harga disepakati</h2>
+                    <h2 id="judul-cara-sewa" class="mb-0 mt-2 font-display text-[20px] font-extrabold leading-tight text-brown-900 text-balance sm:text-[30px]">Ajukan dulu, bayar setelah harga disepakati</h2>
                 </div>
                 <span class="inline-flex self-start rounded-full border border-solid border-clay-500 px-3 py-1 font-display text-[10.5px] font-bold uppercase tracking-[.16em] text-clay-600 sm:text-[10px] max-sm:absolute max-sm:right-0 max-sm:top-[-5px] sm:-rotate-3 sm:self-auto sm:border-2 sm:border-dashed sm:px-6 sm:py-2.5 sm:text-xs sm:tracking-[.22em]" data-cap-tanpa-bayar>Tanpa bayar di muka</span>
             </div>
@@ -165,7 +165,7 @@
             {{-- Ketentuan sewa aula (satu sumber: KetentuanReservasi::aula) --}}
             <div class="wt-card mt-5 p-5 sm:p-7" data-ketentuan-aula x-data="{ buka: 0 }">
                 <div class="wt-eyebrow">Ketentuan</div>
-                <h3 class="mb-0 mt-2 font-display text-[20px] font-extrabold leading-tight text-brown-900">Yang perlu Anda ketahui</h3>
+                <h3 class="mb-0 mt-2 font-display text-[18px] font-extrabold leading-tight text-brown-900 sm:text-[20px]">Yang perlu Anda ketahui</h3>
                 <dl class="m-0 mt-4 flex flex-col divide-y divide-cream-300">
                     @foreach (\App\Support\KetentuanReservasi::aula() as $p)
                         <div class="grid gap-1 py-3 first:pt-0 last:pb-0 max-sm:gap-0 max-sm:py-1 max-sm:first:pt-0 max-sm:last:pb-0 sm:grid-cols-[180px_1fr] sm:gap-4">
@@ -191,7 +191,7 @@
     <section class="bg-brown-900" aria-labelledby="judul-ajakan-aula" data-ajakan-aula>
         <div class="wt-container flex max-w-[1180px] flex-col items-start gap-6 py-10 sm:py-14 md:flex-row md:items-center md:justify-between">
             <div>
-                <h2 id="judul-ajakan-aula" class="m-0 font-display text-[23px] font-extrabold leading-tight text-cream-50 sm:text-[32px]">Sudah punya tanggal acara?</h2>
+                <h2 id="judul-ajakan-aula" class="m-0 font-display text-[20px] font-extrabold leading-tight text-cream-50 sm:text-[32px]">Sudah punya tanggal acara?</h2>
                 <p class="mb-0 mt-2 text-[15px] text-[rgba(242,235,220,.8)]">Ajukan sekarang. Staf kami akan segera menghubungi Anda.</p>
             </div>
             <div class="flex w-full flex-col gap-3 sm:w-auto sm:flex-row md:flex-none">

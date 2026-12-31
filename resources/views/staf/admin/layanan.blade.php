@@ -44,7 +44,7 @@
     </div>
 
     <div id="isi-semua" role="tabpanel" aria-labelledby="tab-semua" x-show="tab === 'semua'" @if ($tabAwal !== 'semua') x-cloak @endif>
-    <x-staf.toolbar tambah="Tambah layanan" cari="Cari kode, nama, atau kelompok" :url-tambah="route('staf.layanan.create')">
+    <x-staf.toolbar judul="Semua layanan" satuan="layanan" tambah="Tambah layanan" cari="Cari kode, nama, atau kelompok" :url-tambah="route('staf.layanan.create')">
         <x-staf.pilih model="saring" x-on:change="saringGrup = ''" label="Saring kategori" class="w-[190px]" :pilihan="['' => 'Semua kategori'] + Service::CATEGORIES" />
         {{-- Saringan kelompok hanya untuk makanan & minuman --}}
         <div x-show="saring === 'fnb'" x-cloak x-transition.opacity.duration.150ms>

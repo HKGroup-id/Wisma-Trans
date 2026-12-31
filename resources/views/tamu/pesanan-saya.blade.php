@@ -15,7 +15,7 @@
 @endphp
 
 <x-layouts.guest :title="$title">
-<div class="wt-container max-w-[1040px] animate-wt-masuk py-10 sm:py-14"
+<div class="wt-teks-ringkas wt-container max-w-[1040px] animate-wt-masuk py-10 sm:py-14"
      x-data="pesananSaya(@js(['data' => $data, 'hariIni' => today()->toDateString(), 'keadaan' => PesananAkun::KEADAAN, 'jenis' => PesananAkun::JENIS]))">
     {{-- Status yang diubah staf (disetujui, dimasak, diantar, check-in) tampil tanpa muat ulang manual --}}
     @isset($pantau)
@@ -26,7 +26,7 @@
     {{-- Kepala halaman --}}
     <header>
         <div class="wt-eyebrow">Akun saya</div>
-        <h1 class="mb-0 mt-1.5 font-display text-2xl font-extrabold uppercase tracking-[.04em] sm:text-[28px]">Pesanan saya</h1>
+        <h1 class="mb-0 mt-1.5 font-display text-[20px] font-extrabold uppercase leading-[1.3333] tracking-[.04em] sm:text-[28px]">Pesanan saya</h1>
         <p class="mb-0 mt-1.5 text-sm text-ink-500">Pantau pesanan kamar, makanan, laundry, dan aula Anda di satu tempat.</p>
     </header>
 

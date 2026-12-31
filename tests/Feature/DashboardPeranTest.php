@@ -170,7 +170,7 @@ class DashboardPeranTest extends TestCase
 
         Carbon::setTestNow('2026-10-06 10:00:00');
         $this->actingAs($this->akun('fnb'))->get(route('staf.dashboard'))->assertOk()
-            ->assertDontSee('data-resto-tutup', false)->assertSee('Buka sampai 22.00')
+            ->assertDontSee('data-resto-tutup', false)->assertSee('Buka sampai 21.00')
             ->assertDontSee('data-jadwal-hari-ini', false)->assertDontSee('Menu Anda');
     }
 

@@ -118,7 +118,7 @@ class SewaAula extends Component
         return $mulai && $selesai ? [$mulai, $selesai] : null;
     }
 
-    /** Tanggal mulai berubah: tanggal berakhir di luar rentang (mulai sampai mulai + 6 hari) dikosongkan. */
+    /** Tanggal mulai berubah: tanggal selesai mengikuti (AulaService::rapikanTanggalAkhir). */
     public function updatedTanggal(): void
     {
         $this->tanggalSelesai = AulaService::rapikanTanggalAkhir($this->tanggal, $this->tanggalSelesai);

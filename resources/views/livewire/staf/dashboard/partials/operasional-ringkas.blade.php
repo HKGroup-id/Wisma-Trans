@@ -26,7 +26,7 @@
     ]));
     $sel = 'min-w-0 border-cream-200 p-3.5';
     $grid = 'grid grid-cols-2 [&>*:nth-child(odd)]:border-r [&>*:nth-child(-n+2)]:border-b';
-    $angka = 'mt-1 font-display text-[22px] font-extrabold leading-none tabular-nums';
+    $angka = 'mt-1 font-display text-[20px] sm:text-[22px] font-extrabold leading-none tabular-nums';
     $label = 'block truncate text-[12px] text-ink-500';
 @endphp
 

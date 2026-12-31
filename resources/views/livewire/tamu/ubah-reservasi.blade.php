@@ -21,7 +21,7 @@
     <button type="button" @click="$dispatch('buka-modal', { id: 'ubah-tanggal-modal', asal: $el })" aria-haspopup="dialog"
             class="h-10 w-full whitespace-nowrap rounded-lg border border-cream-400 bg-cream-50 px-4 text-[13px] font-semibold text-brown-800 hover:bg-cream-200 sm:w-auto" data-tombol-ubah-tanggal>Ubah tanggal</button>
 
-    <x-modal-tamu id="ubah-tanggal-modal" judul="Pilih tanggal baru" lebar="max-w-[720px]" lembar data-modal-ubah>
+    <x-modal-tamu id="ubah-tanggal-modal" judul="Pilih tanggal baru" lebar="max-w-[720px]" lembar class="wt-teks-ringkas" data-modal-ubah>
         {{-- Kalender (Alpine) tidak ikut dirender ulang Livewire; tanggal lengkap dikirim ke pilihTanggal untuk dicek --}}
         <div wire:ignore x-data="wtGabung(wtRentangInap(@js($kalender)), {
                 init() { this.$watch('keluar', (k) => this.$wire.pilihTanggal(this.masuk, k ?? '')); },

@@ -8,7 +8,7 @@
     $fokus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clay-500';
 @endphp
 <x-layouts.guest title="Cek pesanan">
-<div class="wt-container animate-wt-masuk max-w-[560px] py-10 sm:py-14">
+<div class="wt-teks-ringkas-hp wt-container animate-wt-masuk max-w-[560px] py-10 sm:py-14">
     <form method="POST" action="{{ route('cek.cari') }}" class="wt-card flex flex-col gap-4 p-5 sm:p-7" novalidate data-formulir-cek>
         @csrf
         <div>

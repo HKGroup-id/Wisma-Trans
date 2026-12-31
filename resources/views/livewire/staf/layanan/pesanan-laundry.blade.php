@@ -34,134 +34,207 @@
 @endphp
 
 <div>
-    {{-- Ringkasan per tahap --}}
-    <div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+    @php
+        $labelHp = ['pending' => 'Ditimbang', 'in_progress' => 'Dicuci', 'ready' => 'Siap', 'delivered' => 'Diserahkan'];
+        // Tab Selesai: Diserahkan hijau, Dibatalkan merah
+        $lencanaSelesai = fn ($x) => $x->status === 'delivered' ? ['Diserahkan', 'bg-[rgba(92,158,103,.16)] text-status-available'] : $tahapLabel($x);
+        $beratTeks = fn ($x) => $x->status === 'pending' ? 'belum ditimbang' : ($x->items->first()?->note ?: '—');
+    @endphp
+
+    {{-- Ringkasan per tahap. HP: satu baris empat kotak kecil (angka di atas). sm+: kartu dengan keterangan --}}
+    <div class="mb-4 grid grid-cols-4 gap-1.5 sm:mb-5 sm:grid-cols-2 sm:gap-3 lg:grid-cols-4">
         @foreach ($ringkasan as $s => [$l, $ket, $warna])
-            <div class="wt-card relative overflow-hidden px-5 py-4 shadow-wt-xs">
-                <span class="absolute inset-y-0 left-0 w-1" style="background-color: {{ $warna }}"></span>
-                <div class="flex items-start justify-between gap-3">
-                    <div class="min-w-0">
-                        <div class="text-[11px] font-semibold uppercase tracking-widest text-ink-500">{{ $l }}</div>
-                        <div class="mt-1.5 font-display text-[30px] font-extrabold leading-none tabular-nums">{{ $jumlah[$s] ?? 0 }}</div>
-                    </div>
-                    <span class="mt-0.5 flex h-9 w-9 flex-none items-center justify-center rounded-full" style="background-color: {{ $warna }}22; color: {{ $warna }}">
-                        <span class="h-2.5 w-2.5 rounded-full" style="background-color: {{ $warna }}"></span>
-                    </span>
+            <div class="wt-card relative min-w-0 overflow-hidden px-1 py-2 text-center shadow-wt-xs max-sm:rounded-xl sm:px-5 sm:py-3.5 sm:text-left">
+                <span class="absolute inset-y-0 left-0 w-[3px] sm:w-1" style="background-color: {{ $warna }}"></span>
+                <div class="sm:hidden">
+                    <div class="font-display text-[18px] font-extrabold leading-none tabular-nums max-sm:text-[18px]">{{ $jumlah[$s] ?? 0 }}</div>
+                    <div class="mt-1 whitespace-nowrap text-[9.5px] font-semibold text-ink-500 max-sm:text-[9.5px]">{{ $labelHp[$s] }}</div>
                 </div>
-                <div class="mt-2 truncate text-[12px] text-ink-500">{{ $ket }}</div>
+                <div class="max-sm:hidden">
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0">
+                            <div class="text-[11px] font-semibold uppercase tracking-widest text-ink-500">{{ $l }}</div>
+                            <div class="mt-1.5 font-display text-[30px] font-extrabold leading-none tabular-nums">{{ $jumlah[$s] ?? 0 }}</div>
+                        </div>
+                        <span class="mt-0.5 flex h-9 w-9 flex-none items-center justify-center rounded-full" style="background-color: {{ $warna }}22; color: {{ $warna }}">
+                            <span class="h-2.5 w-2.5 rounded-full" style="background-color: {{ $warna }}"></span>
+                        </span>
+                    </div>
+                    <div class="mt-1.5 text-[12px] leading-snug text-ink-500">{{ $ket }}</div>
+                </div>
             </div>
         @endforeach
     </div>
 
-    <div class="mb-4 flex flex-wrap items-center gap-3">
-        <div class="wt-geser inline-flex max-w-full rounded-lg border border-cream-300 bg-cream-50 p-0.5" role="tablist" aria-label="Saring laundry">
-            @foreach (['aktif' => 'Aktif', 'selesai' => 'Selesai', 'batal' => 'Dibatalkan'] as $v => $l)
+    {{-- Baris alat. HP: Terima laundry, segmen, cari, (tanggal), Diperbarui. sm+: segmen, cari, tanggal, Diperbarui, Terima di kanan --}}
+    <div class="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+        @if ($bolehKelola)
+            <button type="button" wire:click="bukaTerima" class="inline-flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border-0 bg-clay-500 px-4 font-display text-[13.5px] font-semibold text-cream-50 hover:bg-clay-600 max-sm:text-[13.5px] sm:order-last sm:ml-auto sm:h-10 sm:w-auto sm:rounded sm:text-[13px]">
+                <x-staf.ikon nama="tambah" ukuran="16" />Terima laundry
+            </button>
+        @endif
+        <div class="grid w-full grid-cols-2 rounded-xl border border-cream-300 bg-cream-50 p-0.5 sm:inline-flex sm:w-auto sm:rounded-lg" role="tablist" aria-label="Saring laundry">
+            @foreach (['aktif' => 'Aktif', 'selesai' => 'Selesai'] as $v => $l)
                 <button type="button" wire:click="$set('tab', '{{ $v }}')" role="tab" aria-selected="{{ $tab === $v ? 'true' : 'false' }}"
-                        @class(['h-8 rounded-md border-0 px-3.5 text-[13px] font-semibold transition-colors',
+                        @class(['h-9 rounded-[10px] border-0 px-4 text-[13px] font-semibold transition-colors max-sm:text-[13px] sm:h-8 sm:rounded-md',
                             'bg-brown-800 text-cream-50' => $tab === $v, 'bg-transparent text-ink-500 hover:text-ink-900' => $tab !== $v])>{{ $l }}</button>
             @endforeach
         </div>
-        <label class="relative block min-w-0 flex-[1_1_220px] sm:max-w-[300px]">
+        <label class="relative block min-w-0 sm:w-[300px] sm:flex-none">
             <span class="sr-only">Cari laundry</span>
             <x-staf.ikon nama="cari" ukuran="16" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" />
             <input type="search" wire:model.live.debounce.400ms="cari" placeholder="Kode, nama, atau nomor kamar" class="wt-input pl-9">
         </label>
         @if ($tab !== 'aktif')
             <div class="flex items-center gap-2">
-                <label class="block">
+                <label class="block min-w-0 flex-1 sm:flex-none">
                     <span class="sr-only">Tanggal masuk</span>
                     <x-input-tanggal wire:model.live="tanggal" :value="$tanggal" :max="today()->toDateString()" kosong label="Tanggal masuk cucian" class="w-full sm:w-[190px]" title="Tanggal cucian diterima" />
                 </label>
                 @if ($tanggalDipilih)
-                    <button type="button" wire:click="$set('tanggal', '')" class="h-10 whitespace-nowrap rounded border border-cream-300 bg-cream-50 px-3 text-[12px] font-semibold text-brown-800 hover:bg-cream-200">Semua tanggal</button>
+                    <button type="button" wire:click="$set('tanggal', '')" class="h-10 flex-none whitespace-nowrap rounded border border-cream-300 bg-cream-50 px-3 text-[12px] font-semibold text-brown-800 hover:bg-cream-200">Semua tanggal</button>
                 @endif
             </div>
         @endif
-        <x-staf.pantau :jalan="$pantauJalan" class="text-[12px] text-ink-500" />
-        @if ($bolehKelola)
-            <button type="button" wire:click="bukaTerima" class="ml-auto inline-flex h-10 items-center gap-2 whitespace-nowrap rounded border-0 bg-clay-500 px-4 font-display text-[13px] font-semibold text-cream-50 hover:bg-clay-600">
-                <x-staf.ikon nama="tambah" ukuran="16" />Terima laundry
-            </button>
-        @endif
+        <x-staf.pantau :jalan="$pantauJalan" class="text-[11.5px] text-ink-500 sm:text-[12px]" />
     </div>
 
     @if ($tab === 'aktif')
-        {{-- Papan per tahap: cucian bergerak dari kiri ke kanan --}}
-        <div class="wt-geser -mx-4 flex gap-4 px-4 pb-2 sm:-mx-6 sm:px-6 lg:mx-0 lg:grid lg:grid-cols-3 lg:overflow-visible lg:px-0 lg:pb-0">
-            @foreach ($ringkasan->except('delivered') as $s => [$l, $ket, $warna])
-                @php $kolom = $daftar->where('status', $s); @endphp
-                <section wire:key="kolom-{{ $s }}" class="flex min-h-[220px] w-[min(86%,360px)] flex-col max-lg:scroll-ml-4 lg:w-auto rounded-md border border-cream-300 bg-cream-150/60 lg:min-h-[calc(100dvh-400px)]" aria-label="{{ $l }}">
-                    <header class="flex items-center gap-2.5 border-b border-cream-300 px-4 py-3">
-                        <span class="h-2.5 w-2.5 rounded-full" style="background-color: {{ $warna }}"></span>
-                        <h2 class="m-0 flex-1 font-display text-[12px] font-bold uppercase tracking-[.08em]">{{ $l }}</h2>
-                        <span class="rounded-full bg-cream-50 px-2 py-0.5 text-[12px] font-semibold tabular-nums text-ink-500">{{ $kolom->count() }}</span>
-                    </header>
-                    <div class="flex flex-1 flex-col gap-2.5 p-3">
-                        @forelse ($kolom as $x)
-                            @php $item = $x->items->first(); $lama = $x->order_date->diffInHours(now()) >= 24; @endphp
-                            <button type="button" wire:key="ldr-{{ $x->id }}" wire:click="open({{ $x->id }})"
-                                    class="group w-full rounded-md border border-cream-300 bg-cream-50 p-4 text-left shadow-wt-xs transition hover:-translate-y-px hover:border-cream-400 hover:shadow-wt-md focus-visible:outline-2 focus-visible:outline-clay-500">
-                                <div class="flex items-center justify-between gap-2 text-[11px]">
-                                    <span class="font-semibold tabular-nums tracking-[.02em] text-ink-500">{{ $x->order_code }}</span>
-                                    <span @class(['tabular-nums', 'font-semibold text-status-dirty' => $lama, 'text-ink-500' => ! $lama])>{{ $x->order_date->translatedFormat('j M, H.i') }}</span>
+        @php
+            $kolomAktif = $ringkasan->except('delivered');
+            $kolomAwal = $kolomAktif->keys()->first(fn ($s) => $daftar->where('status', $s)->isNotEmpty()) ?? 'pending';
+        @endphp
+        {{-- Papan per tahap. Di bawah lg: segmen Ditimbang · Dicuci · Siap (pilihan lokal), hanya kolom terpilih yang tampil. lg+: tiga kolom --}}
+        <div x-data="{ kolom: @js($kolomAwal), lebar: window.matchMedia('(min-width: 1024px)').matches }"
+             @resize.window="lebar = window.matchMedia('(min-width: 1024px)').matches" data-papan-laundry>
+            <div class="mb-3 grid grid-cols-3 gap-1 rounded-xl border border-cream-300 bg-cream-50 p-1 lg:hidden" role="tablist" aria-label="Tahap laundry">
+                @foreach ($kolomAktif as $s => [$l, $ket, $warna])
+                    <button type="button" role="tab" @click="kolom = @js($s)" :aria-selected="kolom === @js($s)"
+                            class="inline-flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-[9px] border-0 bg-transparent px-1 text-[13px] font-semibold text-ink-900 max-sm:text-[13px]"
+                            :class="kolom === @js($s) && '!bg-brown-800 !text-cream-50'" data-segmen-laundry="{{ $s }}">
+                        <span class="h-2 w-2 flex-none rounded-full" style="background-color: {{ $warna }}" aria-hidden="true"></span>
+                        <span class="truncate">{{ $labelHp[$s] }}</span>
+                        <span class="tabular-nums opacity-80">{{ $daftar->where('status', $s)->count() }}</span>
+                    </button>
+                @endforeach
+            </div>
+
+            <div class="lg:grid lg:grid-cols-3 lg:items-start lg:gap-4">
+                @foreach ($kolomAktif as $s => [$l, $ket, $warna])
+                    @php $kolom = $daftar->where('status', $s); @endphp
+                    <section wire:key="kolom-{{ $s }}" x-show="lebar || kolom === @js($s)" class="flex flex-col lg:rounded-md lg:border lg:border-cream-300 lg:bg-cream-150/60" aria-label="{{ $l }}">
+                        <header class="flex items-center gap-2.5 border-b border-cream-300 px-4 py-3 max-lg:hidden">
+                            <span class="h-2.5 w-2.5 rounded-full" style="background-color: {{ $warna }}"></span>
+                            <h2 class="m-0 flex-1 font-display text-[12px] font-bold uppercase tracking-[.08em]">{{ $l }}</h2>
+                            <span class="rounded-full bg-cream-50 px-2 py-0.5 text-[12px] font-semibold tabular-nums text-ink-500">{{ $kolom->count() }}</span>
+                        </header>
+                        <div class="flex flex-col gap-2.5 lg:p-3">
+                            @forelse ($kolom as $x)
+                                @php $item = $x->items->first(); $lama = $x->order_date->diffInHours(now()) >= 24; $lewat = LaundryService::lewatBatasKerja($x); @endphp
+                                <button type="button" wire:key="ldr-{{ $x->id }}" wire:click="open({{ $x->id }})"
+                                        @class(['group w-full rounded-[14px] border bg-cream-50 p-4 text-left shadow-wt-xs transition hover:-translate-y-px hover:shadow-wt-md focus-visible:outline-2 focus-visible:outline-clay-500 max-sm:p-3.5',
+                                            'border-[rgba(212,81,74,.45)]' => $lewat, 'border-cream-300 hover:border-cream-400' => ! $lewat])>
+                                    <div class="flex items-center justify-between gap-2 text-[11px]">
+                                        <span class="font-semibold tabular-nums tracking-[.02em] text-ink-500">{{ $x->order_code }}</span>
+                                        <span @class(['tabular-nums', 'font-semibold text-status-dirty' => $lama, 'text-ink-500' => ! $lama])>{{ $x->order_date->translatedFormat('j M, H.i') }}</span>
+                                    </div>
+                                    <div class="mt-2 flex items-baseline gap-2">
+                                        <span class="font-display text-[17px] font-extrabold">{{ $siapa($x) }}</span>
+                                    </div>
+                                    <div class="truncate text-[12px] sm:text-[13px] text-ink-500">{{ $x->customer?->full_name }}</div>
+                                    <div class="mt-3 flex items-center justify-between gap-2 border-t border-dashed border-cream-300 pt-3 text-[12px]">
+                                        <span class="text-ink-500">{{ $x->status === 'pending' ? 'Belum ditimbang' : $item?->note }}</span>
+                                        <span class="font-display text-[14px] font-extrabold tabular-nums">{{ $x->status === 'pending' ? '—' : $rp($item?->subtotal) }}</span>
+                                    </div>
+                                    <div class="mt-2 flex flex-wrap gap-1.5">
+                                        <span @class(['wt-lencana', 'bg-[rgba(92,158,103,.16)] text-status-available' => $bayarLabel($x) === 'Lunas',
+                                            'bg-[rgba(212,81,74,.12)] text-status-dirty' => in_array($bayarLabel($x), ['Belum dibayar', 'Menunggu pembayaran'], true),
+                                            'wt-lencana-netral' => ! in_array($bayarLabel($x), ['Lunas', 'Belum dibayar', 'Menunggu pembayaran'], true)])
+                                              @if ($bayarLabel($x) === 'Menunggu pembayaran') data-menunggu-bayar-laundry @endif>{{ $bayarLabel($x) }}</span>
+                                        @if ($lewat)
+                                            <span class="wt-lencana bg-status-dirty text-cream-50" data-lewat-24-jam>Lewat 24 jam</span>
+                                        @endif
+                                        @if ($jemputNanti($x))
+                                            <span class="wt-lencana bg-[rgba(232,172,69,.18)] text-[#8A5E10]" data-jemput-nanti>{{ InfoLaundry::labelJemput() }}</span>
+                                        @endif
+                                    </div>
+                                </button>
+                            @empty
+                                <div class="flex h-[116px] flex-col items-center justify-center rounded-[14px] border border-dashed border-cream-400 px-4 text-center text-[12px] sm:text-[13px] text-ink-500">
+                                    {{ trim($cari) !== '' ? 'Tidak ada yang cocok.' : 'Tidak ada cucian di tahap ini.' }}
                                 </div>
-                                <div class="mt-2 flex items-baseline gap-2">
-                                    <span class="font-display text-[17px] font-extrabold">{{ $siapa($x) }}</span>
-                                </div>
-                                <div class="truncate text-[13px] text-ink-500">{{ $x->customer?->full_name }}</div>
-                                <div class="mt-3 flex items-center justify-between gap-2 border-t border-dashed border-cream-300 pt-3 text-[12px]">
-                                    <span class="text-ink-500">{{ $x->status === 'pending' ? 'Belum ditimbang' : $item?->note }}</span>
-                                    <span class="font-display text-[14px] font-extrabold tabular-nums">{{ $x->status === 'pending' ? '—' : $rp($item?->subtotal) }}</span>
-                                </div>
-                                <div class="mt-2 flex flex-wrap gap-1.5">
-                                    <span @class(['wt-lencana', 'bg-[rgba(92,158,103,.16)] text-status-available' => $bayarLabel($x) === 'Lunas',
-                                        'bg-[rgba(212,81,74,.12)] text-status-dirty' => in_array($bayarLabel($x), ['Belum dibayar', 'Menunggu pembayaran'], true),
-                                        'wt-lencana-netral' => ! in_array($bayarLabel($x), ['Lunas', 'Belum dibayar', 'Menunggu pembayaran'], true)])
-                                          @if ($bayarLabel($x) === 'Menunggu pembayaran') data-menunggu-bayar-laundry @endif>{{ $bayarLabel($x) }}</span>
-                                    @if (LaundryService::lewatBatasKerja($x))
-                                        <span class="wt-lencana bg-status-dirty text-cream-50" data-lewat-24-jam>Lewat 24 jam</span>
-                                    @endif
-                                    @if ($jemputNanti($x))
-                                        <span class="wt-lencana bg-[rgba(232,172,69,.18)] text-[#8A5E10]" data-jemput-nanti>{{ InfoLaundry::labelJemput() }}</span>
-                                    @endif
-                                </div>
-                            </button>
-                        @empty
-                            <div class="flex flex-1 flex-col items-center justify-center rounded-md border border-dashed border-cream-400 px-4 py-8 text-center text-[13px] text-ink-500">
-                                {{ trim($cari) !== '' ? 'Tidak ada yang cocok.' : 'Tidak ada cucian di tahap ini.' }}
-                            </div>
-                        @endforelse
-                    </div>
-                </section>
-            @endforeach
+                            @endforelse
+                        </div>
+                    </section>
+                @endforeach
+            </div>
         </div>
     @else
-    <div class="wt-card @container overflow-x-auto shadow-wt-xs">
-        <table class="wt-tabel-kartu w-full min-w-[860px] border-collapse">
-            <thead><tr><th class="wt-th">Kode</th><th class="wt-th">Tamu</th><th class="wt-th">Masuk</th><th class="wt-th">Berat</th><th class="wt-th">Tahap</th><th class="wt-th">Pembayaran</th><th class="wt-th text-right">Tagihan</th></tr></thead>
-            <tbody>
-                @forelse ($daftar as $x)
-                    @php $item = $x->items->first(); @endphp
-                    <tr wire:key="ldr-{{ $x->id }}" wire:click="open({{ $x->id }})" class="cursor-pointer hover:bg-row-hover">
-                        <td class="wt-kartu-judul wt-td font-semibold tabular-nums">{{ $x->order_code }}</td>
-                        <td class="wt-td" data-label="Tamu"><div class="font-semibold">{{ $siapa($x) }}</div><div class="text-[11px] text-ink-500">{{ $x->customer?->full_name }}</div></td>
-                        <td class="wt-td whitespace-nowrap" data-label="Masuk">{{ $x->order_date->translatedFormat('j M, H.i') }}</td>
-                        <td class="wt-td text-[12px]" data-label="Berat">{{ $x->status === 'pending' ? 'belum ditimbang' : $item?->note }}</td>
-                        <td class="wt-td" data-label="Tahap"><span class="wt-lencana {{ $tahapLabel($x)[1] }}">{{ $tahapLabel($x)[0] }}</span></td>
-                        <td class="wt-td text-[12px]" data-label="Pembayaran">{{ $bayarLabel($x) }}</td>
-                        <td class="wt-td text-right tabular-nums" data-label="Tagihan">{{ $x->status === 'pending' ? '—' : $rp($item?->subtotal) }}</td>
-                    </tr>
-                @empty
-                    <x-staf.baris-kosong kolom="7">@if ($tanggalDipilih)
-                            Tidak ada cucian {{ $tab === 'selesai' ? 'diserahkan' : 'dibatalkan' }} yang masuk {{ $tanggalDipilih->translatedFormat('j F Y') }}.
-                        @else
-                            {{ $tab === 'selesai' ? 'Belum ada cucian yang diserahkan.' : 'Tidak ada pesanan yang dibatalkan.' }}
-                        @endif</x-staf.baris-kosong>
-                @endforelse
-            </tbody>
-        </table>
-    </div>
+        @php
+            $kosong = match ($status) { 'selesai' => 'diserahkan', 'batal' => 'dibatalkan', default => 'diserahkan atau dibatalkan' };
+            $teksKosong = $tanggalDipilih
+                ? 'Tidak ada cucian '.$kosong.' yang masuk '.$tanggalDipilih->translatedFormat('j F Y').'.'
+                : match ($status) { 'batal' => 'Tidak ada pesanan yang dibatalkan.', 'selesai' => 'Belum ada cucian yang diserahkan.', default => 'Belum ada cucian yang selesai atau dibatalkan.' };
+        @endphp
+        {{-- Saringan status tab Selesai --}}
+        <div class="mb-3 flex flex-wrap items-center gap-2" data-saring-status-laundry>
+            <span class="text-[12px] font-semibold text-ink-500">Status</span>
+            @foreach (['' => 'Semua', 'selesai' => 'Diserahkan', 'batal' => 'Dibatalkan'] as $v => $l)
+                <button type="button" wire:click="$set('status', '{{ $v }}')" aria-pressed="{{ $status === $v ? 'true' : 'false' }}"
+                        @class(['inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-full border px-3 text-[12.5px] font-semibold transition-colors max-sm:text-[12.5px]',
+                            'border-brown-800 bg-brown-800 text-cream-50' => $status === $v, 'border-cream-300 bg-transparent text-ink-900 hover:bg-cream-200' => $status !== $v])>
+                    {{ $l }} <span class="tabular-nums opacity-75">({{ $jumlahSelesai[$v] ?? 0 }})</span>
+                </button>
+            @endforeach
+        </div>
+
+        {{-- HP (< md): daftar baris dalam satu kartu --}}
+        <ul class="wt-card m-0 list-none overflow-hidden rounded-2xl p-0 shadow-wt-xs md:hidden" data-daftar-laundry-hp>
+            @forelse ($daftar as $x)
+                @php $item = $x->items->first(); [$lbl, $gaya] = $lencanaSelesai($x); @endphp
+                <li wire:key="ldr-hp-{{ $x->id }}" class="border-b border-cream-300/70 last:border-b-0">
+                    <button type="button" wire:click="open({{ $x->id }})" @class(['block w-full border-0 px-3.5 py-3 text-left hover:bg-row-hover', 'bg-[rgba(212,81,74,.03)]' => $x->status === 'cancelled', 'bg-transparent' => $x->status !== 'cancelled'])>
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="truncate text-[11.5px] font-semibold tabular-nums text-ink-500 max-sm:text-[11.5px]">{{ $x->order_code }}</span>
+                            <span class="wt-lencana flex-none {{ $gaya }}">{{ $lbl }}</span>
+                        </div>
+                        <div class="mt-1 flex items-baseline justify-between gap-2">
+                            <span class="min-w-0 truncate font-display text-[15px] font-extrabold text-ink-900 max-sm:text-[15px]">{{ $siapa($x) }}</span>
+                            <span class="flex-none font-display text-[14px] font-extrabold tabular-nums max-sm:text-[14px]">{{ $x->status === 'pending' ? '—' : $rp($item?->subtotal) }}</span>
+                        </div>
+                        <div class="truncate text-[12.5px] text-ink-900 max-sm:text-[12.5px]">{{ $x->customer?->full_name }}</div>
+                        <div class="mt-0.5 text-[11.5px] text-ink-500 max-sm:text-[11.5px]">Masuk {{ $x->order_date->translatedFormat('j M, H.i') }} · {{ $beratTeks($x) }} · {{ $bayarLabel($x) }}</div>
+                    </button>
+                </li>
+            @empty
+                <li class="px-4 py-10 text-center text-[13px] text-ink-500">{{ $teksKosong }}</li>
+            @endforelse
+        </ul>
+
+        {{-- md+: tabel --}}
+        <div class="wt-card @container overflow-x-auto shadow-wt-xs max-md:hidden">
+            <table class="w-full min-w-[860px] border-collapse">
+                <thead><tr><th class="wt-th">Kode</th><th class="wt-th">Tamu</th><th class="wt-th">Masuk</th><th class="wt-th">Berat</th><th class="wt-th">Tahap</th><th class="wt-th">Pembayaran</th><th class="wt-th text-right">Tagihan</th></tr></thead>
+                <tbody>
+                    @forelse ($daftar as $x)
+                        @php $item = $x->items->first(); [$lbl, $gaya] = $lencanaSelesai($x); @endphp
+                        <tr wire:key="ldr-{{ $x->id }}" wire:click="open({{ $x->id }})" @class(['cursor-pointer hover:bg-row-hover', 'bg-[rgba(212,81,74,.03)]' => $x->status === 'cancelled'])>
+                            <td class="wt-td font-semibold tabular-nums">{{ $x->order_code }}</td>
+                            <td class="wt-td" data-label="Tamu"><div class="font-semibold">{{ $siapa($x) }}</div><div class="text-[11px] text-ink-500">{{ $x->customer?->full_name }}</div></td>
+                            <td class="wt-td whitespace-nowrap" data-label="Masuk">{{ $x->order_date->translatedFormat('j M, H.i') }}</td>
+                            <td class="wt-td text-[12px]" data-label="Berat">{{ $x->status === 'pending' ? 'belum ditimbang' : $item?->note }}</td>
+                            <td class="wt-td" data-label="Tahap"><span class="wt-lencana {{ $gaya }}">{{ $lbl }}</span></td>
+                            <td class="wt-td text-[12px]" data-label="Pembayaran">{{ $bayarLabel($x) }}</td>
+                            <td class="wt-td text-right tabular-nums" data-label="Tagihan">{{ $x->status === 'pending' ? '—' : $rp($item?->subtotal) }}</td>
+                        </tr>
+                    @empty
+                        <x-staf.baris-kosong kolom="7">{{ $teksKosong }}</x-staf.baris-kosong>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
     @endif
+
 
     {{-- Detail pesanan --}}
     @if ($o)
@@ -172,7 +245,7 @@
                 <div class="flex flex-none items-center gap-3 border-b border-cream-300 px-6 py-4">
                     <div class="min-w-0 flex-1">
                         <div id="ldr-judul" class="flex flex-wrap items-center gap-2.5"><span class="font-display text-[17px] font-extrabold uppercase tracking-[.04em]">{{ $o->order_code }}</span><span class="wt-lencana {{ $tahapLabel($o)[1] }}">{{ $tahapLabel($o)[0] }}</span>@if (LaundryService::lewatBatasKerja($o))<span class="wt-lencana bg-status-dirty text-cream-50">Lewat 24 jam</span>@endif</div>
-                        <div class="mt-1 text-[13px] text-ink-500">{{ $siapa($o) }} · {{ $o->customer?->full_name }} · {{ $o->customer?->phone }}</div>
+                        <div class="mt-1 text-[12px] sm:text-[13px] text-ink-500">{{ $siapa($o) }} · {{ $o->customer?->full_name }} · {{ $o->customer?->phone }}</div>
                     </div>
                     <button type="button" wire:click="close" class="flex h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 flex-none items-center justify-center rounded border border-cream-300 bg-transparent text-brown-800 hover:bg-cream-200" aria-label="Tutup"><x-staf.ikon nama="tutup" ukuran="16" /></button>
                 </div>

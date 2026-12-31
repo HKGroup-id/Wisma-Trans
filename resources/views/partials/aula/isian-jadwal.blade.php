@@ -1,81 +1,81 @@
 @php
     /*
      * Isian jadwal aula bersama (formulir tamu /aula/ajukan, Catat pengajuan staf, Pemesanan langsung). Aula disewa per hari
-     * penuh: tanggal mulai, "Lebih dari satu hari", tanggal berakhir (paling lama AulaService::MAKS_HARI hari), lalu jam acara
-     * yang hanya informasi untuk persiapan ruangan dan konsumsi.
+     * penuh: tanggal mulai dan tanggal selesai selalu berdampingan (paling lama AulaService::MAKS_HARI hari; tanggal selesai
+     * mengikuti tanggal mulai lewat AulaService::rapikanTanggalAkhir), lalu jam acara yang hanya informasi untuk persiapan
+     * ruangan dan konsumsi.
      *
-     * $m        nama properti Livewire: ['tanggal' => ..., 'akhir' => ..., 'mulai' => ..., 'selesai' => ...]
-     * $nilai    nilai saat ini dengan kunci yang sama
-     * $terpakai tanggal Y-m-d yang sudah dipesan (dinonaktifkan di kalender)
-     * $bentrok  teks bentrok (AulaService::teksBentrok) atau null
-     * $tinggi   kelas tinggi isian (tamu: h-11)
-     * $tamu     true di formulir tamu (kalimat untuk penyewa)
+     * $m           nama properti Livewire: ['tanggal' => ..., 'akhir' => ..., 'mulai' => ..., 'selesai' => ...]
+     * $nilai       nilai saat ini dengan kunci yang sama
+     * $terpakai    tanggal Y-m-d yang sudah dipesan (dinonaktifkan di kalender)
+     * $bentrok     teks bentrok (AulaService::teksBentrok) atau null
+     * $cekTersedia false bila halaman tidak memeriksa bentrok di sini (Pemesanan langsung punya pemeriksaan sendiri):
+     *              pita jumlah hari tampil netral tanpa kata "tersedia"
+     * $tinggi      kelas tinggi isian (tamu: h-11)
+     * $tamu        true di formulir tamu (kalimat untuk penyewa)
      */
     $tinggi = $tinggi ?? '';
     $bentrok = $bentrok ?? null;
+    $cekTersedia = $cekTersedia ?? true;
     $galatJadwal = fn ($f) => $errors->has($f) ? 'is-invalid' : '';
     $tglMulai = rescue(fn () => filled($nilai['tanggal']) ? \Carbon\CarbonImmutable::createFromFormat('!Y-m-d', $nilai['tanggal']) : null, null, false);
     $tglAkhir = rescue(fn () => filled($nilai['akhir']) ? \Carbon\CarbonImmutable::createFromFormat('!Y-m-d', $nilai['akhir']) : null, null, false);
     $maksHari = \App\Services\Layanan\AulaService::MAKS_HARI;
     $akhir = $tglAkhir && $tglMulai && $tglAkhir->gte($tglMulai) ? $tglAkhir : $tglMulai;
     $jumlahHari = $tglMulai ? \App\Models\HallBooking::hitungHari($tglMulai, $akhir) : null;
-    $lintasAwal = $tglMulai && $tglAkhir && $tglAkhir->gt($tglMulai);
     $pilihanJam = collect(range(0, 47))->mapWithKeys(fn ($i) => [sprintf('%02d:%02d', intdiv($i, 2), ($i % 2) * 30) => sprintf('%02d.%02d', intdiv($i, 2), ($i % 2) * 30)]);
-    $cepat = ['Pagi' => ['08:00', '12:00'], 'Siang' => ['13:00', '17:00'], 'Malam' => ['18:00', '22:00'], 'Seharian' => ['08:00', '22:00']];
+    // Di HP kolom tanggal sempit: tanpa nama hari di kanan, ruang kanan isian dikecilkan
+    $kelasTanggal = 'max-sm:[&_[data-hari-tampil]]:hidden';
+    $isianTanggal = fn ($f) => trim($tinggi.' max-sm:!pl-8 max-sm:!pr-2 '.$galatJadwal($f));
 @endphp
-<div x-data="{ lintas: @js((bool) $lintasAwal) }" class="grid gap-4 sm:col-span-2 sm:grid-cols-2" data-isian-jadwal-aula>
-    <label class="block">
-        <span class="wt-field-label mb-1.5 block">Tanggal mulai <x-tanda-wajib /></span>
-        <x-input-tanggal wire:model.live="{{ $m['tanggal'] }}" :value="$nilai['tanggal']" :min="today()->toDateString()" :tutup="$terpakai" panjang wajib placeholder="Pilih tanggal"
-                         :kelas-isian="trim($tinggi.' '.$galatJadwal($m['tanggal']))" label="Tanggal mulai" />
-    </label>
-    <div class="flex items-end pb-2.5">
-        <label class="flex items-center gap-2 pointer-coarse:min-h-11 text-[13px]">
-            <input type="checkbox" x-model="lintas" @change="if (!lintas) $wire.set('{{ $m['akhir'] }}', '')" class="h-4 w-4 accent-brown-800" data-lebih-sehari>
-            Lebih dari satu hari
-        </label>
-    </div>
-    <label x-show="lintas" x-cloak class="block">
-        <span class="wt-field-label mb-1.5 block">Tanggal berakhir</span>
-        <x-input-tanggal wire:model.live="{{ $m['akhir'] }}" :value="$nilai['akhir']" :min="$tglMulai?->toDateString() ?? today()->toDateString()"
-                         :max="$tglMulai?->addDays($maksHari - 1)->toDateString()" :tutup="$terpakai" panjang kosong placeholder="Pilih tanggal"
-                         :kelas-isian="trim($tinggi.' '.$galatJadwal($m['akhir']))" label="Tanggal berakhir" />
-    </label>
-    <div class="sm:col-span-2">
-        @if ($jumlahHari)
-            <p class="m-0 text-[13px] font-semibold text-ink-900" data-jumlah-hari-aula>{{ $jumlahHari }} hari · {{ $jumlahHari > 1 ? \App\Models\HallBooking::rentangTanggal($tglMulai, $akhir) : $tglMulai->translatedFormat('D, j M Y') }}</p>
+<div class="grid gap-4 sm:col-span-2" data-isian-jadwal-aula>
+    <div>
+        <div class="grid grid-cols-2 gap-3">
+            <label class="block min-w-0">
+                <span class="wt-field-label mb-1.5 block whitespace-nowrap max-sm:tracking-[.06em]">Tanggal mulai <x-tanda-wajib /></span>
+                <x-input-tanggal wire:model.live="{{ $m['tanggal'] }}" :value="$nilai['tanggal']" :min="today()->toDateString()" :tutup="$terpakai" wajib placeholder="Pilih tanggal"
+                                 :class="$kelasTanggal" :kelas-isian="$isianTanggal($m['tanggal'])" label="Tanggal mulai" />
+            </label>
+            <label class="block min-w-0">
+                <span class="wt-field-label mb-1.5 block whitespace-nowrap max-sm:tracking-[.06em]">Tanggal selesai <x-tanda-wajib /></span>
+                <x-input-tanggal wire:model.live="{{ $m['akhir'] }}" :value="$nilai['akhir']" :min="$tglMulai?->toDateString() ?? today()->toDateString()"
+                                 :max="$tglMulai?->addDays($maksHari - 1)->toDateString()" :tutup="$terpakai" kosong wajib placeholder="Pilih tanggal"
+                                 :class="$kelasTanggal" :kelas-isian="$isianTanggal($m['akhir'])" label="Tanggal selesai" />
+            </label>
+        </div>
+        @if ($jumlahHari && ! $bentrok)
+            @php $teksTanggal = $jumlahHari > 1 ? \App\Models\HallBooking::rentangTanggal($tglMulai, $akhir) : $tglMulai->translatedFormat('D, j M Y'); @endphp
+            <p @class(['m-0 mt-3 flex items-start gap-2 rounded-xl px-3 py-2 text-[12.5px] font-semibold leading-snug',
+                    'bg-[rgba(63,138,76,.08)] text-status-available' => $cekTersedia,
+                    'bg-cream-200 text-ink-900' => ! $cekTersedia]) data-jumlah-hari-aula>
+                @if ($cekTersedia)
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" class="mt-px flex-none" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+                @endif
+                <span>{{ $jumlahHari }} hari · {{ $teksTanggal }}@if ($cekTersedia) · tersedia @endif</span>
+            </p>
         @endif
-        <p class="m-0 mt-1 text-xs leading-snug text-ink-500" data-keterangan-hari-aula>Aula disewa per hari penuh, paling lama {{ $maksHari }} hari.</p>
-        @if ($tamu ?? false)
-            <p class="m-0 mt-0.5 text-xs leading-snug text-ink-500">Perlu waktu untuk dekorasi? Pilih juga tanggal sebelumnya.</p>
-        @endif
+        <p class="m-0 mt-2 text-xs leading-snug text-ink-500" data-keterangan-hari-aula>Sewa per hari, paling lama {{ $maksHari }} hari.</p>
     </div>
 
-    <div class="sm:col-span-2">
-        <div class="mb-2 flex flex-wrap gap-2" role="group" aria-label="Pilihan jam cepat">
-            @foreach ($cepat as $l => [$a, $b])
-                <button type="button" @click="$wire.set('{{ $m['mulai'] }}', '{{ $a }}', false); $wire.set('{{ $m['selesai'] }}', '{{ $b }}')"
-                        @class(['h-8 pointer-coarse:h-11 rounded-full border px-3 text-[13px] font-semibold sm:text-[12px]',
-                            'border-brown-800 bg-brown-800 text-cream-50' => $nilai['mulai'] === $a && $nilai['selesai'] === $b,
-                            'border-cream-300 bg-cream-50 text-brown-800 hover:bg-cream-200' => ! ($nilai['mulai'] === $a && $nilai['selesai'] === $b)])
-                        data-jam-cepat="{{ $l }}">{{ $l }} {{ str_replace(':', '.', $a) }}–{{ str_replace(':', '.', $b) }}</button>
-            @endforeach
-        </div>
+    <div>
         <div class="grid grid-cols-2 gap-3">
-            <label class="block">
-                <span class="wt-field-label mb-1.5 block"><span x-text="lintas ? 'Jam mulai (hari pertama)' : 'Jam mulai acara'">Jam mulai acara</span> <x-tanda-wajib /></span>
+            <label class="block min-w-0">
+                <span class="wt-field-label mb-1.5 block whitespace-nowrap max-sm:tracking-[.06em]">Jam mulai acara <x-tanda-wajib /></span>
                 <select wire:model.live="{{ $m['mulai'] }}" aria-required="true" class="wt-input tabular-nums {{ $tinggi }} {{ $galatJadwal($m['mulai']) }}" data-jam-mulai-aula>
                     @foreach ($pilihanJam as $v => $l)<option value="{{ $v }}">{{ $l }}</option>@endforeach
                 </select>
             </label>
-            <label class="block">
-                <span class="wt-field-label mb-1.5 block"><span x-text="lintas ? 'Jam selesai (hari terakhir)' : 'Jam selesai acara'">Jam selesai acara</span> <x-tanda-wajib /></span>
+            <label class="block min-w-0">
+                <span class="wt-field-label mb-1.5 block whitespace-nowrap max-sm:tracking-[.06em]">Jam selesai acara <x-tanda-wajib /></span>
                 <select wire:model.live="{{ $m['selesai'] }}" aria-required="true" class="wt-input tabular-nums {{ $tinggi }} {{ $galatJadwal($m['selesai']) }}" data-jam-selesai-aula>
                     @foreach ($pilihanJam as $v => $l)<option value="{{ $v }}">{{ $l }}</option>@endforeach
                 </select>
             </label>
         </div>
-        <p class="m-0 mt-1.5 text-xs leading-snug text-ink-500">{{ ($tamu ?? false) ? 'Jam acara kami gunakan untuk menyiapkan ruangan dan konsumsi.' : 'Jam acara hanya untuk persiapan ruangan dan konsumsi.' }}</p>
+        @if ($jumlahHari > 1)
+            <p class="m-0 mt-1.5 text-xs leading-snug text-ink-500" data-keterangan-jam-lintas>Jam mulai berlaku di hari pertama, jam selesai di hari terakhir.</p>
+        @endif
+        <p class="m-0 mt-1.5 text-xs leading-snug text-ink-500">{{ ($tamu ?? false) ? 'Untuk menyiapkan ruangan dan konsumsi.' : 'Jam acara hanya untuk persiapan ruangan dan konsumsi.' }}</p>
         @foreach (array_unique(array_merge(array_values($m), $galatLain ?? [])) as $f)
             @error($f)<span class="mt-1.5 flex text-xs font-medium text-status-dirty" role="alert" data-error>{{ $message }}</span>@enderror
         @endforeach

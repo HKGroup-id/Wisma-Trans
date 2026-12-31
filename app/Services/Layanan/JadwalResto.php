@@ -14,7 +14,7 @@ use Carbon\CarbonInterface;
  * Pesanan makanan terjadwal (pesan nanti) dan pra-pesan sebelum check-in. Tanpa kolom baru: service_orders.order_date
  * adalah waktu pesanan disiapkan (pesan sekarang = waktu memesan), created_at tetap waktu tamu memesan.
  *
- * - Slot 30 menit di jam operasional Resto (pengaturan resto_open_time / resto_close_time bila ada, bawaan 07.00–22.00;
+ * - Slot 30 menit di jam operasional Resto (pengaturan resto_open_time / resto_close_time bila ada, bawaan 07.00–21.00;
  *   slot terakhir 30 menit sebelum tutup), paling cepat 60 menit dari sekarang dan paling lambat 7 hari ke depan.
  * - Tamu menginap: tidak melewati jam check-out reservasinya. Pra-pesan: antara jam check-in hari kedatangan dan jam
  *   check-out.
@@ -24,7 +24,7 @@ final class JadwalResto
 {
     public const JAM_BUKA = '07:00';
 
-    public const JAM_TUTUP = '22:00';
+    public const JAM_TUTUP = '21:00';
 
     /** Bagian hari di pemilih jam: kunci => [label, mulai, sebelum]. */
     public const BAGIAN = [
@@ -74,13 +74,13 @@ final class JadwalResto
         return substr((string) (Setting::get('resto_close_time') ?: self::JAM_TUTUP), 0, 5);
     }
 
-    /** "Buka setiap hari 07.00–22.00 WITA" */
+    /** "Buka setiap hari 07.00–21.00 WITA" */
     public static function teksJamBuka(): string
     {
         return 'Buka setiap hari '.self::rentangJam().' WITA';
     }
 
-    /** "07.00–22.00" (jam operasional dari Pengaturan) */
+    /** "07.00–21.00" (jam operasional dari Pengaturan) */
     public static function rentangJam(): string
     {
         return self::titik(self::jamBuka()).'–'.self::titik(self::jamTutup());

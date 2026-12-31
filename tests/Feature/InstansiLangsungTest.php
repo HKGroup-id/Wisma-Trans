@@ -67,7 +67,7 @@ class InstansiLangsungTest extends TestCase
 
     public function test_IL1_manager_membuat_reservasi_instansi_langsung_terkonfirmasi_dan_bukti_terkirim(): void
     {
-        $lw = $this->formulir()->assertSee('Reservasi instansi langsung')->assertSee('Data kedatangan')->assertSee('Penanggung jawab rombongan')
+        $lw = $this->formulir()->assertSee('Reservasi instansi langsung')->assertSee('data-data-kedatangan', false)->assertSee('Penanggung jawab rombongan')
             ->assertSee('2 dari 2 dibutuhkan')->assertSee('Simpan dan konfirmasi');
         $lw->call('simpanLangsung')->assertHasNoErrors();
 
@@ -129,7 +129,7 @@ class InstansiLangsungTest extends TestCase
         Livewire::actingAs($fo)->test(PengajuanInstansi::class)->call('simpanLangsung')->assertForbidden();
 
         $this->actingAs($this->akun('manager'))->get(route('staf.pengajuan-instansi'))->assertOk()->assertSee('Reservasi instansi langsung');
-        $this->actingAs($this->akun('manager'))->get(route('staf.pengajuan-instansi', ['langsung' => 1]))->assertOk()->assertSee('Data kedatangan');
+        $this->actingAs($this->akun('manager'))->get(route('staf.pengajuan-instansi', ['langsung' => 1]))->assertOk()->assertSee('data-data-kedatangan', false);
     }
 
     public function test_IL3_check_in_tanpa_kode_bukti_hanya_untuk_reservasi_instansi_langsung(): void

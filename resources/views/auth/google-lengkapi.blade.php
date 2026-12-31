@@ -3,8 +3,9 @@
 <div x-data x-init="document.body.style.overflow = 'hidden'" @keydown.escape.window="$refs.batal.requestSubmit()">
     <div class="fixed inset-0 z-[370] bg-[rgba(62,42,28,.44)] backdrop-blur-[2px]"></div>
 
+    {{-- wt-lengkapi: di bawah 760px (panel kiri tersembunyi) isian berbingkai terang, lihat app.css --}}
     <div role="dialog" aria-modal="true" aria-labelledby="judul-lengkapi"
-         class="fixed inset-0 z-[375] m-auto grid h-fit max-h-[calc(100dvh-24px)] w-[900px] max-w-[calc(100vw-24px)] animate-wt-fade overflow-y-auto overflow-x-hidden rounded-2xl bg-cream-50 shadow-wt-lg min-[760px]:min-h-[560px] min-[760px]:grid-cols-2">
+         class="wt-lengkapi fixed inset-0 z-[375] m-auto grid h-fit max-h-[calc(100dvh-24px)] w-[900px] max-w-[calc(100vw-24px)] animate-wt-fade overflow-y-auto overflow-x-hidden rounded-2xl bg-cream-50 shadow-wt-lg min-[760px]:min-h-[560px] min-[760px]:grid-cols-2">
         <div class="relative hidden overflow-hidden bg-brown-800 min-[760px]:block">
             <img src="{{ asset('ds/img/bangunan_depan.png') }}" alt="" class="absolute inset-0 h-full w-full object-cover opacity-[.22]">
             <div class="absolute inset-0 bg-[linear-gradient(180deg,rgba(62,42,28,.55),rgba(62,42,28,.92))]"></div>
@@ -27,7 +28,7 @@
 
             <div class="font-display text-[10.5px] font-bold uppercase tracking-[.24em] sm:text-[10px] text-clay-500">Daftar dengan Google</div>
             <div class="flex flex-col gap-0.5">
-                <h1 id="judul-lengkapi" class="m-0 font-display text-[22px] font-bold uppercase tracking-[.05em] text-ink-900">Lengkapi pendaftaran</h1>
+                <h1 id="judul-lengkapi" class="m-0 font-display text-[22px] max-[759px]:text-[20px] font-bold uppercase tracking-[.05em] text-ink-900">Lengkapi pendaftaran</h1>
                 <div class="text-[13px] text-ink-500">Akun Google Anda belum terdaftar. Silakan lengkapi data berikut untuk membuat akun tamu.</div>
             </div>
 
@@ -35,7 +36,7 @@
                 @csrf
                 <div>
                     <span class="wt-field-label">Email</span>
-                    <span class="wt-line-field h-10 text-ink-500">
+                    <span class="wt-line-field h-10 text-ink-500" data-readonly>
                         <img src="{{ asset('ds/icons/mail-muted.svg') }}" alt="" width="16" height="16" class="flex-none">
                         <input type="email" value="{{ $googlePending['email'] }}" readonly class="!text-ink-500">
                     </span>

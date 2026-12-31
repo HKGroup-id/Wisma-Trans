@@ -49,7 +49,7 @@
                 <p class="m-0 mt-2 rounded bg-[rgba(232,172,69,.14)] px-3 py-2 text-[13px] text-[#7A520C]" role="status" data-peringatan-kamar>{{ $peringatanKamar }}</p>
             @endif
             @if (! $tanggalValid)
-                <p class="m-0 mt-3 text-[13px] text-ink-500">Pilih tanggal check-in dan check-out yang benar untuk melihat kamar kosong.</p>
+                <p class="m-0 mt-3 text-[12px] sm:text-[13px] text-ink-500">Pilih tanggal check-in dan check-out yang benar untuk melihat kamar kosong.</p>
             @else
                 @if ($jenisKasur->count() > 1)
                     <div class="mt-4 flex flex-wrap items-center gap-1.5" role="group" aria-label="Saring jenis kasur" data-saring-kasur>

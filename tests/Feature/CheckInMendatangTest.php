@@ -72,7 +72,7 @@ class CheckInMendatangTest extends TestCase
 
         // Tanpa parameter: tab Tiba hari ini; reservasi besok dan bulan depan tidak ada di Tiba hari ini maupun Semua
         $l = $this->layar()->assertSet('saring', 'hari-ini')
-            ->assertSeeInOrder(['Tiba hari ini (1)', 'Terlambat (0)', 'Instansi perlu verifikasi (0)', 'Mendatang (2)', 'Semua (1)'])
+            ->assertSeeInOrder(['Tiba hari ini', 'data-jumlah-tab>1</span>', 'Terlambat', 'data-jumlah-tab>0</span>', 'Mendatang', 'data-jumlah-tab>2</span>', 'Semua', 'data-jumlah-tab>1</span>'], false)
             ->assertSee('Pencarian mencakup semua tanggal');
         $this->assertSame([$hariIni->reservation_code], $l->viewData('daftar')->pluck('reservation_code')->all());
         $this->assertSame([$hariIni->reservation_code], $l->set('saring', 'semua')->viewData('daftar')->pluck('reservation_code')->all());
@@ -103,7 +103,7 @@ class CheckInMendatangTest extends TestCase
         sort($kode);
         $urut = array_column($kode, 1);
 
-        $l = $this->layar(['tab' => 'mendatang'])->assertSee('Mendatang (14)')->assertSee('Muat lebih banyak (2 lagi)');
+        $l = $this->layar(['tab' => 'mendatang'])->assertSeeInOrder(['Mendatang', 'data-jumlah-tab>14</span>'], false)->assertSee('Muat lebih banyak (2 lagi)');
         $this->assertSame(array_slice($urut, 0, 12), $l->viewData('daftar')->pluck('reservation_code')->all());
         $l->call('muatLagi')->assertDontSee('data-muat-lagi', false)->assertSee('SENIN, 4 JANUARI 2027');
         $this->assertSame($urut, $l->viewData('daftar')->pluck('reservation_code')->all());

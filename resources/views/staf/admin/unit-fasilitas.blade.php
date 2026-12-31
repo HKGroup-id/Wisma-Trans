@@ -18,7 +18,7 @@
 
 <x-layouts.staf title="Unit Fasilitas">
 <div x-data="dataMaster(@js(['baris' => $baris, 'kosong' => $kosong, 'urlSimpan' => route('staf.unit-fasilitas.store')]))">
-    <x-staf.toolbar tambah="Tambah unit" cari="Cari label unit, area, atau kamar" :url-tambah="route('staf.unit-fasilitas.create')">
+    <x-staf.toolbar judul="Semua unit fasilitas" satuan="unit" tambah="Tambah unit" cari="Cari label unit, area, atau kamar" :url-tambah="route('staf.unit-fasilitas.create')">
         <x-staf.pilih model="saring" label="Saring fasilitas" class="w-[190px]" :pilihan="['' => 'Semua fasilitas'] + $fasilitas->pluck('name', 'id')->all()" />
     </x-staf.toolbar>
 

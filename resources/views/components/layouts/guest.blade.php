@@ -37,7 +37,7 @@
 <header x-data="{ laci: false, akun: false, pembukaLaci: null }" @keydown.escape.window="laci = false; akun = false"
         x-init="$watch('laci', buka => { document.documentElement.classList.toggle('overflow-hidden', buka); if (buka) { $nextTick(() => $refs.tutupLaci.focus()) } else if ($refs.panelLaci.contains(document.activeElement) || document.activeElement === document.body) { ((pembukaLaci && pembukaLaci.getClientRects().length) ? pembukaLaci : $refs.tombolLaci).focus() } })"
         class="sticky top-0 z-40 bg-brown-900 shadow-[inset_0_-1px_0_rgba(242,235,220,.06)]">
-    <div class="flex min-h-[72px] items-center gap-4 px-4 py-2 sm:px-6 max-md:grid max-md:h-16 max-md:min-h-0 max-md:grid-cols-[1fr_auto_1fr] max-md:gap-0 max-md:!px-[18px] max-md:py-0">
+    <div class="flex min-h-[72px] items-center gap-4 px-4 py-2 sm:px-6 max-md:grid max-md:h-16 max-sm:h-[52px] max-md:min-h-0 max-md:grid-cols-[1fr_auto_1fr] max-md:gap-0 max-md:!px-[18px] max-md:py-0">
         <a href="{{ route('home') }}" class="flex flex-none items-center pointer-coarse:min-h-11 max-md:order-2 max-md:min-h-11 max-md:justify-self-center max-md:rounded-sm max-md:focus-visible:shadow-none max-md:focus-visible:outline max-md:focus-visible:outline-1 max-md:focus-visible:outline-offset-2 max-md:focus-visible:outline-[#E2B48A] max-md:active:opacity-80">
             <img src="{{ asset('ds/logo/DC-wismatrans-landscape-transparan.png') }}" alt="Wisma Trans" class="h-10 w-auto sm:h-12 max-md:hidden">
             <img src="{{ asset('ds/logo/wismatrans-landscape-cream-clear.png') }}" alt="Wisma Trans" width="131" height="20" class="h-5 w-auto md:hidden">
@@ -91,14 +91,14 @@
                     $namaDepan = \Illuminate\Support\Str::before(trim((string) $penggunaHeader->name).' ', ' ');
                 @endphp
                 <button type="button" @click="pembukaLaci = $el; laci = true" :aria-expanded="laci" aria-controls="laci-menu" aria-label="Akun {{ $namaDepan }}, buka menu" data-akun-header
-                        class="order-3 flex min-h-11 min-w-0 items-center gap-2 justify-self-end border-0 bg-transparent p-0 text-[13.5px] font-semibold text-[#FFFDF6] md:hidden max-md:rounded-sm max-md:focus-visible:shadow-none max-md:focus-visible:outline max-md:focus-visible:outline-1 max-md:focus-visible:outline-offset-2 max-md:focus-visible:outline-[#E2B48A] max-md:active:opacity-80">
+                        class="order-3 flex min-h-11 min-w-0 items-center gap-2 justify-self-end border-0 bg-transparent p-0 text-[12.5px] font-semibold text-[#FFFDF6] sm:text-[13.5px] md:hidden max-md:rounded-sm max-md:focus-visible:shadow-none max-md:focus-visible:outline max-md:focus-visible:outline-1 max-md:focus-visible:outline-offset-2 max-md:focus-visible:outline-[#E2B48A] max-md:active:opacity-80">
                     <span class="max-w-[9ch] truncate">{{ $namaDepan }}</span>
                     <x-avatar :user="$penggunaHeader" :ukuran="30" warna="bg-[linear-gradient(135deg,#E2B48A,#B5714A)] text-brown-950"
                               class="!text-[11.5px] !font-extrabold shadow-[0_0_0_1.5px_rgba(242,235,220,.25)]" />
                 </button>
             @else
                 <a href="{{ route('login') }}" @click.prevent="$dispatch('buka-akun', { mode: 'masuk' })"
-                   class="wt-btn-primary h-10 px-5 text-[13px] !font-semibold !normal-case max-md:order-3 max-md:-mr-2 max-md:h-11 max-md:min-w-11 max-md:justify-self-end max-md:bg-transparent max-md:px-2 max-md:text-[13.5px] max-md:tracking-[.02em] max-md:text-[#E2B48A] max-md:hover:bg-transparent max-md:hover:text-[#F0CBA6] max-md:rounded-sm max-md:focus-visible:shadow-none max-md:focus-visible:outline max-md:focus-visible:outline-1 max-md:focus-visible:outline-offset-2 max-md:focus-visible:outline-[#E2B48A] max-md:active:opacity-80">Masuk</a>
+                   class="wt-btn-primary h-10 px-5 text-[13px] !font-semibold !normal-case max-md:order-3 max-md:-mr-2 max-md:h-11 max-md:min-w-11 max-md:justify-self-end max-md:bg-transparent max-md:px-2 max-md:text-[13.5px] max-sm:text-[12.5px] max-md:tracking-[.02em] max-md:text-[#E2B48A] max-md:hover:bg-transparent max-md:hover:text-[#F0CBA6] max-md:rounded-sm max-md:focus-visible:shadow-none max-md:focus-visible:outline max-md:focus-visible:outline-1 max-md:focus-visible:outline-offset-2 max-md:focus-visible:outline-[#E2B48A] max-md:active:opacity-80">Masuk</a>
             @endauth
 
             <button type="button" x-ref="tombolLaci" @click="pembukaLaci = $el; laci = true" :aria-expanded="laci" aria-controls="laci-menu" class="flex h-11 w-11 flex-col items-center justify-center gap-[5px] rounded border border-[rgba(242,235,220,.22)] lg:hidden max-md:order-1 max-md:-ml-[11px] max-md:justify-self-start max-md:border-0 max-md:rounded-sm max-md:focus-visible:shadow-none max-md:focus-visible:outline max-md:focus-visible:outline-1 max-md:focus-visible:outline-offset-2 max-md:focus-visible:outline-[#E2B48A] max-md:active:opacity-80" aria-label="Buka menu">
@@ -128,16 +128,16 @@
         <div id="laci-menu" x-ref="panelLaci" x-show="laci" role="dialog" aria-modal="true" aria-label="Menu" data-laci-menu
              x-transition:enter="transition duration-200 ease-wt motion-reduce:transition-none" x-transition:enter-start="translate-x-full max-md:-translate-x-full" x-transition:enter-end="translate-x-0"
              x-transition:leave="transition duration-150 ease-wt motion-reduce:transition-none" x-transition:leave-start="translate-x-0" x-transition:leave-end="translate-x-full max-md:-translate-x-full"
-             class="absolute inset-y-0 right-0 flex w-[336px] max-w-[86vw] flex-col overflow-hidden border-l border-[rgba(242,235,220,.06)] text-[#FFFDF6] shadow-[-30px_0_60px_rgba(0,0,0,.4)] max-md:left-0 max-md:right-auto max-md:border-l-0 max-md:border-r max-md:shadow-[30px_0_60px_rgba(0,0,0,.4)]"
+             class="absolute inset-y-0 right-0 flex w-[272px] max-w-[80vw] flex-col sm:w-[336px] sm:max-w-[86vw] overflow-hidden border-l border-[rgba(242,235,220,.06)] text-[#FFFDF6] shadow-[-30px_0_60px_rgba(0,0,0,.4)] max-md:left-0 max-md:right-auto max-md:border-l-0 max-md:border-r max-md:shadow-[30px_0_60px_rgba(0,0,0,.4)]"
              style="background: radial-gradient(ellipse 90% 45% at 100% 0%, rgba(226,180,138,.12), transparent 70%), linear-gradient(180deg, var(--color-brown-900), var(--color-brown-950))">
             {{-- Tanda W samar di latar --}}
             <img src="{{ asset('ds/logo/LC-wismatrans-Logo-NoBG.png') }}" alt="" aria-hidden="true" class="pointer-events-none absolute -right-[70px] bottom-[90px] w-[300px] max-w-none select-none opacity-[.045]">
 
             <div class="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
-                <div class="flex flex-none items-center justify-between px-[26px] pb-[18px] pt-[22px]">
-                    <img src="{{ asset('ds/logo/wismatrans-landscape-cream-clear.png') }}" alt="Wisma Trans" class="h-[26px] w-auto">
+                <div class="flex flex-none items-center justify-between px-4 pb-3 pt-4 sm:px-[26px] sm:pb-[18px] sm:pt-[22px]">
+                    <img src="{{ asset('ds/logo/wismatrans-landscape-cream-clear.png') }}" alt="Wisma Trans" class="h-[22px] w-auto sm:h-[26px]">
                     <button type="button" x-ref="tutupLaci" @click="laci = false" aria-label="Tutup menu"
-                            class="relative flex h-[38px] w-[38px] flex-none items-center justify-center rounded-full border border-[rgba(242,235,220,.18)] bg-transparent text-[#FFFDF6] before:absolute before:-inset-[3px] hover:bg-[rgba(242,235,220,.08)] {{ $fokusLaci }}">
+                            class="relative flex h-9 w-9 flex-none items-center justify-center rounded-full border border-[rgba(242,235,220,.18)] sm:h-[38px] sm:w-[38px] bg-transparent text-[#FFFDF6] before:absolute before:-inset-[3px] hover:bg-[rgba(242,235,220,.08)] {{ $fokusLaci }}">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
                     </button>
                 </div>
@@ -147,17 +147,17 @@
                         $pengguna = auth()->user()->loadMissing('roles');
                         // Lencana peran hanya untuk staf, dari data peran (sama dengan header panel staf)
                         $peranLaci = $pengguna->isStaff() ? $pengguna->roles->whereIn('code', \App\Models\Role::STAFF)->pluck('name')->join(' · ') : '';
-                        $pilAkun = 'relative inline-flex h-8 items-center whitespace-nowrap rounded-full px-[11px] text-[12px] font-semibold min-[400px]:px-[13px] min-[400px]:text-[12.5px] before:absolute before:inset-x-0 before:-inset-y-1.5 hover:no-underline '.$fokusLaci;
+                        $pilAkun = 'relative inline-flex h-8 items-center whitespace-nowrap rounded-full px-2 text-[11.5px] font-semibold sm:px-[13px] sm:text-[12.5px] before:absolute before:inset-x-0 before:-inset-y-1.5 hover:no-underline '.$fokusLaci;
                     @endphp
                     {{-- Akun (di layar lebar ada di tombol profil header) --}}
-                    <div class="flex-none px-[26px] pb-[22px] pt-1" data-laci-akun>
-                        <div class="flex items-center gap-3.5">
+                    <div class="flex-none px-4 pb-4 pt-1 sm:px-[26px] sm:pb-[22px]" data-laci-akun>
+                        <div class="flex items-center gap-3 sm:gap-3.5">
                             <x-avatar :user="$pengguna" :ukuran="48" warna="bg-[linear-gradient(135deg,#E2B48A,#B5714A)] text-brown-950"
-                                      class="!text-[15px] !font-extrabold shadow-[0_0_0_3px_rgba(226,180,138,.15)]" />
+                                      class="!text-[13px] !font-extrabold shadow-[0_0_0_3px_rgba(226,180,138,.15)] max-sm:!h-10 max-sm:!w-10 sm:!text-[15px]" />
                             <div class="min-w-0 flex-1">
                                 <div class="text-xs leading-tight text-[rgba(242,235,220,.55)]">Selamat datang,</div>
                                 <div class="mt-0.5 flex min-w-0 items-center gap-2">
-                                    <span class="truncate text-base font-bold leading-tight">{{ $pengguna->name }}</span>
+                                    <span class="truncate text-[14px] font-bold leading-tight sm:text-base">{{ $pengguna->name }}</span>
                                     @if ($peranLaci !== '')
                                         <span class="inline-flex h-[18px] min-w-0 max-w-[55%] flex-none items-center rounded-full border border-[rgba(226,180,138,.45)] px-[7px] font-display text-[10.5px] font-bold uppercase tracking-[.14em] sm:text-[8.5px] text-[#E2B48A]" data-laci-peran>
                                             <span class="truncate">{{ $peranLaci }}</span>
@@ -167,7 +167,7 @@
                                 <div class="mt-0.5 truncate text-[11.5px] text-[rgba(242,235,220,.5)]">{{ $pengguna->email }}</div>
                             </div>
                         </div>
-                        <div class="mt-3.5 flex flex-wrap gap-1.5 min-[400px]:gap-2" @click="$event.target.closest('a') && (laci = false)">
+                        <div class="mt-3 flex flex-wrap gap-1.5 sm:mt-3.5 sm:gap-2" @click="$event.target.closest('a') && (laci = false)">
                             @if ($pengguna->isStaff())
                                 <a href="{{ route('staf.dashboard') }}" class="{{ $pilAkun }} bg-[#E2B48A] text-brown-950 hover:bg-[#EBC39D] hover:text-brown-950">Panel staf</a>
                             @endif
@@ -182,31 +182,31 @@
                     </div>
                 @endauth
 
-                <div class="mx-[26px] h-px flex-none bg-[linear-gradient(90deg,rgba(242,235,220,.14),transparent)]" aria-hidden="true"></div>
+                <div class="mx-4 sm:mx-[26px] h-px flex-none bg-[linear-gradient(90deg,rgba(242,235,220,.14),transparent)]" aria-hidden="true"></div>
 
                 {{-- Laci menutup saat tautan diklik (termasuk Masuk/Daftar yang membuka jendela akun) atau Esc --}}
-                <nav class="flex flex-none flex-col px-[26px] pt-1.5" aria-label="Menu utama" @click="$event.target.closest('a') && (laci = false)">
+                <nav class="flex flex-none flex-col px-4 pt-1 sm:px-[26px] sm:pt-1.5" aria-label="Menu utama" @click="$event.target.closest('a') && (laci = false)">
                     @foreach ($nav as $item)
                         @php $aktif = request()->routeIs(...$item['aktif']); @endphp
                         <a href="{{ route($item['route']) }}" @if ($aktif) aria-current="page" @endif
                            @class([
-                               'relative flex min-h-11 items-center gap-3.5 py-[11px] font-display text-[14px] uppercase leading-none tracking-[.14em] hover:no-underline',
+                               'relative flex min-h-10 items-center gap-3 py-[9px] font-display text-[13px] uppercase leading-none tracking-[.12em] hover:no-underline sm:min-h-11 sm:gap-3.5 sm:py-[11px] sm:text-[14px] sm:tracking-[.14em]',
                                $fokusLaci,
                                'font-extrabold text-[#E2B48A] hover:text-[#E2B48A]' => $aktif,
                                'font-semibold text-[rgba(255,253,246,.92)] hover:text-[#FFFDF6]' => ! $aktif,
                            ])>
                             @if ($aktif)
-                                <span class="absolute -left-[26px] top-1/2 h-[18px] w-[3px] -translate-y-1/2 rounded-r-sm bg-[#E2B48A]" aria-hidden="true"></span>
+                                <span class="absolute -left-4 sm:-left-[26px] top-1/2 h-[18px] w-[3px] -translate-y-1/2 rounded-r-sm bg-[#E2B48A]" aria-hidden="true"></span>
                             @endif
-                            <span @class(['flex w-[22px] flex-none justify-center', 'text-[#E2B48A]' => $aktif, 'text-[rgba(226,180,138,.75)]' => ! $aktif])>
-                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{!! $ikonLaci[$item['route']] ?? '' !!}</svg>
+                            <span @class(['flex w-5 flex-none justify-center sm:w-[22px]', 'text-[#E2B48A]' => $aktif, 'text-[rgba(226,180,138,.75)]' => ! $aktif])>
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-4 w-4 sm:h-[18px] sm:w-[18px]">{!! $ikonLaci[$item['route']] ?? '' !!}</svg>
                             </span>
                             {{ $item['label'] }}
                         </a>
                     @endforeach
                 </nav>
 
-                <div class="mt-auto flex-none px-[26px] pb-[26px] pt-6">
+                <div class="mt-auto flex-none px-4 pb-5 pt-5 sm:px-[26px] sm:pb-[26px] sm:pt-6">
                     @guest
                         <div @click="$event.target.closest('a') && (laci = false)">
                             <a href="{{ route('cek') }}" class="flex items-center gap-3 border-y border-[rgba(242,235,220,.08)] py-3.5 text-[13.5px] text-[rgba(255,253,246,.85)] hover:text-[#FFFDF6] hover:no-underline {{ $fokusLaci }}">
@@ -215,11 +215,11 @@
                                 <span class="text-[rgba(242,235,220,.4)]">{!! $panahLaci !!}</span>
                             </a>
                             <p class="mb-0 mt-[18px] text-[12.5px] leading-normal text-[rgba(242,235,220,.6)]">Masuk untuk memesan kamar dan melihat semua pesanan Anda.</p>
-                            <div class="mt-3 grid grid-cols-[1.3fr_1fr] gap-2.5">
+                            <div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-[1.3fr_1fr] sm:gap-2.5">
                                 <a href="{{ route('login') }}" @click.prevent="$dispatch('buka-akun', { mode: 'masuk' })"
-                                   class="inline-flex h-12 items-center justify-center rounded-full bg-[#E2B48A] font-display text-[11.5px] font-extrabold uppercase tracking-[.16em] text-brown-950 hover:bg-[#EBC39D] hover:text-brown-950 hover:no-underline {{ $fokusLaci }}">Masuk</a>
+                                   class="inline-flex h-10 items-center justify-center rounded-full bg-[#E2B48A] font-display text-[11px] font-extrabold uppercase tracking-[.14em] sm:h-12 sm:text-[11.5px] sm:tracking-[.16em] text-brown-950 hover:bg-[#EBC39D] hover:text-brown-950 hover:no-underline {{ $fokusLaci }}">Masuk</a>
                                 <a href="{{ route('register') }}" @click.prevent="$dispatch('buka-akun', { mode: 'daftar' })"
-                                   class="inline-flex h-12 items-center justify-center rounded-full border border-[rgba(242,235,220,.28)] font-display text-[11.5px] font-bold uppercase tracking-[.16em] text-[#FFFDF6] hover:bg-[rgba(242,235,220,.08)] hover:text-[#FFFDF6] hover:no-underline {{ $fokusLaci }}">Daftar</a>
+                                   class="inline-flex h-10 items-center justify-center rounded-full border border-[rgba(242,235,220,.28)] font-display text-[11px] font-bold uppercase tracking-[.14em] sm:h-12 sm:text-[11.5px] sm:tracking-[.16em] text-[#FFFDF6] hover:bg-[rgba(242,235,220,.08)] hover:text-[#FFFDF6] hover:no-underline {{ $fokusLaci }}">Daftar</a>
                             </div>
                         </div>
                     @endguest
@@ -346,7 +346,7 @@
                    class="flex min-h-11 items-center justify-between gap-4 border-b border-[rgba(242,235,220,.08)] py-3.5 hover:no-underline {{ $fokusHp }}">
                     <span class="min-w-0">
                         <span class="block text-[11.5px] text-[rgba(242,235,220,.5)]">{{ $label }}</span>
-                        <span class="mt-[3px] block text-[15px] text-[#FFFDF6] [overflow-wrap:anywhere]">{{ $nilai }}</span>
+                        <span class="mt-[3px] block text-[14px] text-[#FFFDF6] [overflow-wrap:anywhere] sm:text-[15px]">{{ $nilai }}</span>
                     </span>
                     {!! $panahSerong !!}
                 </a>
@@ -367,7 +367,7 @@
             <h2 id="footer-hp-jelajahi" class="{{ $labelHp }}">Jelajahi</h2>
             <ul class="m-0 mt-2.5 grid list-none grid-cols-2 gap-x-6 gap-y-3 p-0" role="list">
                 @foreach ($jelajahiHp as [$label, $url, $klik])
-                    <li><a href="{{ $url }}"{!! $klik !!} class="flex min-h-8 items-center text-[14.5px] text-[rgba(255,253,246,.85)] hover:text-sand-300 hover:no-underline {{ $fokusHp }}">{{ $label }}</a></li>
+                    <li><a href="{{ $url }}"{!! $klik !!} class="flex min-h-8 items-center text-[14px] text-[rgba(255,253,246,.85)] sm:text-[14.5px] hover:text-sand-300 hover:no-underline {{ $fokusHp }}">{{ $label }}</a></li>
                 @endforeach
             </ul>
         </nav>
@@ -389,7 +389,7 @@
 
         <div class="mt-[22px] flex items-center justify-between gap-3 border-t border-[rgba(242,235,220,.08)] pt-[18px] text-[11.5px] text-[rgba(242,235,220,.45)]" data-hak-cipta-hp>
             <span>© {{ now()->year }} Wisma Trans</span>
-            <span class="font-display text-[10.5px] font-semibold uppercase tracking-[.24em] sm:text-[8.5px] text-[rgba(226,180,138,.6)]">{{ $taglineFooter }}</span>
+            <span class="font-display text-[10px] font-semibold uppercase tracking-[.24em] sm:text-[8.5px] text-[rgba(226,180,138,.6)]">{{ $taglineFooter }}</span>
         </div>
     </div>
 </footer>

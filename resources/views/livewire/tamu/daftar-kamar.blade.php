@@ -31,8 +31,8 @@
         </div>
         <div class="absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgba(62,42,28,.94),rgba(62,42,28,.55))] max-md:bg-[linear-gradient(180deg,rgba(62,42,28,.25),rgba(62,42,28,.55)_45%,rgba(62,42,28,.96))]"></div>
         <div class="wt-container pb-16 pt-7 sm:pb-24 sm:pt-14 max-md:flex max-md:h-full max-md:flex-col max-md:justify-end max-md:!pb-[74px] max-md:!pt-0">
-            <div class="font-display text-[11px] font-semibold uppercase tracking-[.26em] text-sand-300 max-md:flex max-md:items-center max-md:gap-2.5"><span class="h-px w-7 flex-none bg-sand-300 md:hidden" aria-hidden="true"></span>Menginap di Wisma Trans</div>
-            <h1 class="mb-0 mt-3 font-display text-[30px] font-extrabold uppercase leading-tight tracking-[.04em] text-cream-50 max-sm:text-[28px] sm:text-[40px] max-md:!text-[34px] max-md:!leading-[1.05] max-sm:!text-[30px]">Pilih kamar</h1>
+            <div class="font-display text-[10px] font-semibold uppercase tracking-[.26em] text-sand-300 sm:text-[11px] max-md:flex max-md:items-center max-md:gap-2.5"><span class="h-px w-7 flex-none bg-sand-300 md:hidden" aria-hidden="true"></span>Menginap di Wisma Trans</div>
+            <h1 class="mb-0 mt-3 font-display text-[30px] font-extrabold uppercase leading-tight tracking-[.04em] text-cream-50 max-sm:text-[28px] sm:text-[40px] max-md:!text-[34px] max-md:!leading-[1.05] max-sm:!text-[24px] max-sm:!leading-[1.15]">Pilih kamar</h1>
             <p class="mb-0 mt-2 max-w-[560px] text-[13.5px] text-[rgba(242,235,220,.82)] max-md:hidden sm:text-[15px]">
                 {{ $tipe->count() }} tipe, {{ $jumlahKamar }} kamar. Check-in mulai {{ $ketentuan['checkIn'] }}, check-out paling lambat {{ $ketentuan['checkOut'] }} WITA.
             </p>
@@ -108,7 +108,7 @@
             [$m, $kl] = [$cari->masuk, $cari->keluar];
             $rentangSingkat = $m->isSameMonth($kl) ? $m->day.'–'.$kl->translatedFormat('j M') : $m->translatedFormat('j M').' – '.$kl->translatedFormat('j M');
         @endphp
-        <div class="sticky top-16 z-30 h-0 sm:hidden"
+        <div class="sticky top-[52px] z-30 h-0 sm:hidden"
              x-data="{ lewat: false }"
              x-init="(() => { const a = $el.previousElementSibling; if (a) new IntersectionObserver(([e]) => { lewat = ! e.isIntersecting && e.boundingClientRect.top < 64 }, { rootMargin: '-64px 0px 0px 0px' }).observe(a) })()">
             <div x-show="lewat" x-cloak :inert="! lewat"
@@ -143,7 +143,7 @@
         <div class="mb-5 flex flex-wrap items-end justify-between gap-2">
             <div class="max-md:w-full">
                 <div class="max-md:flex max-md:items-baseline max-md:justify-between max-md:gap-3">
-                    <h2 class="m-0 font-display text-lg font-extrabold uppercase tracking-[.04em] max-md:text-[22px] max-md:normal-case max-md:tracking-normal">{{ $cari->aktif() ? 'Ketersediaan kamar' : 'Tipe kamar' }}</h2>
+                    <h2 class="m-0 font-display text-lg font-extrabold uppercase tracking-[.04em] max-md:text-[22px] max-sm:text-[20px] max-md:normal-case max-md:tracking-normal">{{ $cari->aktif() ? 'Ketersediaan kamar' : 'Tipe kamar' }}</h2>
                     <span class="flex-none text-xs font-semibold text-ink-500 md:hidden">{{ $tipe->count() }} tipe</span>
                 </div>
                 <p class="mb-0 mt-1 text-sm text-ink-500 max-md:text-[13px]">
@@ -225,7 +225,7 @@
                     <div class="flex flex-col gap-3 border-t border-cream-300 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6 lg:w-[260px] lg:flex-none lg:flex-col lg:items-stretch lg:justify-start lg:border-l lg:border-t-0">
                         <div class="flex flex-col sm:items-start lg:items-end">
                             <span class="text-xs text-ink-500">Total {{ $cari->malam() }} malam</span>
-                            <span class="font-display text-[26px] font-extrabold leading-tight tabular-nums text-ink-900">{{ $rp($rekomendasi['total']) }}</span>
+                            <span class="font-display text-[20px] sm:text-[26px] font-extrabold leading-tight tabular-nums text-ink-900">{{ $rp($rekomendasi['total']) }}</span>
                         </div>
                         <button type="button" wire:click="isiOtomatis" wire:loading.attr="disabled" wire:target="isiOtomatis"
                                 class="wt-btn-primary wt-muat-tengah h-11 w-full px-6 text-xs tracking-[.08em] sm:w-auto lg:w-full" data-isi-otomatis>Masukkan ke keranjang</button>
@@ -281,7 +281,7 @@
                     {{-- HP: foto 270px, nama dan kapasitas di atas foto, titik foto di kanan bawah (maks. 5) --}}
                     <x-tamu.galeri :tipe="$t" :tautan="$urlDetail" zoom titik-hp="5" class="aspect-[16/10] lg:aspect-auto lg:min-h-[260px] max-md:aspect-auto max-md:h-[270px]">
                         <span class="pointer-events-none absolute inset-0 flex flex-col justify-end bg-[linear-gradient(180deg,rgba(30,20,14,0)_38%,rgba(30,20,14,.85))] px-[18px] pb-3.5 pr-24 md:hidden" aria-hidden="true">
-                            <span class="font-display text-[21px] font-extrabold uppercase leading-tight text-cream-50">{{ $t->name }}</span>
+                            <span class="font-display text-[18px] font-extrabold uppercase leading-tight text-cream-50 sm:text-[21px]">{{ $t->name }}</span>
                             <span class="mt-1 text-[12.5px] leading-snug text-cream-150/85">Maks. {{ \App\Models\RoomType::totalBatas($t->kapasitas) }} orang · maks. {{ $t->kapasitas['dewasa'] }} dewasa{{ $luasHp ? ' · '.$luasHp : '' }}</span>
                         </span>
                     </x-tamu.galeri>
@@ -334,7 +334,7 @@
                             <span class="wt-micro-label max-md:hidden">Mulai dari</span>
                             <div class="mt-1 flex items-baseline gap-1.5 max-md:order-1 max-md:mt-0">
                                 <span class="text-[11.5px] text-ink-500 md:hidden">Mulai dari</span>
-                                <span @class(['font-display text-[24px] font-extrabold leading-tight tabular-nums max-md:text-[22px]', 'text-ink-500' => $redup, 'text-clay-600' => ! $redup])>{{ $rp($t->base_price) }}</span>
+                                <span @class(['font-display text-[24px] font-extrabold leading-tight tabular-nums max-md:text-[22px] max-sm:text-[20px]', 'text-ink-500' => $redup, 'text-clay-600' => ! $redup])>{{ $rp($t->base_price) }}</span>
                                 <span class="text-xs text-ink-500">/ malam</span>
                             </div>
                             @if ($t->diKeranjang > 0)
@@ -342,7 +342,7 @@
                             @endif
 
                             @if ($t->barisKasur)
-                                <span class="mt-4 font-display text-[10.5px] font-bold uppercase tracking-[.18em] sm:text-[9px] text-ink-500 md:hidden max-md:order-4">{{ count($t->barisKasur) }} pilihan kasur</span>
+                                <span class="mt-4 font-display text-[10px] font-bold uppercase tracking-[.18em] sm:text-[9px] text-ink-500 md:hidden max-md:order-4">{{ count($t->barisKasur) }} pilihan kasur</span>
                             @endif
                             {{-- HP: pil jenis kasur; setelah tanggal dipilih bertitik hijau (tersedia), merah + sisa (tinggal 1-2), abu dan tercoret (habis) --}}
                             <ul class="m-0 mt-3.5 flex list-none flex-col gap-2 border-t border-cream-300 p-0 pt-3.5 text-[13px] max-md:order-4 max-md:mt-2 max-md:flex-row max-md:flex-wrap max-md:gap-1.5 max-md:border-t-0 max-md:pt-0" data-kasur-kartu>
@@ -413,7 +413,7 @@
                 <div class="flex items-start justify-between gap-3 px-5 pb-4 pt-5 sm:px-6 sm:pt-6 max-md:!p-0">
                     <div class="min-w-0">
                         <h2 id="judul-sebelum-memesan" class="m-0 font-display text-[13px] font-bold uppercase tracking-[.1em] text-ink-900 max-md:text-[11px] max-md:tracking-[.2em] max-md:text-clay-600">Sebelum memesan</h2>
-                        <p class="mb-0 mt-1 text-[13px] text-ink-500 max-md:mt-1.5 max-md:font-display max-md:text-xl max-md:font-extrabold max-md:leading-tight max-md:text-ink-900">Ketentuan singkat menginap di Wisma Trans</p>
+                        <p class="mb-0 mt-1 text-[13px] text-ink-500 max-md:mt-1.5 max-md:font-display max-md:text-xl max-sm:text-[18px] max-md:font-extrabold max-md:leading-tight max-md:text-ink-900">Ketentuan singkat menginap di Wisma Trans</p>
                     </div>
                 </div>
                 {{-- Petak 2 × 2 mengisi sisa tinggi kartu, dipisah garis tipis tanpa bingkai luar; HP: satu kolom, garis mendatar saja --}}

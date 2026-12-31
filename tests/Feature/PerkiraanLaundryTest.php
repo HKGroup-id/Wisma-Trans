@@ -79,18 +79,18 @@ class PerkiraanLaundryTest extends TestCase
 
     public function test_PL03_formulir_menampilkan_kotak_perkiraan_sesuai_tab(): void
     {
-        // Dua baris tetap (tinggi kotak tetap); keterangan "hanya perkiraan" di tooltip ikon info, tanpa keterangan pembayaran dobel
+        // Kotak perkiraan tepat di bawah isian berat: tanpa berat satu paragraf harga dan minimal, keterangan hasil timbang tampil langsung
         $layar = Livewire::test(PesanLaundry::class)
-            ->assertSee('data-perkiraan-biaya', false)->assertSee('h-[60px]', false)->assertSee('Harga Rp7.000/kg · minimal 2 kg')
-            ->assertSeeInOrder(['Perkiraan biaya', '–'])->assertSee('data-info-perkiraan', false)
-            ->assertSee('Ini hanya perkiraan. Tagihan akhir mengikuti hasil timbang.')->assertSee('harga: 7000, min: 2, maks: 50', false)
+            ->assertSee('data-perkiraan-biaya', false)->assertSee('Isi perkiraan berat untuk melihat perkiraan biaya. Rp7.000/kg, minimal 2 kg. Biaya akhir mengikuti hasil timbang.')
+            ->assertSee('placeholder="Contoh: 3"', false)->assertDontSee('data-info-perkiraan', false)
+            ->assertSee('harga: 7000, min: 2, maks: 50', false)
             ->assertDontSee('Dibayar setelah ditimbang melalui tautan WhatsApp')->assertDontSee('Ditagihkan ke kamar')
             ->assertDontSee('x-collapse', false);
 
-        $layar->set('perkiraan', '3')->assertSee('3 kg × Rp7.000/kg')->assertSeeInOrder(['Perkiraan biaya', 'Rp21.000']);
+        $layar->set('perkiraan', '3')->assertSee('3 kg × Rp7.000')->assertSeeInOrder(['data-total-perkiraan', 'Rp21.000'], false);
         $layar->set('perkiraan', '1,5')->assertSee('Dihitung minimal 2 kg × Rp7.000/kg')->assertSee('Rp14.000');
-        $layar->set('perkiraan', '2,5')->assertSee('2,5 kg × Rp7.000/kg')->assertSee('Rp17.500');
-        $layar->set('jenis', 'luar')->assertSee('data-perkiraan-biaya', false)->assertSee('2,5 kg × Rp7.000/kg')
+        $layar->set('perkiraan', '2,5')->assertSee('2,5 kg × Rp7.000')->assertSee('Rp17.500');
+        $layar->set('jenis', 'luar')->assertSee('data-perkiraan-biaya', false)->assertSee('2,5 kg × Rp7.000')
             ->assertDontSee('Dibayar setelah ditimbang melalui tautan WhatsApp');
     }
 

@@ -132,7 +132,7 @@ class QrReservasiTest extends TestCase
         $lain = $this->reservasi->buatLangsung(Customer::create(['full_name' => 'Agus Salim', 'phone' => '081288800022']),
             CarbonImmutable::parse('2026-10-06'), CarbonImmutable::parse('2026-10-07'), [$this->kamar('210')->id], $this->akun('fo'));
         $layar = fn () => Livewire::actingAs($this->akun('fo'))->test(CheckIn::class)
-            ->assertSeeHtml('placeholder="Kode reservasi, nama pemesan, atau pindai QR"')->assertSee('data-tombol-pindai-qr', false);
+            ->assertSee('Kode reservasi, nama pemesan, nomor HP, atau pindai QR')->assertSee('Kode, nama, atau no. HP')->assertSee('data-tombol-pindai-qr', false);
         $kode = fn ($l) => $l->viewData('daftar')->pluck('reservation_code')->all();
 
         // Kode lengkap atau angka saja, dan nama sebagian tanpa peka huruf besar/kecil

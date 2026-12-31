@@ -26,9 +26,9 @@
 
 <x-layouts.staf title="Tipe Kamar">
 <div x-data="dataMaster(@js(['baris' => $baris, 'kosong' => $kosong, 'urlSimpan' => route('staf.tipe-kamar.store')]))">
-    <x-staf.toolbar tambah="Tambah tipe kamar" cari="Cari kode, nama, atau fasilitas" :url-tambah="route('staf.tipe-kamar.create')" />
+    <x-staf.toolbar judul="Semua tipe kamar" satuan="tipe kamar" tambah="Tambah tipe kamar" cari="Cari kode, nama, atau fasilitas" :url-tambah="route('staf.tipe-kamar.create')" />
 
-    <div class="wt-card @container overflow-x-auto">
+    <div class="wt-card @container overflow-x-auto max-sm:hidden">
         <table class="w-full min-w-[960px] border-collapse">
             <thead>
                 <tr>
@@ -75,6 +75,27 @@
                 <x-staf.baris-kosong kolom="8" jarak="py-10" x-show="jumlah === 0" x-cloak>Tidak ada tipe kamar yang cocok dengan pencarian.</x-staf.baris-kosong>
             </tbody>
         </table>
+    </div>
+    {{-- HP: daftar baris (foto, nama, kode · kapasitas · kamar aktif, harga, aksi); fasilitas cukup di form Ubah --}}
+    <div class="wt-card sm:hidden" data-daftar-tipe-hp>
+        <ul class="m-0 list-none p-0">
+            @foreach ($tipe->values() as $i => $t)
+                <li x-show="cocok(baris[{{ $i }}])" class="grid grid-cols-[58px_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 border-t border-cream-200 p-3.5 first:border-t-0">
+                    <img src="{{ $t->main_photo_url }}" alt="" class="h-11 w-[58px] rounded-[6px] bg-cream-200 object-cover" loading="lazy">
+                    <div class="min-w-0">
+                        <div class="text-[15px] font-bold leading-snug text-ink-900">{{ $t->name }}</div>
+                        <div class="mt-0.5 text-[12.5px] leading-snug text-ink-500">
+                            {{ $t->code }} · {{ $t->max_capacity }} orang · <span class="tabular-nums">{{ $t->kamar_aktif_count }}</span> kamar aktif{{ $t->rooms_count > $t->kamar_aktif_count ? ' (+'.($t->rooms_count - $t->kamar_aktif_count).' nonaktif)' : '' }}
+                        </div>
+                    </div>
+                    <div class="text-[13.5px] font-bold tabular-nums text-ink-900">{{ $rp($t->base_price) }}</div>
+                    <div class="col-span-full flex justify-end">
+                        <x-staf.aksi :i="$i" hapus :url-ubah="route('staf.tipe-kamar.edit', $t)" />
+                    </div>
+                </li>
+            @endforeach
+            <li x-show="jumlah === 0" x-cloak class="px-4 py-10 text-center text-[13px] text-ink-500">Tidak ada tipe kamar yang cocok dengan pencarian.</li>
+        </ul>
     </div>
     <p class="mt-3 text-xs text-ink-500">Harga baru hanya berlaku untuk reservasi berikutnya. Reservasi yang sudah dibuat tetap memakai harga saat dipesan.</p>
 

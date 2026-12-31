@@ -22,7 +22,7 @@
         <div class="flex items-center justify-between gap-3">
             <div class="flex min-w-0 items-center gap-2 text-xs text-ink-500">
                 <x-tamu.ikon :nama="$ikonJenis[$p['jenis']]" ukuran="14" class="text-clay-600 sm:hidden" />
-                <span class="font-semibold uppercase tracking-[.12em] text-clay-600">{{ \App\Support\PesananAkun::JENIS[$p['jenis']] }}</span>
+                <span class="text-[10px] font-semibold uppercase tracking-[.12em] text-clay-600 sm:text-xs">{{ \App\Support\PesananAkun::JENIS[$p['jenis']] }}</span>
                 <span class="h-1 w-1 flex-none rounded-full bg-cream-400"></span>
                 <span class="truncate tabular-nums">{{ $p['kode'] }}</span>
             </div>
@@ -32,7 +32,7 @@
         </div>
         <h3 class="mb-0 mt-2 line-clamp-2 text-[15px] font-semibold leading-snug text-ink-900">{{ $p['judul'] }}</h3>
         @if ($p['waktu'])
-            <p class="mb-0 mt-1 text-[13px] text-ink-500">{{ $p['waktu'] }}</p>
+            <p class="mb-0 mt-1 text-[12px] text-ink-500 sm:text-[13px]">{{ $p['waktu'] }}</p>
         @endif
 
         <div class="mt-3.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 border-t border-dashed border-cream-300 pt-3">
@@ -40,7 +40,7 @@
                 @if ($p['keadaan'] === 'belum-bayar')<x-tamu.ikon nama="jam" ukuran="13" />@endif{{ $p['catatan'] }}
             </span>
             <div class="ml-auto flex flex-wrap items-center justify-end gap-3">
-                <span class="font-display text-base font-extrabold tabular-nums text-ink-900">{{ $rp($p['total']) }}</span>
+                <span class="font-display text-[15px] font-extrabold tabular-nums text-ink-900 sm:text-base">{{ $rp($p['total']) }}</span>
                 @foreach ($p['aksi'] as [$teks, $url, $utama])
                     <a href="{{ $url }}" @class(['h-9 px-4 text-[13px] tracking-[.08em] sm:text-[11px]', 'wt-btn-primary' => $utama, 'wt-btn-outline' => ! $utama])>{{ $teks }}</a>
                 @endforeach

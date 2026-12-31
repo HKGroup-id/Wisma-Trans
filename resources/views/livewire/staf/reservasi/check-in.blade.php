@@ -21,6 +21,15 @@
 
         return $m->translatedFormat($m->isSameMonth($k) ? 'D j' : 'D j M').' – '.$k->translatedFormat('D j M').' · '.(int) $m->diffInDays($k).' malam';
     };
+    // Kartu daftar: ["Jum 6 – Min 8 Nov", "2 malam"]
+    $menginapDua = function ($x) {
+        [$m, $k] = [$x->masuk(), $x->keluar()];
+        if (! $m || ! $k) {
+            return ['—', null];
+        }
+
+        return [$m->translatedFormat($m->isSameMonth($k) ? 'D j' : 'D j M').' – '.$k->translatedFormat('D j M'), (int) $m->diffInDays($k).' malam'];
+    };
     // "4 dewasa, 1 anak" dari catatan pembagian tamu; instansi: jumlah peserta
     $tamuDipesan = function ($x) {
         $tamu = $x->pembagianTamuAngka();
@@ -87,7 +96,7 @@
                             {{-- Ringkasan reservasi: menempel saat langkah di kanan digulir --}}
                             <aside class="flex flex-col gap-3.5 border-b border-cream-300 bg-cream-100 px-5 py-4 md:sticky md:top-4 md:self-start md:border-b-0 md:border-r sm:px-6" data-ringkasan-checkin>
                                 <div>
-                                    <div class="font-display text-[13px] font-extrabold tabular-nums text-ink-500">{{ $r->reservation_code }}</div>
+                                    <div class="font-display text-[12px] sm:text-[13px] font-extrabold tabular-nums text-ink-500">{{ $r->reservation_code }}</div>
                                     <div class="text-[17px] font-bold leading-snug text-ink-900">{{ $r->customer?->full_name }}</div>
                                     @if ($r->institution)<div class="text-[12px] text-ink-500">{{ $r->institution->name }}</div>@endif
                                     <div class="mt-1 text-[13px] font-semibold text-ink-900">{{ $menginap($r) }}</div>
@@ -145,7 +154,7 @@
                             <div class="flex min-w-0 flex-col gap-6 px-5 py-5 sm:px-6">
                                 <section aria-labelledby="ci-l1">
                                     {!! $langkah(1, 'Cocokkan identitas', 'ci-l1') !!}
-                                    <div class="mt-1.5 flex flex-wrap items-center gap-2 pl-[34px] text-[13px] text-ink-500">
+                                    <div class="mt-1.5 flex flex-wrap items-center gap-2 pl-[34px] text-[12px] sm:text-[13px] text-ink-500">
                                         <span>Cocokkan nama di KTP dengan pemesan: <span class="font-semibold text-ink-900">{{ $r->customer?->full_name }}</span></span>
                                         @if ($r->instansi())
                                             <span class="wt-lencana inline-flex items-center gap-1 bg-[rgba(92,158,103,.16)] text-status-available"><x-staf.ikon nama="centang" ukuran="11" /> Bukti terverifikasi</span>
@@ -314,7 +323,7 @@
                                     {!! $langkah(3, 'KTP dan pembayaran', 'ci-l3') !!}
                                     <div class="mt-2.5 flex flex-col gap-3 pl-[34px]">
                                         @if ($susulan)
-                                            <p class="m-0 text-[13px] text-ink-500" data-ktp-susulan>KTP sudah dicatat saat kamar pertama rombongan ini check-in.</p>
+                                            <p class="m-0 text-[12px] sm:text-[13px] text-ink-500" data-ktp-susulan>KTP sudah dicatat saat kamar pertama rombongan ini check-in.</p>
                                         @else
                                         <label class="flex min-h-10 items-center gap-2.5 text-[13px]">
                                             <input type="checkbox" wire:model.live="ktpDitahan" class="h-4 w-4 accent-brown-800">
@@ -393,7 +402,7 @@
                         <div class="flex flex-col items-center text-center">
                             <span class="flex h-14 w-14 items-center justify-center rounded-full bg-[rgba(92,158,103,.16)] text-status-available" aria-hidden="true"><x-staf.ikon nama="centang" ukuran="28" /></span>
                             <h2 id="judul-sukses-checkin" class="mb-0 mt-3 font-display text-[18px] font-extrabold text-ink-900">Check-in berhasil · {{ $sukses['kode'] }}</h2>
-                            <div class="mt-0.5 text-[13px] text-ink-500">Kamar {{ implode(', ', $sukses['kamar']) }}</div>
+                            <div class="mt-0.5 text-[12px] sm:text-[13px] text-ink-500">Kamar {{ implode(', ', $sukses['kamar']) }}</div>
                         </div>
                         <div class="mt-5 rounded-xl border border-cream-300 bg-cream-100 px-5 py-4" data-tautan-layanan>
                             <div class="text-[11px] font-bold uppercase tracking-[.12em] text-ink-500">Tautan layanan tamu</div>
@@ -432,41 +441,48 @@
             @endif
         </div>
     @else
-    {{-- Ringkasan sekaligus saringan; di kanan jumlah tamu yang sudah check-in hari ini --}}
-    <div class="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2.5">
+    {{-- Ringkasan sekaligus saringan. Grid dua kolom: laptop = tab | Sudah check-in, lalu cari | tanggal;
+         HP = tab, cari, lalu tanggal (dua baris) | Sudah check-in (order-last). --}}
+    <div class="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2.5 sm:gap-x-4">
         @if ($sedangCari)
-            <h2 class="m-0 text-[13px] font-semibold uppercase tracking-[.08em] text-ink-500" data-hasil-pencarian>Hasil pencarian</h2>
+            <h2 class="col-span-2 m-0 self-center text-[12px] sm:col-span-1 sm:text-[13px] font-semibold uppercase tracking-[.08em] text-ink-500" data-hasil-pencarian>Hasil pencarian</h2>
         @else
             {{-- Tab (tersimpan di ?tab=); di layar kecil bisa digeser mendatar --}}
-            <div class="wt-geser -mx-4 flex min-w-0 max-w-[calc(100%+2rem)] flex-nowrap gap-1.5 overflow-x-auto scroll-px-4 px-4 sm:mx-0 sm:max-w-full sm:flex-wrap sm:px-0" role="group" aria-label="Saring reservasi">
+            <div class="wt-geser col-span-2 -mx-4 flex min-w-0 flex-nowrap gap-1.5 self-center overflow-x-auto scroll-px-4 px-4 sm:col-span-1 sm:mx-0 sm:flex-wrap sm:px-0" role="group" aria-label="Saring reservasi">
                 @foreach (CheckIn::SARINGAN as $kunci => $label)
-                    <button type="button" wire:click="$set('saring', '{{ $kunci }}')" aria-pressed="{{ $saringAktif === $kunci ? 'true' : 'false' }}" data-chip-saring="{{ $kunci }}"
-                            @class(['inline-flex h-9 flex-none items-center whitespace-nowrap rounded-full border px-3.5 text-[13px] font-semibold tabular-nums transition pointer-coarse:h-10',
-                                'border-brown-800 bg-brown-800 text-cream-50' => $saringAktif === $kunci,
-                                'border-cream-300 bg-cream-50 text-brown-800 hover:bg-cream-200' => $saringAktif !== $kunci])>
-                        {{ $label }} ({{ $jumlahTab[$kunci] }})
+                    @php $aktifTab = $saringAktif === $kunci; @endphp
+                    <button type="button" wire:click="$set('saring', '{{ $kunci }}')" aria-pressed="{{ $aktifTab ? 'true' : 'false' }}" data-chip-saring="{{ $kunci }}"
+                            @class(['inline-flex h-9 flex-none items-center gap-1.5 whitespace-nowrap rounded-full border pl-3.5 pr-2 text-[13px] font-semibold transition pointer-coarse:h-10',
+                                'border-brown-800 bg-brown-800 text-cream-50' => $aktifTab,
+                                'border-cream-300 bg-cream-50 text-brown-800 hover:bg-cream-200' => ! $aktifTab])>
+                        {{ $label }}
+                        <span @class(['inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-extrabold tabular-nums',
+                                  'bg-[rgba(255,253,246,.18)]' => $aktifTab, 'bg-cream-200' => ! $aktifTab]) data-jumlah-tab>{{ $jumlahTab[$kunci] }}</span>
                     </button>
                 @endforeach
             </div>
         @endif
-        <a href="{{ route('staf.reservasi', ['status' => 'checked_in']) }}" class="wt-sentuh ml-auto whitespace-nowrap text-[13px] text-ink-500 hover:text-ink-900" data-sudah-checkin>
-            Sudah check-in hari ini: <span class="font-bold tabular-nums text-ink-900">{{ $sudahMasuk }}</span>
+        <a href="{{ route('staf.reservasi', ['status' => 'checked_in']) }}" data-sudah-checkin
+           class="inline-flex h-8 items-center gap-1.5 self-center justify-self-end whitespace-nowrap rounded-[10px] border border-cream-300 bg-cream-50 px-2.5 text-[12.5px] text-ink-500 hover:bg-cream-200 hover:text-ink-900 hover:no-underline max-sm:order-last max-sm:text-[12.5px]">
+            Sudah check-in hari ini <span class="font-display text-[14px] font-bold tabular-nums text-ink-900">{{ $sudahMasuk }}</span><span class="text-cream-400" aria-hidden="true">›</span>
         </a>
-    </div>
-    <div class="mb-4 flex flex-wrap items-start gap-3">
         {{-- Kolom cari: kode reservasi, nama pemesan/tamu, nomor HP, kode bukti instansi, atau URL QR reservasi (CheckIn::updatedCari) --}}
-        <div class="min-w-0 flex-[1_1_340px] sm:max-w-[600px]" x-data="pindaiQr" @keydown.escape.window="buka && tutup()">
+        <div class="col-span-2 min-w-0 sm:col-span-1 sm:max-w-[600px]" x-data="pindaiQr" @keydown.escape.window="buka && tutup()">
             <div class="flex gap-2">
                 <label class="relative block min-w-0 flex-1">
                     <span class="sr-only">Cari reservasi</span>
-                    <x-staf.ikon nama="cari" ukuran="16" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" />
-                    <input type="search" wire:model.live.debounce.400ms="cari" placeholder="Kode reservasi, nama pemesan, atau pindai QR" autocomplete="off" spellcheck="false"
-                           aria-describedby="keterangan-cari" @class(['wt-input pl-9', 'is-invalid' => $errors->has('cari')]) data-cari-check-in>
+                    <x-staf.ikon nama="cari" ukuran="16" class="pointer-events-none absolute left-3 top-1/2 z-[1] -translate-y-1/2 text-ink-500" />
+                    {{-- Placeholder berbeda HP/laptop: teks tampil hanya selama isian kosong (peer-placeholder-shown) --}}
+                    <input type="search" wire:model.live.debounce.400ms="cari" placeholder=" " autocomplete="off" spellcheck="false"
+                           aria-describedby="keterangan-cari" @class(['wt-input peer !h-[44px] !min-h-[44px] !rounded-xl pl-9', 'is-invalid' => $errors->has('cari')]) data-cari-check-in>
+                    <span class="pointer-events-none absolute inset-y-0 left-9 right-3 hidden items-center truncate text-[16px] text-ink-500/75 peer-placeholder-shown:max-sm:flex" aria-hidden="true" data-placeholder-cari="hp">Kode, nama, atau no. HP</span>
+                    <span class="pointer-events-none absolute inset-y-0 left-9 right-3 hidden items-center truncate text-[16px] text-ink-500/75 peer-placeholder-shown:sm:flex lg:text-[14px] pointer-coarse:text-[16px]" aria-hidden="true" data-placeholder-cari="laptop">Kode reservasi, nama pemesan, nomor HP, atau pindai QR</span>
                 </label>
                 <button type="button" @click="buka ? tutup() : mulai()" :aria-pressed="buka.toString()" data-tombol-pindai-qr
-                        class="inline-flex h-10 flex-none items-center gap-1.5 rounded-lg border border-cream-300 bg-white px-3.5 text-[13px] font-semibold text-brown-800 hover:bg-cream-100">
+                        class="inline-flex h-[44px] flex-none items-center gap-1.5 rounded-xl border border-cream-300 bg-white px-3.5 text-[13px] font-semibold text-brown-800 hover:bg-cream-100">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10"/></svg>
-                    <span x-text="buka ? 'Tutup kamera' : 'Pindai QR'">Pindai QR</span>
+                    <span x-show="buka" x-cloak x-text="buka ? 'Tutup kamera' : ''"></span>
+                    <span x-show="!buka"><span class="sm:hidden"><span class="sr-only">Pindai </span>QR</span><span class="max-sm:hidden">Pindai QR</span></span>
                 </button>
             </div>
             {{-- Kamera pemindai (html5-qrcode, resources/js/pindai-qr.js); wire:ignore supaya tidak tertimpa render Livewire --}}
@@ -486,8 +502,12 @@
                 @endif
             </div>
         </div>
-        <span class="flex min-h-10 items-center text-[13px] text-ink-500">{{ today()->translatedFormat('l, j F Y') }}</span>
-        <x-staf.pantau :jalan="$pantauJalan" class="ml-auto flex min-h-10 items-center text-[12px] text-ink-500" />
+        {{-- Tanggal: HP dua baris di kiri, laptop satu baris di kanan kolom cari --}}
+        <div class="flex min-w-0 flex-col self-center sm:min-h-[44px] sm:flex-row sm:items-center sm:justify-end sm:gap-1.5 sm:self-start sm:whitespace-nowrap" data-tanggal-checkin>
+            <span class="text-[13px] font-semibold text-ink-900 max-sm:text-[13px]">{{ today()->translatedFormat('l, j M Y') }}</span>
+            <span class="hidden text-[13px] text-cream-400 sm:inline" aria-hidden="true">·</span>
+            <x-staf.pantau :jalan="$pantauJalan" class="text-[13px] text-ink-500 max-sm:text-[11.5px]" />
+        </div>
     </div>
 
     @if ($masaEarly)
@@ -573,7 +593,7 @@
                              data-disorot x-data="{ sorot: true }" x-init="$el.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => sorot = false, 4000)"
                              :class="sorot && 'ring-2 ring-clay-500 ring-offset-2 ring-offset-cream-100'"
                          @endif
-                         @class(['flex min-w-0 flex-col rounded-xl border border-cream-300 bg-cream-50 p-4 transition-shadow',
+                         @class(['flex min-w-0 flex-col rounded-2xl border border-cream-300 bg-cream-50 p-4 transition-shadow',
                              'border-l-4 border-l-[rgba(212,81,74,.55)]' => $terlambat,
                              'border-l-4 border-l-[rgba(108,149,196,.65)]' => ! $terlambat && $instansi])>
                     <div class="flex items-start gap-2">
@@ -621,9 +641,16 @@
                     </div>
 
                     <div class="mt-2 truncate text-[17px] font-bold leading-snug text-ink-900">{{ $x->customer?->full_name }}</div>
-                    <div class="truncate text-[12px] text-ink-500">{{ $x->institution?->name ?? IzinCekPesanan::samarkan($x->customer?->phone) }}</div>
-                    @if ($batasNs = $x->batasNoShow())
-                        <div class="mt-0.5 text-[11px] text-ink-500" data-batas-noshow>Batas no-show {{ $batasNs->format('H.i') }} {{ $batasNs->isToday() ? 'hari ini' : ($batasNs->isTomorrow() ? 'besok' : $batasNs->locale('id')->translatedFormat('j M')) }}</div>
+                    {{-- HP/instansi dan batas no-show satu baris; batas turun ke baris berikutnya bila tidak muat --}}
+                    @php $batasNs = $x->batasNoShow(); @endphp
+                    <div class="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-[12px] text-ink-500">
+                        <span class="min-w-0 truncate">{{ $x->institution?->name ?? IzinCekPesanan::samarkan($x->customer?->phone) }}</span>
+                        @if ($batasNs)
+                            <span class="flex-none text-cream-400" aria-hidden="true">·</span>
+                            <span class="whitespace-nowrap" data-batas-noshow>Batas no-show {{ $batasNs->format('H.i') }} {{ $batasNs->isToday() ? 'hari ini' : ($batasNs->isTomorrow() ? 'besok' : $batasNs->locale('id')->translatedFormat('j M')) }}</span>
+                        @endif
+                    </div>
+                    @if ($batasNs)
                         {{-- Tamu umum tanpa kabar yang kamarnya dilepas otomatis hari ini --}}
                         @if ($batasNs->isToday() && now()->lt($batasNs) && $x->institution_id === null && ! $x->request && ! $x->datangTerlambat())
                             <div class="mt-1 rounded bg-[rgba(212,81,74,.08)] px-2 py-1 text-[12px] font-semibold text-status-dirty" data-tamu-tidak-datang>{{ \App\Support\KetentuanReservasi::tamuTidakDatang($batasNs) }}</div>
@@ -636,32 +663,34 @@
                         </div>
                     @endif
 
-                    <dl class="m-0 mt-3 grid grid-cols-2 gap-x-3 gap-y-2.5 rounded-lg bg-cream-100 p-3 text-[13px]">
+                    <dl class="m-0 mt-3 grid grid-cols-2 gap-x-3 gap-y-3 rounded-xl bg-cream-100 p-3 text-[13.5px]">
                         <div class="min-w-0">
-                            <dt class="text-[11px] font-semibold uppercase tracking-[.08em] text-ink-500">Menginap</dt>
-                            <dd class="m-0 mt-0.5 font-semibold text-ink-900">{{ $menginap($x) }}</dd>
+                            <dt class="text-[10px] font-semibold uppercase tracking-[.12em] text-ink-500">Menginap</dt>
+                            @php [$rentangX, $malamX] = $menginapDua($x); @endphp
+                            <dd class="m-0 mt-0.5 font-bold text-ink-900">{{ $rentangX }}</dd>
+                            @if ($malamX)<dd class="m-0 text-[11.5px] leading-snug text-ink-500">{{ $malamX }}</dd>@endif
                         </div>
                         <div class="min-w-0">
-                            <dt class="text-[11px] font-semibold uppercase tracking-[.08em] text-ink-500">Kamar</dt>
-                            <dd class="m-0 mt-0.5 font-semibold tabular-nums text-ink-900">
-                                @if ($nomor->isEmpty())
-                                    Belum ditetapkan
-                                @else
-                                    {{-- Paling banyak 4 nomor; sisanya diringkas supaya kartu rombongan tidak memanjang --}}
-                                    {{ $baris->count() }} kamar · {{ $nomor->take(4)->join(', ') }}{{ $nomor->count() > 4 ? ' +'.($nomor->count() - 4) : '' }}{{ $nomor->count() < $baris->count() ? ' · '.($baris->count() - $nomor->count()).' belum' : '' }}
-                                @endif
-                            </dd>
-                            <dd class="m-0 line-clamp-2 text-[11px] leading-snug text-ink-500" title="{{ $tipeKamar }}">{{ $tipeKamar }}</dd>
+                            <dt class="text-[10px] font-semibold uppercase tracking-[.12em] text-ink-500">Kamar</dt>
+                            @if ($nomor->isEmpty())
+                                <dd class="m-0 mt-0.5 font-bold text-ink-900">Belum ditetapkan</dd>
+                            @else
+                                {{-- Paling banyak 4 nomor; sisanya diringkas supaya kartu rombongan tidak memanjang --}}
+                                <dd class="m-0 mt-0.5 font-display text-[16px] font-extrabold leading-tight tabular-nums text-ink-900" data-nomor-kamar-kartu>
+                                    {{ $nomor->take(4)->join(', ') }}{{ $nomor->count() > 4 ? ' +'.($nomor->count() - 4) : '' }}@if ($nomor->count() < $baris->count())<span class="ml-1 font-sans text-[11.5px] font-semibold text-ink-500">· {{ $baris->count() - $nomor->count() }} belum</span>@endif
+                                </dd>
+                            @endif
+                            <dd class="m-0 mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-ink-500" title="{{ $tipeKamar }}">{{ $baris->count() }} kamar · {{ $tipeKamar }}</dd>
                         </div>
                         <div class="min-w-0">
-                            <dt class="text-[11px] font-semibold uppercase tracking-[.08em] text-ink-500">Tamu dipesan</dt>
-                            <dd class="m-0 mt-0.5 font-semibold text-ink-900">{{ $tamuDipesan($x) }}</dd>
+                            <dt class="text-[10px] font-semibold uppercase tracking-[.12em] text-ink-500">Tamu dipesan</dt>
+                            <dd class="m-0 mt-0.5 font-bold text-ink-900">{{ $tamuDipesan($x) }}</dd>
                             @foreach ($baris as $b)
                                 @if ($t = TambahanKamar::teks($b))<dd class="m-0 text-[11px] font-medium leading-snug text-clay-600" data-tambahan-checkin>+ {{ $t }}</dd>@endif
                             @endforeach
                         </div>
                         <div class="min-w-0">
-                            <dt class="text-[11px] font-semibold uppercase tracking-[.08em] text-ink-500">Pembayaran</dt>
+                            <dt class="text-[10px] font-semibold uppercase tracking-[.12em] text-ink-500">Pembayaran</dt>
                             <dd class="m-0 mt-1" data-bayar-kartu>
                                 @if ($instansi)
                                     <span class="wt-lencana bg-[rgba(108,149,196,.16)] text-[#3F6D9E]">Tagihan instansi</span>
@@ -678,7 +707,7 @@
                         </div>
                         @if ($mi)
                             <div class="col-span-2 min-w-0 border-t border-cream-300 pt-2.5" data-kamar-malam-ini="{{ $mi['keadaan'] }}">
-                                <dt class="text-[11px] font-semibold uppercase tracking-[.08em] text-ink-500">Kamar malam ini</dt>
+                                <dt class="text-[10px] font-semibold uppercase tracking-[.12em] text-ink-500">Kamar malam ini</dt>
                                 @foreach ($mi['kamar'] as $km)
                                     <dd @class(['m-0 mt-0.5 font-semibold tabular-nums',
                                             'text-status-available' => $km['keadaan'] === 'kosong',
@@ -709,12 +738,12 @@
                             @php $bisaUbah = $mendatang && (! $instansi || $langsung || $terverifikasi); @endphp
                             @if ($susulanX)
                                 <button type="button" wire:click="open({{ $x->id }})" data-tombol-checkin-susulan
-                                        class="h-11 w-full rounded-lg border-0 bg-clay-500 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600">Check-in susulan</button>
+                                        class="h-[44px] w-full rounded-xl border-0 bg-clay-500 font-display text-[13.5px] font-bold text-cream-50 hover:bg-clay-600">Check-in susulan</button>
                                 <p class="m-0 mt-1.5 text-center text-[11.5px] leading-snug text-ink-500">Peserta batal? Lepas kamar di Lihat reservasi.</p>
                             @elseif ($bisaUbah)
                                 {{-- Belum tanggalnya: ubah tanggal masuk ke hari ini lewat Ubah reservasi, lalu check-in --}}
                                 <a href="{{ CheckIn::urlUbahKeHariIni($x) }}" data-tombol-ubah-hari-ini
-                                   class="flex h-11 w-full items-center justify-center rounded-lg border border-brown-800 bg-white text-[13px] font-semibold text-brown-800 hover:bg-cream-100 hover:no-underline">Ubah tanggal masuk ke hari ini</a>
+                                   class="flex h-[44px] w-full items-center justify-center rounded-xl border border-brown-800 bg-white font-display text-[13.5px] font-bold text-brown-800 hover:bg-cream-100 hover:no-underline">Ubah tanggal masuk ke hari ini</a>
                                 @if ($mi)
                                     <p @class(['m-0 mt-1.5 text-center text-[11.5px] leading-snug', 'text-ink-500' => $mi['keadaan'] === 'kosong', 'text-clay-600' => $mi['keadaan'] === 'terisi', 'text-status-dirty' => $mi['keadaan'] === 'penuh']) data-pratinjau-ubah>{{ $mi['pratinjau'] }}</p>
                                 @endif
@@ -743,7 +772,7 @@
                             @elseif ($instansi && ! $langsung && ! $terverifikasi)
                                 {{-- Reservasi instansi: check-in hanya setelah bukti pemesanan dari PIC diverifikasi --}}
                                 <button type="button" wire:click="mulaiVerifikasi({{ $x->id }})" data-tombol-verifikasi
-                                        class="h-11 w-full rounded-lg border-0 bg-brown-800 font-display text-[13px] font-bold text-cream-50 hover:bg-brown-900">Verifikasi bukti</button>
+                                        class="h-[44px] w-full rounded-xl border-0 bg-brown-800 font-display text-[13.5px] font-bold text-cream-50 hover:bg-brown-900">Verifikasi bukti</button>
                                 @if ($mendatang)
                                     <p class="m-0 mt-1.5 text-center text-[11.5px] leading-snug text-ink-500">Setelah kode bukti benar, tanggal masuk bisa diubah ke hari ini</p>
                                 @endif
@@ -755,7 +784,7 @@
                                     </div>
                                 @endif
                                 <button type="button" wire:click="open({{ $x->id }})" data-tombol-checkin
-                                        class="h-11 w-full rounded-lg border-0 bg-clay-500 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600">Check-in</button>
+                                        class="h-[44px] w-full rounded-xl border-0 bg-clay-500 font-display text-[13.5px] font-bold text-cream-50 hover:bg-clay-600">Check-in</button>
                             @endif
                         </div>
                     @endif
@@ -783,7 +812,7 @@
                 <div class="flex flex-none items-center gap-3 border-b border-cream-300 px-6 py-4">
                     <div class="min-w-0 flex-1">
                         <div id="telat-judul" class="font-display text-[17px] font-extrabold uppercase tracking-[.04em]">Tamu datang terlambat</div>
-                        <div class="mt-0.5 text-[13px] text-ink-500">{{ $rt->reservation_code }} · {{ $rt->customer?->full_name }} · {{ ReservasiService::rentang($rt->masuk(), $rt->keluar()) }}</div>
+                        <div class="mt-0.5 text-[12px] sm:text-[13px] text-ink-500">{{ $rt->reservation_code }} · {{ $rt->customer?->full_name }} · {{ ReservasiService::rentang($rt->masuk(), $rt->keluar()) }}</div>
                     </div>
                     <button type="button" wire:click="tutupTerlambat" class="flex h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 flex-none items-center justify-center rounded border border-cream-300 bg-transparent text-brown-800 hover:bg-cream-200" aria-label="Tutup">
                         <x-staf.ikon nama="tutup" ukuran="16" />

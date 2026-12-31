@@ -80,8 +80,8 @@ class UrutanTugasHousekeepingTest extends TestCase
 
         $lw = Livewire::actingAs($this->akun('hk'))->test(TugasSaya::class);
         $this->assertSame([$kerja, $b, $c, $a, $beres], $lw->viewData('tugas')->pluck('id')->all());
-        // Nomor urut di kartu tugas terbuka (termasuk yang sedang dikerjakan); tugas selesai tanpa nomor
-        $lw->assertSeeInOrder(['Urutan 1', '203', 'Urutan 2', '112', 'Urutan 3', '201', 'Urutan 4', '105', '101'])
+        // Nomor urut di kartu tugas terbuka (Sekarang: pita "urutan n" di atas nomor; Berikutnya: "Urutan n" di bawah nomor); tugas selesai tanpa nomor
+        $lw->assertSeeInOrder(['urutan 1', '203', '112', 'Urutan 2', '201', 'Urutan 3', '105', 'Urutan 4', '101'])
             ->assertDontSee('Urutan 5');
 
         // Manager melihat urutan yang sama

@@ -11,7 +11,7 @@
         <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <h2 id="judul-tugas-kamar" class="m-0 font-sans text-[15px] font-semibold normal-case tracking-normal text-ink-900">Tugas saya hari ini</h2>
             @if ($total)
-                <span class="text-[13px] tabular-nums text-ink-500" data-kemajuan-tugas>urut prioritas · {{ $selesai }} dari {{ $total }} selesai</span>
+                <span class="text-[12px] sm:text-[13px] tabular-nums text-ink-500" data-kemajuan-tugas>urut prioritas · {{ $selesai }} dari {{ $total }} selesai</span>
             @endif
         </div>
         @if ($total)
@@ -28,7 +28,7 @@
                     Belum ada pembagian tugas hari ini. Tunggu Manager membagi tugas, atau lihat <a href="{{ route('staf.housekeeping.prioritas') }}" class="font-semibold text-[#7A520C] underline">Prioritas pembersihan</a>.
                 </p>
             @else
-                <p class="m-0 text-[13px] text-ink-500" data-tanpa-tugas>Tidak ada kamar yang ditugaskan kepada Anda hari ini.</p>
+                <p class="m-0 text-[12px] sm:text-[13px] text-ink-500" data-tanpa-tugas>Tidak ada kamar yang ditugaskan kepada Anda hari ini.</p>
             @endif
         </div>
     @else

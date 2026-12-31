@@ -97,7 +97,7 @@
 @endphp
 
 <x-layouts.guest :title="$title">
-<div @class(['wt-container animate-wt-masuk py-10 sm:py-14', 'max-w-[980px]' => $siapBayar, 'max-w-[820px]' => ! $siapBayar])
+<div @class(['wt-teks-ringkas wt-container animate-wt-masuk py-10 sm:py-14', 'max-w-[980px]' => $siapBayar, 'max-w-[820px]' => ! $siapBayar])
      x-data>
     {{-- Perubahan oleh staf (disetujui, check-in, refund) tampil tanpa muat ulang manual; pembayaran memakai x-bayar-online --}}
     @if (! $dibagikan && $r->status !== 'pending_payment' && ! $siapBayar)
@@ -113,7 +113,7 @@
         <div>
             <div class="font-display text-[11px] font-semibold uppercase tracking-[.22em] text-clay-600" data-langkah>{{ $terkonfirmasi ? 'Langkah 3 dari 3 · Pesanan terkonfirmasi' : ($instansi ? 'Pengajuan reservasi instansi' : 'Reservasi kamar') }}</div>
             <div class="mt-1.5 flex flex-wrap items-center gap-3">
-                <h1 class="m-0 font-display text-[26px] font-extrabold uppercase tracking-[.03em] tabular-nums">{{ $r->reservation_code }}</h1>
+                <h1 class="m-0 font-display text-[20px] sm:text-[26px] font-extrabold uppercase tracking-[.03em] tabular-nums">{{ $r->reservation_code }}</h1>
                 <span class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold {{ $gaya }}" data-lencana-status>
                     <span class="h-1.5 w-1.5 rounded-full bg-current"></span>{{ $judul }}
                 </span>
@@ -251,8 +251,23 @@
             };
             $urutAktif = array_search($tahapAktif, array_keys($tahapan), true);
             $ditolak = $r->status === 'rejected';
+            // Keterangan kecil di garis waktu HP, dari data yang sudah tampil di halaman ini (waktu kirim di kepala halaman,
+            // batas proses ReservasiService::teksJamProses, waktu tolak dari log yang sama dengan kotak penolakan)
+            $waktuTahap = fn ($t) => $t->translatedFormat('D, j M').' · '.$t->format('H.i').' WITA';
+            $waktuTolak = $ditolak ? \App\Services\Reservasi\RincianPembatalan::logAkhir($r)?->changed_at : null;
+            $ketTahap = [
+                'diajukan' => $r->created_at ? $waktuTahap($r->created_at) : null,
+                'diperiksa' => $ditolak ? ($waktuTolak ? $waktuTahap($waktuTolak) : null)
+                    : ($r->status === 'waiting_approval' ? 'Paling lambat '.ReservasiService::teksJamProses() : null),
+            ];
         @endphp
-        <ol class="m-0 mb-6 flex list-none flex-col gap-2.5 p-0 sm:flex-row sm:items-center sm:gap-0" aria-label="Tahapan pengajuan" data-tahap-pengajuan>
+        {{-- HP (< sm): kartu dengan kepala "Tahap pengajuan · N dari M" dan garis waktu tegak; sm ke atas tetap mendatar seperti semula --}}
+        <div class="mb-6 max-sm:rounded-[6px] max-sm:border max-sm:border-cream-300 max-sm:bg-cream-50 max-sm:p-4" data-kartu-tahap>
+        <div class="mb-3.5 flex items-center justify-between gap-3 sm:hidden" aria-hidden="true">
+            <span class="wt-eyebrow text-ink-500">Tahap pengajuan</span>
+            <span class="text-[12px] font-bold tabular-nums text-ink-500 max-sm:text-[12px]">{{ $urutAktif + 1 }} dari {{ count($tahapan) }}</span>
+        </div>
+        <ol class="m-0 flex list-none flex-col gap-2.5 p-0 max-sm:gap-0 sm:flex-row sm:items-center sm:gap-0" aria-label="Tahapan pengajuan" data-tahap-pengajuan>
             @foreach (array_keys($tahapan) as $i => $kunci)
                 @php
                     $ini = $i === $urutAktif;
@@ -260,24 +275,34 @@
                     $merah = $ini && $ditolak;
                     $label = $merah ? 'Ditolak' : $tahapan[$kunci];
                 @endphp
-                <li class="flex min-w-0 items-center gap-2 sm:flex-1" data-tahap="{{ $kunci }}" @if ($ini) aria-current="step" data-tahap-aktif="{{ $label }}" @endif>
+                <li class="relative flex min-w-0 items-center gap-2 max-sm:items-start max-sm:gap-3 max-sm:pb-3.5 max-sm:last:pb-0 sm:flex-1" data-tahap="{{ $kunci }}" @if ($ini) aria-current="step" data-tahap-aktif="{{ $label }}" @endif>
+                    @unless ($loop->last)
+                        {{-- HP: garis tegak 2px ke lingkaran berikutnya; hijau setelah tahap yang sudah lewat --}}
+                        <span @class(['absolute bottom-0 left-[10px] top-[22px] w-0.5 sm:hidden', 'bg-status-available' => $lewat && ! $merah, 'bg-cream-300' => ! $lewat || $merah]) aria-hidden="true"></span>
+                    @endunless
                     <span @class([
-                        'flex h-7 w-7 flex-none items-center justify-center rounded-full text-[12px] font-bold',
-                        'bg-status-dirty text-cream-50' => $merah,
+                        'flex h-7 w-7 flex-none items-center justify-center rounded-full text-[12px] font-bold max-sm:h-[22px] max-sm:w-[22px] max-sm:text-[11px]',
+                        'bg-status-dirty text-cream-50 max-sm:shadow-[0_0_0_4px_rgba(212,81,74,.15)]' => $merah,
                         'bg-status-available text-cream-50' => $lewat && ! $merah,
-                        'bg-brown-800 text-cream-50' => $ini && ! $lewat && ! $merah,
-                        'border border-cream-300 bg-cream-50 text-ink-500' => ! $ini && ! $lewat,
-                    ]) aria-hidden="true">{{ $merah ? '×' : ($lewat ? '✓' : $i + 1) }}</span>
-                    <span @class(['text-[13px]', 'font-semibold text-status-dirty' => $merah, 'font-semibold text-ink-900' => ($ini || $lewat) && ! $merah, 'text-ink-500' => ! $ini && ! $lewat])>{{ $label }}</span>
+                        'bg-brown-800 text-cream-50 max-sm:bg-clay-500 max-sm:shadow-[0_0_0_4px_rgba(181,113,74,.18)]' => $ini && ! $lewat && ! $merah,
+                        'border border-cream-300 bg-cream-50 text-ink-500 max-sm:border-[1.5px] max-sm:border-dashed max-sm:border-cream-400 max-sm:bg-cream-100' => ! $ini && ! $lewat,
+                    ]) aria-hidden="true">@if (! $ini && ! $lewat)<span class="max-sm:hidden">{{ $i + 1 }}</span>@else{{ $merah ? '×' : ($lewat ? '✓' : $i + 1) }}@endif</span>
+                    <span class="flex min-w-0 flex-col max-sm:pt-px">
+                        <span @class(['text-[13px]', 'font-semibold text-status-dirty max-sm:font-bold' => $merah, 'font-semibold text-ink-900' => $lewat && ! $merah, 'font-semibold text-ink-900 max-sm:font-bold max-sm:text-clay-600' => $ini && ! $lewat && ! $merah, 'text-ink-500' => ! $ini && ! $lewat])>{{ $label }}</span>
+                        @if (! empty($ketTahap[$kunci]))
+                            <span class="mt-0.5 text-[12px] text-ink-500 max-sm:text-[12px] sm:hidden" data-ket-tahap>{{ $ketTahap[$kunci] }}</span>
+                        @endif
+                    </span>
                     @unless ($loop->last)
                         <span class="mx-3 hidden h-px min-w-4 flex-1 bg-cream-300 sm:block" aria-hidden="true"></span>
                     @endunless
                 </li>
             @endforeach
         </ol>
+        </div>
         {{-- Menunggu persetujuan: kamar belum ditahan, batas proses ReservasiService::JAM_PROSES_PENGAJUAN sejak dikirim --}}
         @if ($r->status === 'waiting_approval')
-            <p class="-mt-3 mb-6 rounded-md border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-3 py-2 text-[13px] leading-snug text-[#7A520C]" role="note" data-kamar-belum-ditahan>{{ ReservasiService::teksKamarBelumDitahan($r) }}</p>
+            <p class="-mt-3 max-sm:mt-3 mb-6 rounded-md border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-3 py-2 text-[13px] leading-snug text-[#7A520C]" role="note" data-kamar-belum-ditahan>{{ ReservasiService::teksKamarBelumDitahan($r) }}</p>
         @endif
     @endif
 
@@ -658,7 +683,7 @@
                     </dl>
                     <div class="mt-3 border-t border-cream-300 pt-3">
                         <div class="text-xs text-ink-500">Sisa</div>
-                        <div class="font-display text-[28px] font-extrabold leading-tight tabular-nums" data-jumlah-sisa>{{ $rp($pl['sisa']) }}</div>
+                        <div class="font-display text-[20px] sm:text-[28px] font-extrabold leading-tight tabular-nums" data-jumlah-sisa>{{ $rp($pl['sisa']) }}</div>
                     </div>
                     <p class="mb-0 mt-3 text-xs text-ink-500" data-keterangan-sisa>{{ $pl['keterangan'] }}</p>
                 </div>
@@ -833,7 +858,7 @@
 
         {{-- Modal pembatalan: ringkasan pengembalian uang muka dan alasan (wajib). Terbuka lagi bila alasan ditolak server. --}}
         @if ($bolehBatal && ! $perluHp)
-            <x-modal-tamu id="batal-modal" :judul="'Batalkan '.$jenisPesanan" :terbuka="$errors->has('alasan')" data-modal-batal>
+            <x-modal-tamu id="batal-modal" class="wt-teks-ringkas" :judul="'Batalkan '.$jenisPesanan" :terbuka="$errors->has('alasan')" data-modal-batal>
                 <p class="m-0 rounded-lg bg-cream-100 px-4 py-3 text-sm leading-relaxed {{ $warnaBatal }}" data-ringkasan-batal>
                     {{ $teksBatal }}
                     @if ($pengembalian > 0 && $pengembalian < $dpDibayar)

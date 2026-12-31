@@ -152,7 +152,7 @@
                                 @foreach ([['masuk', 'Masuk', '!up'], ['daftar', 'Daftar', 'up']] as [$tab, $labelTab, $aktifTab])
                                     <button type="button" role="tab" id="tab-{{ $tab }}" aria-controls="panel-{{ $tab }}" :aria-selected="{{ $aktifTab }} ? 'true' : 'false'"
                                             @click="ganti('{{ $tab }}')"
-                                            class="-mb-px h-11 border-0 border-b-2 border-solid bg-transparent px-0 text-[15px] transition-colors duration-200"
+                                            class="-mb-px h-11 border-0 border-b-2 border-solid bg-transparent px-0 text-[14px] sm:text-[15px] transition-colors duration-200"
                                             :class="{{ $aktifTab }} ? 'border-transparent font-bold text-[#FFFDF6]' : 'border-transparent font-medium text-[rgba(242,235,220,.5)] hover:text-[rgba(242,235,220,.75)]'">{{ $labelTab }}</button>
                                 @endforeach
                             </div>
@@ -226,8 +226,11 @@
 
                             {{-- Lupa kata sandi: tautan dikirim ke email, atau ke WhatsApp dan email bila diisi nomor HP; jawaban sama untuk data terdaftar maupun tidak --}}
                             <div x-show="lupa" x-cloak class="contents" data-anim-akun="kanan" x-data="formLupa" @lupa-sandi.window="mulai($event.detail.email)">
-                                <button type="button" @click="kembaliMasuk()" class="-ml-1 -mt-3 flex min-h-11 flex-none items-center self-start border-0 bg-transparent px-1 text-[13.5px] font-semibold text-[#E2B48A] hover:text-[#F0CBA6] md:hidden">← Kembali ke masuk</button>
-                                <div id="judul-lupa" class="flex-none font-display text-[10px] font-bold uppercase tracking-[.24em] text-clay-500 max-md:text-[22px] max-md:font-extrabold max-md:normal-case max-md:leading-tight max-md:tracking-normal max-md:text-[#FFFDF6]">Lupa kata sandi</div>
+                                {{-- HP (max-md) saat terkirim: tombol kembali atas, judul "Lupa kata sandi", ikon amplop, dan kotak resepsionis disembunyikan;
+                                     "Periksa email Anda" menjadi judul lembar, "Kirim ke email atau nomor lain" tombol garis, dan
+                                     "Kembali ke halaman masuk" tampil di bawah. md ke atas tidak berubah. --}}
+                                <button type="button" @click="kembaliMasuk()" :class="terkirim && 'max-md:hidden'" class="-ml-1 -mt-3 flex min-h-11 flex-none items-center self-start border-0 bg-transparent px-1 text-[13.5px] font-semibold text-[#E2B48A] hover:text-[#F0CBA6] md:hidden">← Kembali ke masuk</button>
+                                <div id="judul-lupa" :class="terkirim && 'max-md:hidden'" class="flex-none font-display text-[10px] font-bold uppercase tracking-[.24em] text-clay-500 max-md:text-[22px] max-md:font-extrabold max-md:normal-case max-md:leading-tight max-md:tracking-normal max-md:text-[#FFFDF6]">Lupa kata sandi</div>
                                 <div x-show="!terkirim" class="contents">
                                     <div class="flex flex-none flex-col gap-0.5">
                                         <div class="font-display text-[22px] font-bold uppercase tracking-[.05em] text-ink-900 max-md:hidden">Atur ulang kata sandi</div>
@@ -249,22 +252,22 @@
                                     </form>
                                 </div>
                                 <div x-show="terkirim" x-cloak class="contents">
-                                    <div class="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-[rgba(92,158,103,.16)] max-md:bg-[rgba(226,180,138,.14)]">
+                                    <div class="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-[rgba(92,158,103,.16)] max-md:hidden">
                                         <img src="{{ asset('ds/icons/mail-muted.svg') }}" alt="" width="22" height="22" class="max-md:[filter:brightness(0)_saturate(100%)_invert(83%)_sepia(21%)_saturate(722%)_hue-rotate(332deg)]">
                                     </div>
                                     <div class="flex flex-none flex-col gap-1">
-                                        <div class="font-display text-[22px] font-bold uppercase tracking-[.05em] text-ink-900 max-md:text-base max-md:normal-case max-md:tracking-normal max-md:text-[#E2B48A]" x-text="lewatHp ? 'Periksa WhatsApp Anda' : 'Periksa email Anda'" role="status">Periksa email Anda</div>
+                                        <div class="font-display text-[22px] font-bold uppercase tracking-[.05em] text-ink-900 max-md:text-[22px] max-sm:text-[22px] max-md:font-extrabold max-md:normal-case max-md:leading-tight max-md:tracking-normal max-md:text-[#FFFDF6]" x-text="lewatHp ? 'Periksa WhatsApp Anda' : 'Periksa email Anda'" role="status">Periksa email Anda</div>
                                         <div class="text-[13px] leading-relaxed text-ink-500 max-md:text-[13.5px] max-md:text-[rgba(242,235,220,.62)]">
                                             Jika <strong class="font-semibold text-ink-900 max-md:text-[#FFFDF6]" x-text="email"></strong> terdaftar, tautan untuk membuat kata sandi baru sudah dikirim<span x-show="lewatHp"> ke WhatsApp nomor itu dan ke email akun Anda</span>.
                                             Tautan berlaku 60 menit. <span x-show="!lewatHp">Bila tidak ada di kotak masuk, periksa folder Spam.</span>
                                         </div>
                                     </div>
-                                    <button type="button" @click="terkirim = false; $nextTick(() => $refs.email.focus())" class="self-start border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-500 max-md:-my-2 max-md:min-h-11 max-md:text-[#E2B48A]">Kirim ke email atau nomor lain</button>
+                                    <button type="button" @click="terkirim = false; $nextTick(() => $refs.email.focus())" class="self-start border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-500 max-md:mt-1 max-md:h-12! max-md:w-full max-md:self-stretch max-md:rounded-full max-md:border max-md:border-[rgba(255,253,246,.3)] max-md:text-center max-md:text-[13.5px] max-md:text-[#FFFDF6]">Kirim ke email atau nomor lain</button>
                                 </div>
-                                <div class="flex-none rounded-lg bg-cream-200 px-3.5 py-2.5 text-xs leading-relaxed text-ink-500 max-md:mt-1 max-md:rounded-[14px] max-md:bg-[rgba(255,253,246,.05)] max-md:text-[rgba(242,235,220,.62)]">
+                                <div :class="terkirim && 'max-md:hidden'" class="flex-none rounded-lg bg-cream-200 px-3.5 py-2.5 text-xs leading-relaxed text-ink-500 max-md:mt-1 max-md:rounded-[14px] max-md:bg-[rgba(255,253,246,.05)] max-md:text-[rgba(242,235,220,.62)]">
                                     Tautan tidak diterima? Hubungi resepsionis di {{ $wisma['telepon'] }}.
                                 </div>
-                                <button type="button" @click="kembaliMasuk()" class="flex-none self-center border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-500 max-md:hidden">Kembali ke halaman masuk</button>
+                                <button type="button" @click="kembaliMasuk()" :class="! terkirim && 'max-md:hidden'" class="flex-none self-center border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-500 max-md:min-h-11 max-md:text-center max-md:text-[#E2B48A]">Kembali ke halaman masuk</button>
                             </div>
                         </div>
 

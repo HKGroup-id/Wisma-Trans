@@ -34,7 +34,7 @@
                 <span class="flex-none whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold {{ $lencana[$d['status'][0]] }}" data-status-kamar="{{ $d['status'][0] }}">{{ $d['status'][1] }}</span>
             </a>
         @empty
-            <p class="m-0 px-4 py-4 text-[13px] text-ink-500">Tidak ada kedatangan yang menunggu check-in.</p>
+            <p class="m-0 px-4 py-4 text-[12px] sm:text-[13px] text-ink-500">Tidak ada kedatangan yang menunggu check-in.</p>
         @endforelse
     </div>
 
@@ -53,7 +53,7 @@
                 @endif
             </a>
         @empty
-            <p class="m-0 px-4 py-4 text-[13px] text-ink-500">Tidak ada keberangkatan lagi hari ini.</p>
+            <p class="m-0 px-4 py-4 text-[12px] sm:text-[13px] text-ink-500">Tidak ada keberangkatan lagi hari ini.</p>
         @endforelse
     </div>
 
@@ -66,7 +66,7 @@
                 <span class="flex-none whitespace-nowrap text-[12px] text-ink-500">sampai {{ $g['sampai'] }}</span>
             </a>
         @empty
-            <p class="m-0 px-4 py-4 text-[13px] text-ink-500">Belum ada tamu yang menginap.</p>
+            <p class="m-0 px-4 py-4 text-[12px] sm:text-[13px] text-ink-500">Belum ada tamu yang menginap.</p>
         @endforelse
         @if ($jumlahMenginap > count($menginap))
             <a href="{{ route('staf.reservasi', ['status' => 'checked_in']) }}" class="block border-t border-cream-200 px-4 py-2.5 text-[13px] font-semibold text-clay-600 hover:no-underline">Lihat semua ({{ $jumlahMenginap }}) ›</a>

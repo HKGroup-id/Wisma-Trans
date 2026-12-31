@@ -32,7 +32,7 @@
             </div>
         </div>
     @empty
-        <p class="m-0 px-4 py-5 text-[13px] text-ink-500 sm:px-5" data-antrean-kosong>Tidak ada pesanan di antrean. Pesanan baru muncul di sini otomatis dengan suara notifikasi.</p>
+        <p class="m-0 px-4 py-5 text-[12px] sm:text-[13px] text-ink-500 sm:px-5" data-antrean-kosong>Tidak ada pesanan di antrean. Pesanan baru muncul di sini otomatis dengan suara notifikasi.</p>
     @endforelse
     @if ($jumlah > count($daftar))
         <a href="{{ route('staf.fnb.papan') }}" class="block border-t border-cream-200 px-4 py-2.5 text-[13px] font-semibold text-clay-600 hover:no-underline sm:px-5">Lihat {{ $jumlah - count($daftar) }} lainnya di papan pesanan ›</a>

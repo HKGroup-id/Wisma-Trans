@@ -7,17 +7,17 @@
 <div class="animate-wt-masuk">
 
     {{-- Hero --}}
-    <section class="relative flex min-h-[440px] items-center overflow-hidden bg-brown-900" style="min-height: clamp(480px, 62vh, 560px)">
+    <section class="relative flex min-h-[440px] items-center overflow-hidden bg-brown-900 max-sm:!min-h-0" style="min-height: clamp(480px, 62vh, 560px)">
         <img src="{{ asset('ds/img/bangunan_depan.png') }}" alt="Bangunan Wisma Trans" class="absolute inset-0 h-full w-full object-cover opacity-[.42]">
         <div class="absolute inset-0" style="background: linear-gradient(90deg, rgba(40,27,18,.95) 0%, rgba(52,35,23,.82) 42%, rgba(62,42,28,.35) 100%)"></div>
         <div class="absolute inset-0" style="background: linear-gradient(180deg, rgba(40,27,18,0) 60%, rgba(40,27,18,.6) 100%)"></div>
-        <div class="wt-container relative w-full pt-12 max-sm:pt-9" style="padding-bottom: 112px">
-            <div class="flex items-center gap-3 font-display text-xs font-bold uppercase text-sand-300" style="letter-spacing: .28em">
+        <div class="wt-container relative w-full pt-12 max-sm:!pb-[72px] max-sm:pt-9" style="padding-bottom: 112px">
+            <div class="flex items-center gap-3 font-display text-[10px] font-bold uppercase text-sand-300 sm:text-xs" style="letter-spacing: .28em">
                 <span aria-hidden="true" class="bg-sand-300" style="display:block; width:40px; height:1px; opacity:.7"></span>Wisma Trans · Malili
             </div>
-            <h1 class="mt-4 mb-0 max-w-[720px] font-display text-[28px] leading-[1.12] font-extrabold uppercase tracking-[.04em] text-balance text-cream-150 max-sm:text-[27px] sm:text-[40px] lg:text-[46px]">Menginap nyaman di jantung Malili</h1>
+            <h1 class="mt-4 mb-0 max-w-[720px] font-display text-[28px] leading-[1.12] font-extrabold uppercase tracking-[.04em] text-balance text-cream-150 max-sm:text-[24px] max-sm:leading-[1.15] sm:text-[40px] lg:text-[46px]">Menginap nyaman di jantung Malili</h1>
             <span aria-hidden="true" class="mt-4 block bg-sand-300" style="width:56px; height:2px"></span>
-            <p class="mt-4 mb-7 max-w-[520px] text-base text-[rgba(242,235,220,.82)] max-sm:mb-6 max-sm:text-[14.5px]" style="line-height:1.7"><span class="sm:hidden">Kamar bersih dan tenang, sarapan setiap pagi, dan pelayanan yang hangat.</span><span class="max-sm:hidden">Kamar yang bersih dan tenang, sarapan setiap pagi, dan pelayanan yang hangat. Tempat singgah yang tepat untuk perjalanan dinas maupun liburan keluarga.</span></p>
+            <p class="mt-4 mb-7 max-w-[520px] text-base text-[rgba(242,235,220,.82)] max-sm:mb-6 max-sm:text-[14px]" style="line-height:1.7"><span class="sm:hidden">Kamar bersih dan tenang, sarapan setiap pagi, dan pelayanan yang hangat.</span><span class="max-sm:hidden">Kamar yang bersih dan tenang, sarapan setiap pagi, dan pelayanan yang hangat. Tempat singgah yang tepat untuk perjalanan dinas maupun liburan keluarga.</span></p>
             {{-- HP: dua tombol berdampingan; sm ke atas sebaris seperti biasa --}}
             <div class="grid grid-cols-2 gap-3 sm:flex sm:flex-row sm:flex-wrap">
                 <a href="{{ route('kamar') }}" class="wt-btn-primary h-12 px-7 text-[13px] tracking-[.08em] max-sm:px-3">Pesan kamar</a>
@@ -37,10 +37,10 @@
               x-data="pencarianKamar(@js($hariIni))" @submit="kirim" @resize.window.debounce.150ms="lebar = window.innerWidth"
               class="flex flex-wrap items-stretch rounded-md border border-cream-300 bg-cream-50 p-2 shadow-wt-lg">
             <x-tamu.rentang-tanggal class="flex-[2_1_400px]" />
-            <div class="relative min-w-[260px] flex-[1_1_340px] px-5 py-3 md:border-l lg:max-w-[380px] md:border-cream-300" @click.outside="buka = false" @click="kalender = false">
+            <div class="relative min-w-[260px] flex-[1_1_340px] px-5 py-3 max-sm:px-3 max-sm:pb-2 max-sm:pt-1 md:border-l lg:max-w-[380px] md:border-cream-300" @click.outside="buka = false" @click="kalender = false">
                 <span class="wt-micro-label mb-1.5 block">Kamar dan tamu</span>
                 <button type="button" @click="buka = !buka" :aria-expanded="buka"
-                        class="flex h-[42px] pointer-coarse:h-11 w-full items-center justify-between gap-2 rounded border border-cream-300 bg-cream-50 px-3 text-left text-[15px] text-ink-900">
+                        class="flex h-[42px] pointer-coarse:h-11 w-full items-center justify-between gap-2 rounded border border-cream-300 bg-cream-50 px-3 text-left text-[14px] text-ink-900 sm:text-[15px]">
                     <span class="min-w-0 truncate" x-text="ringkasTombol">1 kamar · 2 dewasa</span>
                     <img src="{{ asset('ds/icons/chevron-up.svg') }}" alt="" width="14" height="14" class="flex-none opacity-60 transition-transform" :class="buka ? '' : 'rotate-180'">
                 </button>
@@ -53,7 +53,7 @@
     </div>
 
     {{-- Ringkasan fasilitas --}}
-    <section class="mt-14 bg-cream-200 max-sm:mt-12 max-sm:bg-transparent" x-data="geserHp" aria-label="Ringkasan fasilitas">
+    <section class="mt-14 bg-cream-200 max-sm:mt-5 max-sm:bg-transparent" x-data="geserHp" aria-label="Ringkasan fasilitas">
         <div x-ref="jalur" :tabindex="hp ? 0 : null" :role="hp ? 'region' : null" :aria-label="hp ? 'Ringkasan fasilitas, geser untuk melihat semua' : null"
              class="wt-container grid grid-cols-2 gap-y-8 py-9 max-md:!hidden sm:grid-cols-3 lg:grid-cols-5 max-sm:flex max-sm:snap-x max-sm:snap-mandatory max-sm:overflow-x-auto max-sm:overscroll-x-contain max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden max-sm:scroll-px-4 max-sm:gap-2.5 max-sm:py-1 focus-visible:outline-2 focus-visible:outline-clay-500" data-geser-fasilitas>
             @foreach ([
@@ -70,29 +70,35 @@
                 </div>
             @endforeach
         </div>
-        {{-- HP: tiga keunggulan sebagai angka besar tanpa kartu (jumlah kamar, jam resto, dan alamat dari data/pengaturan) --}}
-        <ul class="m-0 flex list-none px-4 py-[26px] md:hidden" data-keunggulan-hp>
+        {{-- HP: tiga keunggulan (ikon + judul + keterangan); jumlah kamar, jam resto, dan alamat dari data/pengaturan --}}
+        @php
+            $jamResto = fn (string $j) => str_replace(':', '.', $j);
+            $jamBukaResto = $jamResto(\App\Services\Layanan\JadwalResto::jamBuka()).' – '.$jamResto(\App\Services\Layanan\JadwalResto::jamTutup());
+        @endphp
+        <ul class="m-0 flex list-none px-4 py-3 sm:py-[26px] md:hidden" data-keunggulan-hp>
             @foreach ([
-                [$roomCount, 'Kamar', 'AC, TV, air panas'],
-                [Str::before(\App\Services\Layanan\JadwalResto::jamBuka(), ':').'–'.Str::before(\App\Services\Layanan\JadwalResto::jamTutup(), ':'), 'Resto', 'sarapan termasuk'],
-                ['Pusat', 'Malili', str_replace(['Jln. ', 'No. '], ['Jl. ', ''], $wisma['alamat'][0] ?? '')],
-            ] as [$besar, $label, $ket])
-                <li @class(['min-w-0 flex-1 px-3 py-1 text-center', 'border-l border-[#E2D3BF]' => ! $loop->first])>
-                    <span class="block font-display text-2xl font-extrabold leading-tight tracking-[-.01em] text-[#9A5532]">{{ $besar }}</span>
-                    <span class="mt-0.5 block font-display text-[10.5px] font-bold uppercase tracking-[.18em] sm:text-[9.5px] text-brown-950">{{ $label }}<span class="sr-only">,</span></span>
-                    <span class="mt-1.5 block text-[11.5px] leading-[1.4] text-[#6E5A4B]">{{ $ket }}</span>
+                ['bed-double', $roomCount.' kamar', e('AC, TV, air panas')],
+                ['utensils', 'Restoran', 'Buka dari <span class="whitespace-nowrap">'.e($jamBukaResto).'</span>'],
+                ['map-pin', 'Pusat Malili', e(str_replace(['Jln. ', 'No. '], ['Jl. ', ''], $wisma['alamat'][0] ?? ''))],
+            ] as [$ikon, $judul, $ket])
+                <li @class(['flex min-w-0 flex-1 flex-col items-center px-2 py-1 text-center', 'border-l border-[#E2D3BF]' => ! $loop->first])>
+                    <span class="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-[rgba(181,113,74,.12)]" aria-hidden="true">
+                        <img src="{{ asset('ds/icons/'.$ikon.'.svg') }}" alt="" aria-hidden="true" width="20" height="20" class="h-5 w-5">
+                    </span>
+                    <span class="mt-2 block font-display text-[14px] font-extrabold leading-tight text-ink-900">{{ $judul }}<span class="sr-only">,</span></span>
+                    <span class="mt-1 block text-[12px] leading-[1.4] text-[#6E5A4B]">{!! $ket !!}</span>
                 </li>
             @endforeach
         </ul>
     </section>
 
     {{-- Pilihan kamar --}}
-    <section class="wt-container pt-16 max-sm:pt-12" x-data="geserHp">
-        <div class="mb-8 flex flex-col items-center gap-3 text-center max-sm:mb-6">
+    <section class="wt-container pt-16 max-sm:pt-8" x-data="geserHp">
+        <div class="mb-8 flex flex-col items-center gap-3 text-center max-sm:mb-5 max-sm:gap-2">
             <div class="wt-eyebrow">Menginap dengan nyaman</div>
             <h2 class="wt-section-title">Pilihan kamar</h2>
             <div class="h-px w-16 bg-cream-300"></div>
-            <p class="m-0 max-w-[480px] text-ink-500">Harga sudah termasuk pajak dan sarapan.</p>
+            <p class="m-0 max-w-[480px] text-[14px] text-ink-500 sm:text-[15px]">Harga sudah termasuk pajak dan sarapan.</p>
         </div>
         <div x-ref="jalur" @scroll.debounce.50ms="posisi()" class="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4 max-sm:flex max-sm:snap-x max-sm:snap-mandatory max-sm:overflow-x-auto max-sm:overscroll-x-contain max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden max-sm:-mx-4 max-sm:scroll-px-4 max-sm:px-4 max-sm:pb-3 max-sm:pt-0.5" data-geser-kamar>
             @foreach ($roomTypes as $tipe)
@@ -128,14 +134,14 @@
             @endfor
         </div>
         <div class="mt-7 flex justify-center max-sm:mt-5">
-            <a href="{{ route('kamar') }}" class="wt-btn-outline h-11 px-7 text-[13px] tracking-[.12em] sm:text-[11px] max-sm:w-full max-md:border-brown-900 max-md:bg-brown-900 max-md:font-bold max-md:text-cream-50 max-md:hover:border-brown-800 max-md:hover:bg-brown-800 max-md:hover:text-cream-50 max-md:focus-visible:outline-2 max-md:focus-visible:outline-offset-2 max-md:focus-visible:outline-clay-500">Lihat semua kamar</a>
+            <a href="{{ route('kamar') }}" class="wt-btn-outline h-11 px-7 text-[13px] tracking-[.12em] sm:text-[11px] max-sm:h-10 max-sm:px-6 max-sm:text-[12px] max-sm:tracking-[.1em] max-md:border-brown-900 max-md:bg-brown-900 max-md:font-bold max-md:text-cream-50 max-md:hover:border-brown-800 max-md:hover:bg-brown-800 max-md:hover:text-cream-50 max-md:focus-visible:outline-2 max-md:focus-visible:outline-offset-2 max-md:focus-visible:outline-clay-500">Lihat semua kamar</a>
         </div>
     </section>
 
     {{-- Layanan --}}
-    <section id="layanan" class="mt-16 scroll-mt-20 bg-cream-200">
-        <div class="wt-container py-16 max-sm:py-12" x-data="geserHp">
-            <div class="mb-8 flex flex-col items-center gap-3 text-center max-sm:mb-6">
+    <section id="layanan" class="mt-16 scroll-mt-20 bg-cream-200 max-sm:mt-8">
+        <div class="wt-container py-16 max-sm:py-8" x-data="geserHp">
+            <div class="mb-8 flex flex-col items-center gap-3 text-center max-sm:mb-5 max-sm:gap-2">
                 <div class="wt-eyebrow">Selama Anda menginap</div>
                 <h2 class="wt-section-title">Layanan kami</h2>
                 <div class="relative h-px w-16 bg-cream-400"><span class="absolute left-1/2 top-1/2 h-[7px] w-[7px] -translate-x-1/2 -translate-y-1/2 rotate-45 bg-clay-500 ring-[5px] ring-cream-200 sm:hidden" aria-hidden="true"></span></div>
@@ -154,8 +160,8 @@
                         <div class="relative z-[2] -mt-6 flex h-12 w-12 items-center justify-center rounded-full border border-cream-300 bg-cream-50 max-sm:h-[52px] max-sm:w-[52px] max-sm:shadow-wt-xs">
                             <img src="{{ asset("ds/icons/{$ikon}.svg") }}" alt="" width="22" height="22" class="block flex-none">
                         </div>
-                        <div class="mt-3 font-display text-[13px] font-bold uppercase tracking-[.12em]">{{ $judul }}</div>
-                        <div class="mt-1.5 max-w-[220px] text-sm text-pretty text-ink-500 max-sm:max-w-none max-sm:px-5">{{ $isi }}</div>
+                        <div class="mt-3 font-display text-[13px] font-bold uppercase tracking-[.12em] max-sm:text-[12px] max-sm:tracking-[.1em]">{{ $judul }}</div>
+                        <div class="mt-1.5 max-w-[220px] text-sm text-pretty text-ink-500 max-sm:max-w-none max-sm:px-5 max-sm:text-[12.5px] max-sm:leading-[1.45]">{{ $isi }}</div>
                         <a href="{{ $url }}" class="wt-sentuh pt-1 text-[13px] text-olive-600 max-sm:mt-3.5 max-sm:inline-flex max-sm:h-10 max-sm:items-center max-sm:gap-1 max-sm:rounded-full max-sm:border max-sm:border-brown-900 max-sm:bg-brown-900 max-sm:px-5 max-sm:pt-0 max-sm:font-semibold max-sm:text-cream-50 max-sm:hover:border-brown-800 max-sm:hover:bg-brown-800 max-sm:hover:text-cream-50 max-sm:hover:no-underline max-sm:focus-visible:outline-2 max-sm:focus-visible:outline-offset-2 max-sm:focus-visible:outline-clay-500">{{ $tautan }}<span class="sm:hidden" aria-hidden="true">→</span></a>
                     </div>
                 @endforeach
@@ -198,9 +204,9 @@
             <div class="min-w-0">
                 <div class="flex items-center gap-3">
                     <span class="h-px w-8 flex-none bg-sand-300 max-md:w-7" aria-hidden="true"></span>
-                    <span class="font-display text-[11px] font-bold uppercase tracking-[.22em] text-sand-300">Sewa aula</span>
+                    <span class="font-display text-[10px] font-bold uppercase tracking-[.22em] text-sand-300 sm:text-[11px]">Sewa aula</span>
                 </div>
-                <h2 class="mt-4 mb-0 max-w-[520px] font-display text-[30px] leading-[1.12] font-extrabold uppercase text-balance text-cream-50 max-md:mt-2.5 max-md:text-[25px] lg:text-[40px]">
+                <h2 class="mt-4 mb-0 max-w-[520px] font-display text-[30px] leading-[1.12] font-extrabold uppercase text-balance text-cream-50 max-md:mt-2.5 max-md:text-[25px] max-sm:text-[20px] lg:text-[40px]">
                     Satu tempat untuk <span class="text-sand-300">acara besar</span> Anda
                 </h2>
                 <p class="mt-4 mb-0 max-w-[460px] text-[16px] leading-relaxed text-cream-150/72 max-md:hidden max-sm:text-[14.5px]">Ruang ber-AC di dalam Wisma Trans untuk rapat, pelatihan, hingga syukuran keluarga.</p>
@@ -212,13 +218,13 @@
                         <img src="{{ $fotoAula }}" alt="" loading="lazy" class="h-full w-full object-cover">
                     </a>
                     <div class="pointer-events-none absolute -bottom-3.5 -right-1 flex h-[92px] w-[92px] flex-col items-center justify-center rounded-full bg-sand-300 text-center text-ink-900 shadow-[0_0_0_5px_var(--color-brown-900)]">
-                        <span class="font-display text-2xl font-extrabold leading-none">{{ $kapasitasAula }}</span>
+                        <span class="font-display text-[20px] font-extrabold leading-none sm:text-2xl">{{ $kapasitasAula }}</span>
                         <span class="mt-[3px] text-[11px] font-semibold sm:text-[10.5px]">orang</span>
                     </div>
                 </div>
                 <p class="m-0 mt-[26px] flex flex-wrap items-baseline gap-1.5 md:hidden">
                     <span class="text-[12.5px] text-cream-150/60">Mulai</span>
-                    <span class="font-display text-[22px] font-extrabold leading-none tabular-nums text-sand-300">{{ $rp($tarifAula['min']) }}</span>
+                    <span class="font-display text-[20px] sm:text-[22px] font-extrabold leading-none tabular-nums text-sand-300">{{ $rp($tarifAula['min']) }}</span>
                     <span class="text-[12.5px] text-cream-150/60">per hari</span>
                 </p>
 
@@ -289,16 +295,22 @@
         </div>
     </section>
 
-    {{-- Menu pilihan --}}
-    <section class="wt-container pt-14 max-sm:pt-12">
-        <div class="mb-8 flex flex-col items-center gap-3 text-center max-sm:mb-6">
+    {{-- Menu pilihan: kartu bisa diklik untuk melihat detail menu (HP: lembar bawah; md+: jendela tengah) --}}
+    <section class="wt-container pt-14 max-sm:pt-8" x-data="{ detail: null, buka: false }" @keydown.escape.window="buka = false">
+        <div class="mb-8 flex flex-col items-center gap-3 text-center max-sm:mb-5 max-sm:gap-2">
             <div class="wt-eyebrow">Dari dapur kami</div>
             <h2 class="wt-section-title">Menu pilihan</h2>
             <div class="relative h-px w-16 bg-cream-300"><span class="absolute left-1/2 top-1/2 h-[7px] w-[7px] -translate-x-1/2 -translate-y-1/2 rotate-45 bg-clay-500 ring-[5px] ring-cream-100 sm:hidden" aria-hidden="true"></span></div>
         </div>
         <div class="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
             @foreach ($menus as $menu)
-                <div class="overflow-hidden rounded-md border border-cream-300 bg-cream-50 max-sm:rounded-xl max-sm:border-0 max-sm:shadow-[0_8px_22px_-12px_rgba(62,42,28,.32)]">
+                @php
+                    $detailMenu = ['nama' => $menu->name, 'foto' => $menu->fotoUrl(), 'ket' => (string) $menu->description, 'grup' => (string) $menu->menu_group,
+                        'harga' => $menu->price === null ? 'Menyesuaikan ukuran' : $rp($menu->price), 'terlaris' => $menu->isTerlaris(), 'chef' => $menu->direkomendasikan(), 'baru' => $menu->isNew()];
+                @endphp
+                <div class="relative overflow-hidden rounded-md border border-cream-300 bg-cream-50 transition-shadow md:hover:shadow-wt-md max-sm:rounded-xl max-sm:border-0 max-sm:shadow-[0_8px_22px_-12px_rgba(62,42,28,.32)]" data-menu-pilihan>
+                    <button type="button" @click="detail = @js($detailMenu); buka = true" aria-label="Lihat detail {{ $menu->name }}" aria-haspopup="dialog"
+                            class="absolute inset-0 z-[1] block cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-clay-500" data-buka-detail-menu></button>
                     {{-- Rasio 4:3 sama dengan foto menu, supaya foto tampil utuh tanpa terpotong --}}
                     <div class="relative flex aspect-[4/3] items-center justify-center overflow-hidden bg-cream-200 text-xs uppercase tracking-[.14em] text-ink-500">
                         @if ($foto = $menu->fotoUrl())
@@ -322,22 +334,63 @@
                                 <span class="whitespace-nowrap rounded-full bg-[rgba(92,158,103,.18)] px-2 py-0.5 text-[11px] font-bold text-status-available max-sm:flex-none">Baru</span>
                             @endif
                         </div>
-                        <div class="font-display font-bold tabular-nums text-clay-500">{{ $menu->price === null ? 'Menyesuaikan ukuran' : $rp($menu->price) }}</div>
+                        <div class="font-display text-[14px] font-bold tabular-nums text-clay-500 sm:text-[15px]">{{ $menu->price === null ? 'Menyesuaikan ukuran' : $rp($menu->price) }}</div>
                     </div>
                 </div>
             @endforeach
         </div>
         <div class="mt-7 flex justify-center max-sm:mt-5">
-            <a href="{{ route('menu') }}" class="wt-btn-outline h-11 px-7 text-[13px] tracking-[.12em] sm:text-[11px] max-sm:w-full max-sm:rounded-full max-sm:bg-cream-50">Lihat menu lengkap</a>
+            <a href="{{ route('menu') }}" class="wt-btn-outline h-11 px-7 text-[13px] tracking-[.12em] sm:text-[11px] max-sm:h-10 max-sm:px-6 max-sm:text-[12px] max-sm:tracking-[.1em] max-md:border-brown-900 max-md:bg-brown-900 max-md:font-bold max-md:text-cream-50 max-md:hover:border-brown-800 max-md:hover:bg-brown-800 max-md:hover:text-cream-50">Lihat menu lengkap</a>
         </div>
+
+        {{-- Detail menu --}}
+        <template x-teleport="body">
+            <div x-show="buka" x-cloak class="fixed inset-0 z-[300] flex items-end justify-center md:items-center md:p-6" data-detail-menu-beranda>
+                <div x-show="buka" x-transition:enter="transition-opacity duration-300 ease-wt" x-transition:enter-start="opacity-0" x-transition:enter-end="opacity-100" x-transition:leave="transition-opacity duration-200 ease-wt" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0" @click="buka = false" class="absolute inset-0 bg-[rgba(20,13,9,.55)]" aria-hidden="true"></div>
+                <div x-show="buka" x-trap.noscroll="buka"
+                     x-transition:enter="transition duration-300 ease-wt motion-reduce:transition-none" x-transition:enter-start="max-md:translate-y-full md:translate-y-3 md:scale-[.97] md:opacity-0" x-transition:enter-end="translate-y-0 md:scale-100 md:opacity-100"
+                     x-transition:leave="transition duration-200 ease-wt motion-reduce:transition-none" x-transition:leave-start="translate-y-0 md:scale-100 md:opacity-100" x-transition:leave-end="max-md:translate-y-full md:translate-y-3 md:scale-[.97] md:opacity-0" role="dialog" aria-modal="true" aria-labelledby="judul-detail-menu"
+                     class="relative grid max-h-[92dvh] w-full grid-cols-1 overflow-y-auto rounded-t-[22px] bg-cream-50 shadow-wt-lg md:w-[760px] md:max-w-full md:grid-cols-2 md:overflow-hidden md:rounded-2xl">
+                    <div class="relative flex aspect-[4/3] items-center justify-center bg-cream-200 text-xs uppercase tracking-[.14em] text-ink-500 md:aspect-auto md:min-h-[300px]">
+                        <template x-if="detail?.foto"><img :src="detail.foto" :alt="detail.nama" class="absolute inset-0 h-full w-full object-cover"></template>
+                        <span x-show="! detail?.foto">Foto menu</span>
+                    </div>
+                    <div class="flex min-w-0 flex-col p-4 pb-[max(16px,env(safe-area-inset-bottom))] md:p-7">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="min-w-0">
+                                <div x-show="detail?.grup" class="wt-eyebrow" x-text="detail?.grup"></div>
+                                <h3 id="judul-detail-menu" class="mb-0 mt-1.5 font-display text-[18px] font-extrabold leading-tight text-ink-900 md:text-[22px]" x-text="detail?.nama"></h3>
+                            </div>
+                            <button type="button" @click="buka = false" aria-label="Tutup detail menu"
+                                    class="flex h-9 w-9 flex-none items-center justify-center rounded-full border border-cream-300 bg-transparent text-brown-800 hover:bg-cream-200">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                            </button>
+                        </div>
+                        <div class="mt-2.5 flex flex-wrap gap-1.5">
+                            <span x-show="detail?.terlaris" class="rounded-full bg-[rgba(78,52,35,.1)] px-2.5 py-0.5 text-[11.5px] font-bold text-brown-800">Menu terlaris</span>
+                            <span x-show="detail?.chef" class="rounded-full bg-[rgba(181,113,74,.14)] px-2.5 py-0.5 text-[11.5px] font-bold text-clay-600">Rekomendasi Chef</span>
+                            <span x-show="detail?.baru" class="rounded-full bg-[rgba(92,158,103,.18)] px-2.5 py-0.5 text-[11.5px] font-bold text-status-available">Baru</span>
+                        </div>
+                        <p x-show="detail?.ket" class="mb-0 mt-3 text-[13.5px] leading-relaxed text-ink-500 md:text-[14px]" x-text="detail?.ket"></p>
+                        <div class="mt-auto pt-4 md:pt-6">
+                            <div class="font-display text-[18px] font-extrabold tabular-nums text-clay-500 md:text-[22px]" x-text="detail?.harga"></div>
+                            <div class="mt-4 flex gap-2.5">
+                                <a href="{{ route('menu') }}" class="wt-btn-primary h-11 flex-1 px-5 text-[12px] tracking-[.1em] max-sm:h-10">Pesan di Resto</a>
+                                <button type="button" @click="buka = false" class="wt-btn-outline h-11 px-5 text-[12px] tracking-[.1em] max-sm:h-10">Tutup</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </template>
     </section>
 
     {{-- Ajakan untuk instansi --}}
-    <section class="relative mt-16 flex min-h-[300px] items-center overflow-hidden bg-brown-900 max-sm:mx-4 max-sm:mb-10 max-sm:mt-10 max-sm:min-h-0 max-sm:rounded-2xl max-sm:shadow-wt-lg">
+    <section class="relative mt-16 flex min-h-[300px] items-center overflow-hidden bg-brown-900 max-sm:mx-4 max-sm:mb-8 max-sm:mt-8 max-sm:min-h-0 max-sm:rounded-2xl max-sm:shadow-wt-lg">
         <img src="{{ asset('ds/img/bangunan_samping.png') }}" alt="Bangunan Wisma Trans" loading="lazy" class="absolute inset-0 h-full w-full object-cover opacity-[.42]">
         <div class="absolute inset-0 bg-[linear-gradient(90deg,rgba(62,42,28,.92),rgba(62,42,28,.35))]"></div>
         <div class="wt-container relative flex w-full flex-col items-start gap-3.5 py-14 max-sm:gap-3 max-sm:px-5 max-sm:py-6">
-            <div class="font-display text-[11px] font-bold uppercase tracking-[.22em] text-sand-300">Untuk instansi dan perusahaan</div>
+            <div class="font-display text-[10px] font-bold uppercase tracking-[.22em] text-sand-300 sm:text-[11px]">Untuk instansi dan perusahaan</div>
             <h2 class="m-0 max-w-[560px] font-display text-[26px] leading-[1.2] font-extrabold uppercase tracking-[.05em] text-balance text-cream-150 max-sm:text-[20px] sm:text-[30px]">Rencanakan kunjungan kerja tim Anda</h2>
             <ul class="m-0 flex list-none flex-col gap-2 p-0 text-[13.5px] text-cream-150 sm:hidden" role="list">
                 @foreach (['Tanpa uang muka online', 'Dihubungi tim kami dalam 1×24 jam'] as $poin)
@@ -345,7 +398,7 @@
                 @endforeach
             </ul>
             <p class="m-0 max-w-[480px] text-[15px] text-[rgba(242,235,220,.82)] max-sm:hidden">Ajukan kebutuhan kamar tanpa pembayaran di muka. Tim kami menghubungi Anda dalam 1×24 jam.</p>
-            <a href="{{ route('instansi') }}"{!! \App\Support\MasukInstansi::klik() !!} class="wt-btn-primary mt-2 h-11 px-7 text-[13px] tracking-[.1em] sm:text-xs max-sm:mt-1 max-sm:h-12 max-sm:w-full max-sm:px-4">Ajukan reservasi instansi</a>
+            <a href="{{ route('instansi') }}"{!! \App\Support\MasukInstansi::klik() !!} class="wt-btn-primary mt-2 h-11 px-7 text-[13px] tracking-[.1em] sm:text-xs max-sm:mt-1 max-sm:h-10 max-sm:self-start max-sm:px-5 max-sm:text-[12px] max-sm:tracking-[.08em]">Ajukan reservasi instansi</a>
         </div>
     </section>
 </div>

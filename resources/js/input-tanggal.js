@@ -56,8 +56,10 @@ export function pasangInputTanggal() {
                 // Tampilan server (sebelum skrip jalan) diganti isian flatpickr di tempat yang sama
                 this.$refs.tampil?.remove();
                 alt.placeholder = cfg.placeholder || 'dd/mm/yyyy';
-                if (!panjang) alt.inputMode = 'numeric';
-                if (panjang) {
+                // Layar sentuh: hanya lewat kalender, papan ketik tidak muncul saat isian diketuk
+                const sentuh = matchMedia('(pointer: coarse)').matches;
+                if (!panjang && !sentuh) alt.inputMode = 'numeric';
+                if (panjang || sentuh) {
                     // Hanya lewat kalender, tapi tidak tampak abu-abu seperti isian readonly
                     alt.readOnly = false;
                     alt.inputMode = 'none';
@@ -91,6 +93,8 @@ export function pasangInputTanggal() {
             },
             destroy() { this.fp?.destroy(); },
             samakan(v) {
+                // Pengamat $wire bisa terpanggil sebelum flatpickr terpasang (atau setelah elemennya diganti morph Livewire)
+                if (!this.fp) return;
                 const nilai = v || '';
                 // Dibandingkan dengan tanggal terpilih flatpickr, bukan input asli: x-model bisa sudah mengisi input asli lebih dulu
                 const kini = this.fp.selectedDates[0] ? this.fp.formatDate(this.fp.selectedDates[0], 'Y-m-d') : '';

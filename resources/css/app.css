@@ -184,9 +184,8 @@
         color: var(--color-brown-800); background: transparent; border: 1px solid var(--color-cream-300); border-radius: 4px;
     }
     .wt-btn-sm:hover { background: var(--color-cream-200); }
-    /* HP (< 640px): label mikro minimal 10,5px, tombol kecil minimal 13px; sm ke atas tetap 10px dan 12px */
+    /* HP (< 640px): tombol kecil minimal 13px; sm ke atas tetap 12px */
     @media (max-width: 639.98px) {
-        .wt-micro-label { font-size: 10.5px; }
         .wt-btn-sm { font-size: 13px; }
     }
 
@@ -196,7 +195,7 @@
      * Ditulis di sini, bukan sebagai kelas arbitrer di Blade, supaya tidak ikut terbuang saat build.
      */
     .wt-st-kartu {
-        background-color: var(--st-bg); border: 1px solid color-mix(in srgb, var(--st) 30%, transparent); border-left: 5px solid var(--st);
+        background-color: var(--st-bg); border: 1px solid color-mix(in srgb, var(--st) 30%, transparent); border-left: 3px solid var(--st);
         transition: border-color .2s var(--ease-wt), box-shadow .2s var(--ease-wt), transform .2s var(--ease-wt);
     }
     .wt-st-kartu:hover { border-color: var(--st); }
@@ -246,6 +245,12 @@
 
     .wt-th { padding: 11px 16px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--color-ink-500); text-align: left; white-space: nowrap; background: var(--color-cream-200); }
     .wt-td { padding: 11px 16px; font-size: 13px; border-top: 1px solid var(--color-cream-300); vertical-align: middle; }
+
+    /* Skala HP (< 640px): eyebrow dan label huruf besar 10px, judul seksi tamu 20px; sm ke atas tetap */
+    @media (max-width: 639.98px) {
+        .wt-eyebrow, .wt-micro-label, .wt-th { font-size: 10px; }
+        .wt-section-title { font-size: 20px; }
+    }
 }
 
 /*
@@ -340,6 +345,13 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 /* HP dan tablet: isian minimal 16px agar Safari iOS tidak memperbesar halaman saat isian disentuh */
 @media (max-width: 1023.98px), (pointer: coarse) {
     input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), select, textarea { font-size: 16px; }
+    /* Wadah berkelas wt-isian-kecil (Pesan laundry, Ajukan sewa aula, rentang tanggal Riwayat Perawatan): isian 14px; Safari iOS (-webkit-touch-callout) tetap 16px
+       supaya tidak memperbesar halaman, hanya teks contoh (placeholder) yang 14px */
+    .wt-isian-kecil :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), select, textarea) { font-size: 14px; }
+    .wt-isian-kecil ::placeholder { font-size: 14px; }
+    @supports (-webkit-touch-callout: none) {
+        .wt-isian-kecil :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), select, textarea) { font-size: 16px; }
+    }
 }
 
 /* Layar sentuh: target sentuh minimal 44px untuk tombol, isian, dan tautan berbentuk tombol bersama */
@@ -349,6 +361,14 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
     /* Tombol, tab, dan chip bertinggi tetap 32–40px (h-8, h-9, h-10) menjadi 44px di layar sentuh; tombol ikon persegi (w-9/w-10, misalnya + Resto sesuai rancangan) tidak diubah */
     :is(button, a[href], [role="button"]):is(.h-8, .h-9, .h-10):not(.w-8, .w-9, .w-10) { min-height: 44px; }
     :is([role="tablist"], .wt-geser) > :is(button, a) { min-height: 44px; }
+}
+
+/* Skala HP (< 640px): isian berbingkai 42px (font tetap 16px agar Safari iOS tidak memperbesar halaman). Di luar @layer
+   supaya menang atas utilitas tinggi per halaman (h-11, h-12) dan target sentuh 44px di atas; sm ke atas tidak berubah. */
+@media (max-width: 639.98px) {
+    .wt-input:not(textarea) { height: 42px; min-height: 42px; }
+    /* Tombol utama: 44px (h-12, h-[48px]–h-[54px] per halaman); tombol ikon persegi tidak diubah */
+    :is(button, a[href], [role="button"]):is([class~="h-12"], [class~="max-md:h-12"], [class~="max-sm:h-12"], [class~="h-[48px]"], [class~="h-[50px]"], [class~="h-[52px]"], [class~="h-[54px]"]):not([class~="w-12"], [class~="w-[48px]"], [class~="w-[50px]"], [class~="w-[52px]"], [class~="w-[54px]"]) { height: 44px; min-height: 44px; }
 }
 
 /*
@@ -407,7 +427,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 /* Isian tanggal, jam, dan pilihan panel staf (x-staf.tanggal/jam/pilih): selebar wadah di HP, lebar tetapnya mulai 640px */
 @media (max-width: 639.98px) {
-    .wt-isian-lebar { width: 100%; max-width: 100%; min-width: 0; flex: 1 1 100%; }
+    /* wt-isian-bebas: lebar diatur halaman (misalnya dua pilihan berdampingan di saringan) */
+    .wt-isian-lebar:not(.wt-isian-bebas) { width: 100%; max-width: 100%; min-width: 0; flex: 1 1 100%; }
 }
 
 /* Tab, segmen, atau lajur yang tidak muat: geser horizontal di dalam wadahnya (di lapisan components agar
@@ -541,4 +562,200 @@ body.wt-ada-keranjang > footer { padding-bottom: calc(6.5rem + env(safe-area-ins
 @media (prefers-reduced-motion: reduce) {
     .wt-akun [data-anim-akun] > * { animation: none; }
     .wt-akun-tutup .wt-akun, .wt-akun-tutup > div:first-child { transition: none; }
+}
+
+/* HP (< 640px): kolom isian jendela Masuk/Daftar 44px (52/50px di 640–767px tetap) */
+@media (max-width: 639.98px) {
+    .wt-akun .wt-line-field, .wt-akun [data-panel-daftar] .wt-line-field { height: 44px; }
+}
+
+/*
+ * Skala HP tahap 2 (< 640px, keputusan pemilik 30 Des 2026): ukuran HP diturunkan terpusat lewat token kelas ukuran yang
+ * berlaku di HP (kelas dasar atau max-sm:), tanpa font-size html/root, transform, atau zoom. sm ke atas tidak berubah karena
+ * semua aturan ada di media query ini. Target: hero 22, judul halaman/kode 18, judul bagian 15, judul kartu 14, isi 13.5/1.5,
+ * bantuan 11.5–12, eyebrow 10, angka besar 18, tombol utama 42, tombol lain dan target sentuh 40, isian 40 (font tetap 16),
+ * padding kartu 14, sudut kartu 16, padding halaman 14, kepala 52. Isian (input/select/textarea), elemen yang sudah punya
+ * ukuran max-sm:text-* sendiri, dan Papan Status Kamar (ukuran dari rancangannya sendiri) tidak ikut skala huruf.
+ */
+@media (max-width: 639.98px) {
+    /* Hero (judul huruf besar di pita cokelat) dan judul halaman */
+    h1.uppercase:is([class~="text-[24px]"], [class~="text-[28px]"], [class~="text-[30px]"], [class~="max-sm:text-[24px]"], [class~="max-sm:text-[28px]"]) { font-size: 22px; }
+    h1:not(.uppercase):is([class~="text-[20px]"], [class~="text-[22px]"], [class~="text-[24px]"], [class~="text-[26px]"], [class~="text-2xl"]),
+    h1.uppercase:is([class~="text-[20px]"], [class~="text-[22px]"]) { font-size: 18px; line-height: 1.2; }
+
+    /* Judul bagian (h2) 15px; h2 besar yang menjadi judul halaman/panel (kode reservasi) 18px */
+    h2:is([class~="text-[18px]"], [class~="text-[19px]"], [class~="text-[20px]"], [class~="text-lg"], [class~="text-xl"], [class~="max-sm:text-[20px]"], [class~="max-sm:text-[18px]"]),
+    .wt-section-title { font-size: 15px; line-height: 1.25; }
+    h2:is([class~="text-[22px]"], [class~="text-[24px]"], [class~="text-2xl"]):not([class*="max-sm:text-"]) { font-size: 18px; line-height: 1.2; }
+
+    /* Judul kartu (h3–h6) 14px */
+    :is(h3, h4, h5, h6):is([class~="text-[14.5px]"], [class~="text-[15px]"], [class~="text-[16px]"], [class~="text-[17px]"], [class~="text-[18px]"], [class~="text-base"], [class~="text-lg"]):not([class*="max-sm:text-"]) { font-size: 14px; }
+
+    /* Selain judul: angka besar 18px, isi 13.5px, bantuan 11.5–12px, eyebrow 10px */
+    :is([class~="text-[19px]"], [class~="text-[20px]"], [class~="text-[22px]"], [class~="text-[24px]"], [class~="text-xl"], [class~="text-2xl"]):not(h1, h2, h3, h4, h5, h6, input, select, textarea, [class*="max-sm:text-"], .wt-st-kartu *, [data-ringkasan-status] *) { font-size: 18px; line-height: 1.15; }
+    :is([class~="text-[16px]"], [class~="text-[17px]"], [class~="text-base"]):not(h1, h2, h3, h4, h5, h6, input, select, textarea, [class*="max-sm:text-"], .wt-st-kartu *, [data-ringkasan-status] *) { font-size: 14px; }
+    :is([class~="text-[15px]"], [class~="text-[14.5px]"]):is(.font-display, .font-bold, .font-extrabold):not(h1, h2, h3, h4, h5, h6, input, select, textarea, [class*="max-sm:text-"]) { font-size: 14px; }
+    :is([class~="text-[15px]"], [class~="text-[14.5px]"]):not(.font-display, .font-bold, .font-extrabold, h1, h2, h3, h4, h5, h6, input, select, textarea, [class*="max-sm:text-"]),
+    :is([class~="text-[14px]"], [class~="text-sm"]):not(.font-display, h1, h2, h3, h4, h5, h6, input, select, textarea, [class*="max-sm:text-"], .wt-st-kartu *, [data-ringkasan-status] *) { font-size: 13.5px; }
+    [class~="text-sm"]:not(.font-display, h1, h2, h3, h4, h5, h6, input, select, textarea, [class*="max-sm:text-"]) { line-height: 1.5; }
+    [class~="text-[13px]"]:is([class~="text-ink-500"], [class~="text-ink-400"]):not(input, select, textarea, [class*="max-sm:text-"]) { font-size: 12px; }
+    :is([class~="text-[12px]"], [class~="text-[12.5px]"]):is([class~="text-ink-500"], [class~="text-ink-400"]):not(input, select, textarea, [class*="max-sm:text-"], .wt-st-kartu *, [data-ringkasan-status] *),
+    [class~="text-xs"]:not(input, select, textarea, [class*="max-sm:text-"]) { font-size: 11.5px; }
+    [class~="text-xs"]:not(input, select, textarea, [class*="max-sm:text-"]) { line-height: 1.4; }
+    :is([class~="text-[11px]"], [class~="text-[10.5px]"]).uppercase:not([class*="max-sm:text-"]),
+    .wt-tabel-kartu td[data-label]::before { font-size: 10px; }
+
+    /* Kartu: sudut 16px, padding 14px (hanya kotak bersudut kartu) */
+    :is([class~="rounded-[18px]"], [class~="rounded-[20px]"], [class~="rounded-[22px]"]):not([class*="max-sm:rounded"]) { border-radius: 16px; }
+    :is(.wt-card, [class~="rounded-xl"], [class~="rounded-2xl"], [class~="rounded-[16px]"], [class~="rounded-[18px]"], [class~="rounded-[20px]"]):not([class*="max-sm:p"], [class*=" pt-"], [class^="pt-"], [class*=" pb-"], [class^="pb-"], [class*=" py-"], [class^="py-"], [class*=" px-"], [class^="px-"], [class*=" pl-"], [class^="pl-"], [class*=" pr-"], [class^="pr-"]):is([class~="p-4"], [class~="p-5"], [class~="p-[18px]"]) { padding: 14px; }
+    :is(.wt-card, [class~="rounded-xl"], [class~="rounded-2xl"], [class~="rounded-[16px]"], [class~="rounded-[18px]"], [class~="rounded-[20px]"]):not([class*="max-sm:p"], [class*=" pl-"], [class^="pl-"], [class*=" pr-"], [class^="pr-"]):is([class~="px-4"], [class~="px-5"]) { padding-inline: 14px; }
+
+    /* Margin negatif selebar padding halaman/kartu (16px) mengikuti padding 14px, jadi tidak pernah melebihi induknya */
+    :is([class~="-mx-4"], [class~="max-sm:-mx-4"]) { margin-inline: -14px; }
+    [class~="-m-4"] { margin: -14px; }
+    [class~="-mt-4"] { margin-top: -14px; }
+
+    /* Tinggi: tombol utama 42px, isian 40px (font tetap 16px) */
+    .wt-input:not(textarea) { height: 40px; min-height: 40px; }
+    .wt-akun .wt-line-field, .wt-akun [data-panel-daftar] .wt-line-field { height: 42px; }
+    :is(button, a[href], [role="button"]):is([class~="h-12"], [class~="max-md:h-12"], [class~="max-sm:h-12"], [class~="h-[48px]"], [class~="h-[50px]"], [class~="h-[52px]"], [class~="h-[54px]"]):not([class~="w-12"], [class~="w-[48px]"], [class~="w-[50px]"], [class~="w-[52px]"], [class~="w-[54px]"]) { height: 42px; min-height: 42px; }
+}
+/* HP layar sentuh: target sentuh 40px (tombol lain 38–40px), tombol utama 42px; sm ke atas tetap 44px */
+@media (max-width: 639.98px) and (pointer: coarse) {
+    .wt-btn-outline, .wt-btn-sm { min-height: 40px; }
+    .wt-btn-primary { min-height: 42px; }
+    :is(button, a[href], [role="button"]):is(.h-8, .h-9, .h-10):not(.w-8, .w-9, .w-10) { min-height: 40px; }
+    :is([role="tablist"], .wt-geser) > :is(button, a) { min-height: 40px; }
+    .wt-sentuh { min-height: 40px; min-width: 40px; }
+    [class~="pointer-coarse:min-h-11"] { min-height: 40px; }
+    :is(button, a[href], [role="button"])[class~="h-11"]:not([class~="w-11"]) { height: 40px; }
+    :is(button, a[href], [role="button"])[class~="min-h-11"] { min-height: 40px; }
+}
+
+/* Panel "Pesanan Anda" Resto (wt-panel-kecil) di HP: huruf satu tingkat lebih kecil dari skala HP umum (permintaan pemilik).
+   Di akhir berkas dan kelas ganda (spesifisitas) supaya menang atas token ukuran HP di atas; elemen ber-max-sm:text-* tidak terkena. */
+@media (max-width: 639.98px) {
+    .wt-panel-kecil.wt-panel-kecil [class~="text-[19px]"]:not(input, select, textarea) { font-size: 17px; }
+    .wt-panel-kecil.wt-panel-kecil [class~="text-[15px]"]:not(input, select, textarea) { font-size: 13.5px; }
+    .wt-panel-kecil.wt-panel-kecil [class~="text-[14px]"]:not(input, select, textarea) { font-size: 13px; }
+    .wt-panel-kecil.wt-panel-kecil [class~="text-[13.5px]"]:not(input, select, textarea) { font-size: 12.5px; }
+    .wt-panel-kecil.wt-panel-kecil :is([class~="text-[13px]"], [class~="text-[12.5px]"]):not(input, select, textarea) { font-size: 12px; }
+    .wt-panel-kecil.wt-panel-kecil :is([class~="text-[12px]"], [class~="text-xs"]):not(input, select, textarea) { font-size: 11.5px; }
+    .wt-panel-kecil.wt-panel-kecil [class~="text-[11.5px]"]:not(input, select, textarea) { font-size: 11px; }
+}
+
+/*
+ * Huruf ringkas (wt-teks-ringkas, permintaan pemilik): form Pesan kamar, status reservasi, Pesanan saya, status makanan,
+ * status laundry, dan pesanan aula sekitar 10% lebih kecil, termasuk komponen di dalamnya. Modal yang di-teleport ke body diberi kelas yang
+ * sama lewat pemanggilnya; dua modal kebijakan (id khusus halaman ini) disebut lewat id-nya. Isian (input/select/textarea)
+ * tidak ikut, supaya ukuran ketik tetap dan HP tidak memperbesar halaman. Di luar @layer sehingga menang atas utilitas;
+ * cakupan :where() (spesifisitas 0) supaya di HP skala HP terpusat di atas tetap berlaku lebih dulu, lalu diturunkan
+ * sekitar 10% oleh blok HP di bawah.
+ */
+:where(.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(
+    [class~="text-[11px]"]):not(input, select, textarea) { font-size: 10px; }
+:where(.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(
+    [class~="text-xs"], [class~="text-[12px]"]):not(input, select, textarea) { font-size: 11px; }
+:where(.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(
+    [class~="text-[13px]"]):not(input, select, textarea) { font-size: 12px; }
+:where(.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(
+    [class~="text-sm"]):not(input, select, textarea) { font-size: 13px; }
+:where(.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(
+    [class~="text-[15px]"]):not(input, select, textarea) { font-size: 14px; }
+:where(.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(
+    [class~="text-base"], [class~="text-[16px]"]):not(input, select, textarea) { font-size: 14.5px; }
+:where(.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(
+    [class~="text-[17px]"]):not(input, select, textarea) { font-size: 15.5px; }
+:where(.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(
+    [class~="text-lg"]):not(input, select, textarea) { font-size: 16px; }
+:where(.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(
+    [class~="text-xl"], [class~="text-[20px]"]):not(input, select, textarea) { font-size: 18px; }
+:where(.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(
+    [class~="text-2xl"]):not(input, select, textarea) { font-size: 22px; }
+:where(.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(
+    [class~="text-[26px]"]):not(input, select, textarea) { font-size: 23.5px; }
+:where(.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(
+    [class~="text-[30px]"]):not(input, select, textarea) { font-size: 27px; }
+/* Ukuran tambahan untuk Pesanan saya, status makanan/laundry, dan pesanan aula (sekitar 10%, dibulatkan 0,5px) */
+:where(.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(
+    [class~="text-[10px]"]):not(input, select, textarea) { font-size: 9.5px; }
+:where(.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(
+    [class~="text-[12.5px]"]):not(input, select, textarea) { font-size: 11.5px; }
+:where(.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(
+    [class~="text-[13.5px]"]):not(input, select, textarea) { font-size: 12.5px; }
+/* Teks tanpa kelas ukuran mewarisi ukuran body (15px): 13.5px di dalam cakupan. Isian yang mewarisi tetap 15px; di lapisan base
+   supaya kelas isian (wt-input 14px) dan utilitas text-* pada isian tetap berlaku seperti sebelumnya. */
+@layer base {
+    .wt-teks-ringkas { font-size: 13.5px; }
+    .wt-teks-ringkas :is(input, select, textarea) { font-size: 15px; }
+}
+/* Varian sm: (media query sama dengan Tailwind, 40rem); sesudah kelas dasar supaya tetap menang di sm ke atas */
+@media (min-width: 40rem) {
+    :where(.wt-teks-ringkas) [class~="sm:text-[9px]"]:not(input, select, textarea) { font-size: 9px; }
+    :where(.wt-teks-ringkas) [class~="sm:text-[12px]"]:not(input, select, textarea) { font-size: 11px; }
+    :where(.wt-teks-ringkas) [class~="sm:text-[24px]"]:not(input, select, textarea) { font-size: 21.5px; }
+    :where(.wt-teks-ringkas) [class~="sm:text-[26px]"]:not(input, select, textarea) { font-size: 23.5px; }
+    :where(.wt-teks-ringkas) [class~="sm:text-[27px]"]:not(input, select, textarea) { font-size: 24px; }
+    :where(.wt-teks-ringkas) [class~="sm:text-[28px]"]:not(input, select, textarea) { font-size: 25px; }
+    :where(.wt-teks-ringkas) [class~="sm:text-[32px]"]:not(input, select, textarea) { font-size: 29px; }
+    :where(.wt-teks-ringkas) [class~="sm:text-[11px]"]:not(input, select, textarea) { font-size: 10px; }
+    :where(.wt-teks-ringkas) [class~="sm:text-xs"]:not(input, select, textarea) { font-size: 11px; }
+    :where(.wt-teks-ringkas) [class~="sm:text-[13px]"]:not(input, select, textarea) { font-size: 12px; }
+    :where(.wt-teks-ringkas) [class~="sm:text-base"]:not(input, select, textarea) { font-size: 14.5px; }
+    :where(.wt-teks-ringkas) [class~="sm:text-2xl"]:not(input, select, textarea) { font-size: 21.5px; }
+}
+/* HP (< 640px): elemen yang terkena skala HP terpusat diturunkan sekitar 10% dari nilai skala itu (pemilih sama dengan
+   blok "Skala HP tahap 2", cakupan kelas ganda/id supaya menang); elemen lain memakai aturan dasar di atas. */
+@media (max-width: 639.98px) {
+    :is(.wt-teks-ringkas.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) h1.uppercase:is([class~="text-[24px]"], [class~="text-[28px]"], [class~="text-[30px]"], [class~="max-sm:text-[24px]"], [class~="max-sm:text-[28px]"]) { font-size: 20px; }
+    :is(.wt-teks-ringkas.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(h1:not(.uppercase):is([class~="text-[20px]"], [class~="text-[22px]"], [class~="text-[24px]"], [class~="text-[26px]"], [class~="text-2xl"]), h1.uppercase:is([class~="text-[20px]"], [class~="text-[22px]"])) { font-size: 16px; }
+    :is(.wt-teks-ringkas.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) h2:is([class~="text-[18px]"], [class~="text-[19px]"], [class~="text-[20px]"], [class~="text-lg"], [class~="text-xl"], [class~="max-sm:text-[20px]"], [class~="max-sm:text-[18px]"]) { font-size: 13.5px; }
+    :is(.wt-teks-ringkas.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) h2:is([class~="text-[22px]"], [class~="text-[24px]"], [class~="text-2xl"]):not([class*="max-sm:text-"]) { font-size: 16px; }
+    :is(.wt-teks-ringkas.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is(h3, h4, h5, h6):is([class~="text-[14.5px]"], [class~="text-[15px]"], [class~="text-[16px]"], [class~="text-[17px]"], [class~="text-[18px]"], [class~="text-base"], [class~="text-lg"]):not([class*="max-sm:text-"]) { font-size: 12.5px; }
+    :is(.wt-teks-ringkas.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is([class~="text-[19px]"], [class~="text-[20px]"], [class~="text-[22px]"], [class~="text-[24px]"], [class~="text-xl"], [class~="text-2xl"]):not(h1, h2, h3, h4, h5, h6, input, select, textarea, [class*="max-sm:text-"], .wt-st-kartu *, [data-ringkasan-status] *) { font-size: 16px; }
+    :is(.wt-teks-ringkas.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is([class~="text-[16px]"], [class~="text-[17px]"], [class~="text-base"]):not(h1, h2, h3, h4, h5, h6, input, select, textarea, [class*="max-sm:text-"], .wt-st-kartu *, [data-ringkasan-status] *) { font-size: 12.5px; }
+    :is(.wt-teks-ringkas.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is([class~="text-[15px]"], [class~="text-[14.5px]"]):is(.font-display, .font-bold, .font-extrabold):not(h1, h2, h3, h4, h5, h6, input, select, textarea, [class*="max-sm:text-"]) { font-size: 12.5px; }
+    :is(.wt-teks-ringkas.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is([class~="text-[15px]"], [class~="text-[14.5px]"]):not(.font-display, .font-bold, .font-extrabold, h1, h2, h3, h4, h5, h6, input, select, textarea, [class*="max-sm:text-"]),
+    :is(.wt-teks-ringkas.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is([class~="text-[14px]"], [class~="text-sm"]):not(.font-display, h1, h2, h3, h4, h5, h6, input, select, textarea, [class*="max-sm:text-"], .wt-st-kartu *, [data-ringkasan-status] *) { font-size: 12px; }
+    :is(.wt-teks-ringkas.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) [class~="text-[13px]"]:is([class~="text-ink-500"], [class~="text-ink-400"]):not(input, select, textarea, [class*="max-sm:text-"]) { font-size: 11px; }
+    :is(.wt-teks-ringkas.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) :is([class~="text-[12px]"], [class~="text-[12.5px]"]):is([class~="text-ink-500"], [class~="text-ink-400"]):not(input, select, textarea, [class*="max-sm:text-"], .wt-st-kartu *, [data-ringkasan-status] *),
+    :is(.wt-teks-ringkas.wt-teks-ringkas, #pesan-menginap-kebijakan-dialog, #status-menginap-kebijakan-dialog) [class~="text-xs"]:not(input, select, textarea, [class*="max-sm:text-"]) { font-size: 10.5px; }
+}
+
+/*
+ * Huruf ringkas khusus HP (wt-teks-ringkas-hp, permintaan pemilik): halaman Cek pesanan, termasuk kartu hasil pengajuan aula
+ * (x-tamu.kartu-pesanan; di Pesanan saya tanpa pembungkus ini, jadi tidak berubah), sekitar 10% lebih kecil di bawah sm.
+ * Laptop/tablet tidak berubah. Kelas ganda supaya menang atas skala HP terpusat di atas; isian tidak ikut.
+ * text-[24px] (judul) dan text-[15px] sudah diturunkan skala HP (18 dan 14/13.5px), jadi diturunkan dari situ:
+ * 16px dan 12.5px, sama dengan angka HP di blok wt-teks-ringkas.
+ */
+@media (width < 40rem) {
+    .wt-teks-ringkas-hp.wt-teks-ringkas-hp [class~="text-[24px]"]:not(input, select, textarea) { font-size: 16px; }
+    .wt-teks-ringkas-hp.wt-teks-ringkas-hp [class~="text-[15px]"]:not(input, select, textarea) { font-size: 12.5px; }
+    .wt-teks-ringkas-hp.wt-teks-ringkas-hp [class~="text-sm"]:not(input, select, textarea) { font-size: 13px; }
+    .wt-teks-ringkas-hp.wt-teks-ringkas-hp [class~="text-[13px]"]:not(input, select, textarea) { font-size: 12px; }
+    .wt-teks-ringkas-hp.wt-teks-ringkas-hp :is([class~="text-xs"], [class~="text-[12px]"]):not(input, select, textarea) { font-size: 11px; }
+    .wt-teks-ringkas-hp.wt-teks-ringkas-hp [class~="text-[11px]"]:not(input, select, textarea) { font-size: 10px; }
+    .wt-teks-ringkas-hp.wt-teks-ringkas-hp [class~="text-[10px]"]:not(input, select, textarea) { font-size: 9.5px; }
+    .wt-teks-ringkas-hp.wt-teks-ringkas-hp .wt-field-label { font-size: 10px; }
+}
+
+/*
+ * Jendela "Lengkapi pendaftaran" (daftar dengan Google, auth/google-lengkapi) di bawah 760px, saat panel kiri cokelat
+ * tersembunyi: isian berbingkai terang (pola .wt-akun .wt-line-field, warna terang), Email readonly (data-readonly) berlatar
+ * krem, label berjarak 6px. Di luar @layer sehingga menang atas h-10 dan garis bawah .wt-line-field; 760px ke atas tidak berubah.
+ */
+@media (width < 760px) {
+    .wt-lengkapi .wt-line-field {
+        height: 44px; padding: 0 12px; gap: 10px; border: 1px solid #E5DACB; border-radius: 10px; background: #fff;
+        transition: border-color 150ms var(--ease-wt), box-shadow 150ms var(--ease-wt);
+    }
+    .wt-lengkapi .wt-line-field:focus-within { border-color: var(--color-clay-500); box-shadow: 0 0 0 3px rgba(181, 113, 74, .16); }
+    .wt-lengkapi .wt-line-field.is-invalid { border-color: var(--color-status-dirty); }
+    .wt-lengkapi .wt-line-field[data-readonly] { background: #F4EEE3; }
+    /* Isi otomatis browser: tutup dengan warna kotaknya, bukan krem kartu */
+    .wt-lengkapi .wt-line-field input:-webkit-autofill { box-shadow: 0 0 0 1000px #fff inset; }
+    .wt-lengkapi .wt-field-label { display: block; margin-bottom: 6px; }
+    /* Judul 20px (max-[759px]:text-[20px]); skala HP terpusat (< 640px) menurunkan h1 22px menjadi 18px, jadi dikunci di sini */
+    .wt-lengkapi h1[class~="max-[759px]:text-[20px]"] { font-size: 20px; }
 }

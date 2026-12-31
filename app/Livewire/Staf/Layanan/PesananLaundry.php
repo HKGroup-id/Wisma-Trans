@@ -29,14 +29,21 @@ class PesananLaundry extends Component
 {
     use DengarDenyut;
 
-    /** aktif | selesai | batal */
+    /** aktif | selesai (tautan lama ?tab=batal menjadi tab selesai dengan status batal) */
     #[Url(except: 'aktif')]
     public string $tab = 'aktif';
+
+    /** Saringan tab Selesai: '' = semua (diserahkan dan dibatalkan), selesai = diserahkan, batal = dibatalkan */
+    #[Url(except: '')]
+    public string $status = '';
+
+    /** Status pesanan per saringan tab Selesai */
+    private const STATUS_SELESAI = ['' => ['delivered', 'cancelled'], 'selesai' => ['delivered'], 'batal' => ['cancelled']];
 
     #[Url(except: '')]
     public string $cari = '';
 
-    /** Tanggal masuk (Y-m-d) untuk tab Selesai dan Dibatalkan; kosong = semua tanggal */
+    /** Tanggal masuk (Y-m-d) untuk tab Selesai; kosong = semua tanggal */
     #[Url(except: '')]
     public string $tanggal = '';
 
@@ -71,13 +78,37 @@ class PesananLaundry extends Component
     public function mount(): void
     {
         Gate::authorize('view-laundry');
+        $this->rapikanTab();
     }
 
-    /** Papan Aktif selalu menampilkan semua cucian yang belum selesai, jadi saringan tanggal dilepas. */
+    /** Papan Aktif selalu menampilkan semua cucian yang belum selesai, jadi saringan tanggal dan status dilepas. */
     public function updatedTab(): void
     {
+        $this->rapikanTab();
         if ($this->tab === 'aktif') {
             $this->tanggal = '';
+            $this->status = '';
+        }
+    }
+
+    public function updatedStatus(): void
+    {
+        if (! array_key_exists($this->status, self::STATUS_SELESAI)) {
+            $this->status = '';
+        }
+    }
+
+    /** Tab tinggal aktif dan selesai: tab lama batal menjadi selesai dengan status batal, nilai lain kembali ke aktif. */
+    private function rapikanTab(): void
+    {
+        if ($this->tab === 'batal') {
+            $this->tab = 'selesai';
+            $this->status = 'batal';
+        } elseif (! in_array($this->tab, ['aktif', 'selesai'], true)) {
+            $this->tab = 'aktif';
+        }
+        if (! array_key_exists($this->status, self::STATUS_SELESAI)) {
+            $this->status = '';
         }
     }
 
@@ -243,14 +274,16 @@ class PesananLaundry extends Component
     {
         $kata = trim($this->cari);
         $tanggal = $this->tab !== 'aktif' && strtotime($this->tanggal) !== false ? Carbon::parse($this->tanggal)->toDateString() : null;
-        $status = ['aktif' => ['pending', 'in_progress', 'ready'], 'selesai' => ['delivered'], 'batal' => ['cancelled']][$this->tab] ?? ['pending', 'in_progress', 'ready'];
-        $daftar = $this->pesanan()
-            ->with(['items.service', 'invoice.payments', 'customer', 'reservationRoom.room'])
-            ->whereIn('status', $status)
+        $status = $this->tab === 'selesai' ? (self::STATUS_SELESAI[$this->status] ?? self::STATUS_SELESAI['']) : ['pending', 'in_progress', 'ready'];
+        // Saringan cari dan tanggal yang sama untuk daftar dan jumlah per status tab Selesai
+        $saring = fn ($q) => $q
             ->when($tanggal, fn ($q) => $q->whereDate('order_date', $tanggal))
             ->when($kata !== '', fn ($q) => $q->where(fn ($q) => $q->where('order_code', 'like', "%{$kata}%")
                 ->orWhereHas('customer', fn ($c) => $c->where('full_name', 'like', "%{$kata}%"))
-                ->orWhereHas('reservationRoom.room', fn ($r) => $r->where('room_number', $kata))))
+                ->orWhereHas('reservationRoom.room', fn ($r) => $r->where('room_number', $kata))));
+        $daftar = $saring($this->pesanan()
+            ->with(['items.service', 'invoice.payments', 'customer', 'reservationRoom.room'])
+            ->whereIn('status', $status))
             ->orderBy($this->tab === 'aktif' ? 'order_date' : 'updated_at', $this->tab === 'aktif' ? 'asc' : 'desc')
             ->limit(100)->get();
         if ($this->tab === 'aktif') {
@@ -265,6 +298,9 @@ class PesananLaundry extends Component
             'jumlah' => $this->pesanan()->whereIn('status', ['pending', 'in_progress', 'ready'])->selectRaw('status, COUNT(*) n')->groupBy('status')->pluck('n', 'status')
                 ->put('delivered', $this->pesanan()->where('status', 'delivered')->whereDate('updated_at', today())->count()),
             'o' => $o,
+            'jumlahSelesai' => $this->tab === 'selesai'
+                ? collect(self::STATUS_SELESAI)->map(fn ($s) => $saring($this->pesanan()->whereIn('status', $s))->count())->all()
+                : ['' => 0, 'selesai' => 0, 'batal' => 0],
             'tanggalDipilih' => $tanggal ? Carbon::parse($tanggal) : null,
             'bolehKelola' => Gate::allows('manage-laundry'),
             'waUlang' => $o ? WhatsAppService::tautan($o->customer?->phone, app(NotifikasiLayanan::class)->teksLaundry($o)) : null,

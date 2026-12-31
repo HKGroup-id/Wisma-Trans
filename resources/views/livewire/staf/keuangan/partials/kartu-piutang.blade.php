@@ -12,7 +12,7 @@
         <{{ $bacaSaja ? 'div' : 'a' }} @unless ($bacaSaja) href="{{ route('staf.keuangan.piutang') }}" @endunless class="wt-card relative overflow-hidden px-5 py-4 text-ink-900 shadow-wt-xs {{ $bacaSaja ? '' : 'hover:border-cream-400 hover:text-ink-900 hover:no-underline' }}">
             <span class="absolute inset-y-0 left-0 w-1" style="background-color: {{ $warna }}"></span>
             <div class="text-[11px] font-semibold uppercase tracking-widest text-ink-500">{{ $label }}</div>
-            <div class="mt-1.5 font-display text-[24px] font-extrabold leading-none tabular-nums">{{ $nilai }}</div>
+            <div class="mt-1.5 font-display text-[20px] sm:text-[24px] font-extrabold leading-none tabular-nums">{{ $nilai }}</div>
             <div class="mt-2 truncate text-[12px] text-ink-500">{{ $ket }}</div>
         </{{ $bacaSaja ? 'div' : 'a' }}>
     @endforeach

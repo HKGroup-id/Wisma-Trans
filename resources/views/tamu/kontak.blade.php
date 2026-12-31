@@ -64,7 +64,7 @@
         <section class="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-14" aria-labelledby="judul-kontak" data-atas-kontak>
             <div class="min-w-0">
                 <div class="{{ $alis }}"><span class="h-px w-7 flex-none bg-clay-500" aria-hidden="true"></span>Kontak</div>
-                <h1 id="judul-kontak" class="mb-0 mt-4 font-display text-[29px] font-extrabold leading-[1.08] tracking-[-.01em] text-ink-900 sm:text-[48px] lg:text-[52px]">
+                <h1 id="judul-kontak" class="mb-0 mt-4 font-display text-[24px] font-extrabold leading-[1.15] tracking-[-.01em] text-ink-900 sm:text-[48px] sm:leading-[1.08] lg:text-[52px]">
                     Butuh bantuan?<br><span class="text-clay-500">Chat saja kami.</span>
                 </h1>
                 <p class="mb-0 mt-5 max-w-[520px] text-[15px] leading-relaxed text-ink-500 sm:text-base">Pilih topik pertanyaan di <span class="hidden lg:inline">samping</span><span class="lg:hidden">bawah</span>, pesan pembukanya langsung terisi di WhatsApp. Resepsionis kami siap membalas 24 jam.</p>
@@ -146,12 +146,7 @@
                 @if (filled($alamatSatuBaris))
                     <iframe title="Peta lokasi Wisma Trans" src="https://www.google.com/maps?q={{ rawurlencode('Wisma Trans, '.$alamatSatuBaris) }}&output=embed"
                             class="absolute inset-0 block h-full w-full border-0" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
-                    @if (filled($wisma['maps'] ?? null))
-                        <a href="{{ $wisma['maps'] }}" target="_blank" rel="noopener" data-buka-maps
-                           class="absolute right-3 top-3 z-[1] inline-flex h-[30px] items-center rounded-full bg-[rgba(255,253,246,.95)] px-3 text-xs font-semibold text-brown-950 shadow-[0_4px_10px_rgba(0,0,0,.12)] before:absolute before:-inset-[7px] before:content-[''] hover:bg-[#FFFDF6] hover:text-brown-950 hover:no-underline md:hidden {{ $fokus }}">
-                            Buka di Maps <span aria-hidden="true" class="ml-1">↗</span>
-                        </a>
-                    @endif
+                    {{-- Tanpa pil "Buka di Maps" sendiri: peta Google sudah punya tautan "Maps" di kiri atas, dan "Petunjuk arah" ada di kartu. --}}
                 @else
                     <div class="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#EDE5D6]" data-peta-pengganti>
                         <span class="flex h-12 w-12 items-center justify-center rounded-full bg-[#B5714A] text-[#FFFDF6] shadow-[0_6px_14px_rgba(181,113,74,.35)]" aria-hidden="true"><x-tamu.ikon nama="pin" ukuran="22" /></span>
@@ -187,7 +182,7 @@
             <div class="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
                 <div>
                     <div class="{{ $alis }}"><span class="h-px w-7 flex-none bg-clay-500" aria-hidden="true"></span>Tanya jawab</div>
-                    <h2 id="judul-tanya" class="mb-0 mt-2 font-display text-[26px] font-extrabold leading-tight text-ink-900 sm:text-[32px]">Pertanyaan yang sering ditanyakan</h2>
+                    <h2 id="judul-tanya" class="mb-0 mt-2 font-display text-[20px] font-extrabold leading-tight text-ink-900 sm:text-[32px]">Pertanyaan yang sering ditanyakan</h2>
                 </div>
                 <div class="relative w-full lg:w-[380px]">
                     <label for="cari-tanya" class="sr-only">Cari pertanyaan</label>
@@ -219,7 +214,7 @@
                                 <span class="flex-none pt-0.5 font-display text-[13px] font-extrabold tabular-nums text-sand-300 max-sm:text-clay-500" x-text="nomor({{ $i + 1 }}, {{ $nomorTanya[$i] }})" data-nomor-tanya>{{ str_pad($i + 1, 2, '0', STR_PAD_LEFT) }}</span>
                                 <span class="min-w-0 flex-1">
                                     <span class="block text-[15px] font-semibold leading-snug text-ink-900">{{ $q }}</span>
-                                    <span class="mt-2 block font-display text-[10.5px] font-semibold uppercase tracking-[.18em] text-clay-600 sm:text-[10px]" data-label-kategori>{{ $kat }}</span>
+                                    <span class="mt-2 block font-display text-[10px] font-semibold uppercase tracking-[.18em] text-clay-600" data-label-kategori>{{ $kat }}</span>
                                 </span>
                                 <span class="flex h-8 w-8 flex-none items-center justify-center rounded-full border border-cream-400 text-brown-800 transition-colors group-data-[buka]:border-clay-500 group-data-[buka]:bg-clay-500 group-data-[buka]:text-cream-50" aria-hidden="true">
                                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/><path d="M12 5v14" x-show="buka !== {{ $i }}" @if ($i === 0) style="display: none" @endif/></svg>
@@ -244,7 +239,7 @@
         {{-- 4. Pintasan: pita cokelat gelap --}}
         <section class="grid overflow-hidden rounded-2xl bg-brown-900 sm:rounded-3xl text-cream-50 lg:grid-cols-[1.15fr_repeat(4,minmax(0,1fr))]" aria-labelledby="judul-pintasan" data-pintasan-kontak>
             <div class="p-5 sm:px-8 sm:pb-2 sm:pt-7 lg:py-8">
-                <h2 id="judul-pintasan" class="m-0 font-display text-[22px] font-extrabold leading-tight">Mau langsung urus sendiri?</h2>
+                <h2 id="judul-pintasan" class="m-0 font-display text-[20px] font-extrabold leading-tight sm:text-[22px]">Mau langsung urus sendiri?</h2>
                 <p class="m-0 mt-1.5 text-[13px] text-[rgba(242,235,220,.7)]">Pintasan ke halaman lain</p>
             </div>
             <ul class="m-0 grid list-none grid-cols-2 p-0 lg:col-span-4 lg:grid-cols-4">

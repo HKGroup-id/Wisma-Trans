@@ -18,7 +18,7 @@
         <section class="grid items-center gap-6 sm:gap-10 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:gap-10 lg:pb-12" aria-labelledby="judul-laundry" data-atas-laundry>
             <div class="min-w-0">
                 <div class="{{ $alis }}"><span class="h-px w-7 flex-none bg-clay-500" aria-hidden="true"></span>Laundry kiloan</div>
-                <h1 id="judul-laundry" class="mb-0 mt-4 font-display text-[27px] font-extrabold leading-[1.08] tracking-[-.01em] text-brown-900 sm:text-[46px] lg:text-[38px] xl:text-[44px]">
+                <h1 id="judul-laundry" class="mb-0 mt-4 font-display text-[24px] font-extrabold leading-[1.15] tracking-[-.01em] text-brown-900 sm:text-[46px] sm:leading-[1.08] lg:text-[38px] xl:text-[44px]">
                     Cucian bersih dan rapi,<br><span class="text-clay-500">besok sudah kembali.</span>
                 </h1>
                 <p class="mb-0 mt-4 max-w-[560px] text-[14px] leading-relaxed text-ink-500 sm:mt-5 sm:text-base">Cuci, kering, dan setrika. Tamu menginap cukup memesan dari kamar, dan tagihannya bisa digabung ke tagihan kamar. Tamu dari luar bisa mengantar cucian ke resepsionis.</p>
@@ -96,7 +96,7 @@
                             <div class="mt-4 border-t border-dashed border-cream-400" aria-hidden="true"></div>
                             <div class="mt-4 flex items-end justify-between gap-3" aria-live="polite">
                                 <span class="pb-1 font-display text-[11px] font-bold uppercase tracking-[.18em] text-ink-900">Perkiraan</span>
-                                <span class="font-display text-[28px] font-extrabold leading-none tabular-nums text-clay-500 sm:text-[32px] lg:text-[28px] xl:text-[30px]" x-text="rp(ditagih * harga)" data-total-perkiraan>{{ $rp($minKg * $harga) }}</span>
+                                <span class="font-display text-[20px] font-extrabold leading-none tabular-nums text-clay-500 sm:text-[32px] lg:text-[28px] xl:text-[30px]" x-text="rp(ditagih * harga)" data-total-perkiraan>{{ $rp($minKg * $harga) }}</span>
                             </div>
                             <p class="mb-0 mt-2.5 text-[11px] leading-relaxed text-ink-500">Berat minimal {{ $kg($minKg) }}. Cucian di bawah {{ $kg($minKg) }} tetap dihitung {{ $kg($minKg) }}. Total akhir mengikuti hasil timbang di wisma.</p>
                             <a href="{{ route('laundry.pesan') }}" class="wt-btn-primary mt-4 h-11 w-full text-[13px] tracking-[.18em] sm:text-xs" x-text="'Pesan ' + kg(berat)">Pesan {{ $kg($minKg) }}</a>
@@ -110,7 +110,7 @@
         {{-- Cara pesan: dua jalur (tamu menginap dan tamu luar) --}}
         <section aria-labelledby="judul-cara-pesan" data-cara-pesan x-data="{ jalur: 'menginap' }">
             <div class="{{ $alis }}"><span class="h-px w-7 flex-none bg-clay-500" aria-hidden="true"></span>Cara pesan</div>
-            <h2 id="judul-cara-pesan" class="mb-0 mt-2 font-display text-[26px] font-extrabold leading-tight text-brown-900 sm:text-[30px]">Pilih sesuai keadaan Anda</h2>
+            <h2 id="judul-cara-pesan" class="mb-0 mt-2 font-display text-[20px] font-extrabold leading-tight text-brown-900 sm:text-[30px]">Pilih sesuai keadaan Anda</h2>
             {{-- < md: tombol pilihan dua segmen, hanya kartu jalur yang dipilih tampil; md ke atas kedua kartu berdampingan --}}
             @php $daftarJalur = [InfoLaundry::JALUR_MENGINAP, InfoLaundry::JALUR_LUAR]; @endphp
             <div class="mt-5 flex gap-1 rounded-xl bg-cream-200 p-1 md:hidden" role="tablist" aria-label="Pilih keadaan Anda">
@@ -141,7 +141,7 @@
                                 @endif
                             </span>
                             <div class="min-w-0">
-                                <h3 class="m-0 font-display text-[19px] font-bold leading-tight sm:text-[21px]">{{ $jalur['judul'] }}</h3>
+                                <h3 class="m-0 font-display text-[16px] font-bold leading-tight sm:text-[21px]">{{ $jalur['judul'] }}</h3>
                                 <p @class(['mb-0 mt-1 text-[13px]', 'text-[rgba(242,235,220,.72)]' => $gelap, 'text-ink-500' => ! $gelap])>{{ $jalur['sub'] }}</p>
                             </div>
                         </div>
@@ -222,7 +222,7 @@
         <section class="grid gap-5 sm:gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:gap-14" x-data="{ buka: 0 }" aria-labelledby="judul-tanya-laundry" data-tanya-laundry>
             <div>
                 <div class="{{ $alis }}"><span class="h-px w-7 flex-none bg-clay-500" aria-hidden="true"></span>Tanya jawab</div>
-                <h2 id="judul-tanya-laundry" class="mb-0 mt-2 font-display text-[26px] font-extrabold leading-tight text-brown-900 sm:text-[30px]">Masih ada pertanyaan?</h2>
+                <h2 id="judul-tanya-laundry" class="mb-0 mt-2 font-display text-[20px] font-extrabold leading-tight text-brown-900 sm:text-[30px]">Masih ada pertanyaan?</h2>
                 <p class="mb-0 mt-2 max-w-[360px] text-[14px] leading-relaxed text-ink-500 sm:mt-4 sm:text-[15px]">Ragu dengan pakaian Anda atau butuh layanan kilat? Tanyakan langsung ke resepsionis.</p>
                 <a href="{{ $tanyaWa }}" target="_blank" rel="noopener" class="mt-3 inline-flex items-center gap-2.5 pointer-coarse:min-h-11 text-[15px] font-semibold text-clay-600 hover:text-clay-500 sm:mt-5">
                     <x-tamu.ikon nama="whatsapp" ukuran="20" />Tanya lewat WhatsApp →

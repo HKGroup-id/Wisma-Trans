@@ -20,7 +20,7 @@
     $namaMetode = collect(PembayaranMidtrans::METODE)->map(fn ($m) => $m[0])->all();
 @endphp
 
-<div class="wt-container animate-wt-masuk max-w-[1188px] py-8 sm:py-10">
+<div class="wt-teks-ringkas wt-container animate-wt-masuk max-w-[1188px] py-8 sm:py-10">
     <a href="{{ $urlKembali }}" class="mb-4 inline-flex items-center gap-1.5 pointer-coarse:min-h-11 text-[13px] text-ink-500 hover:text-clay-600">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Ubah pilihan kamar
     </a>
@@ -240,7 +240,7 @@
             </div>
 
             {{-- Modal: kartu Detail menginap lengkap dan rincian harga (harga kamar, extra bed, sarapan tambahan) --}}
-            <x-modal-tamu id="pesan-detail" judul="Detail menginap" data-modal-detail>
+            <x-modal-tamu id="pesan-detail" judul="Detail menginap" class="wt-teks-ringkas" data-modal-detail>
                 <x-detail-menginap :kelompok="$detail" :masuk="$cari->masuk" :keluar="$cari->keluar" sarapan-pilih id="pesan-menginap" />
                 <dl class="m-0 mt-5 flex flex-col gap-2 border-t border-cream-300 pt-4 text-sm" data-rincian-harga>
                     @foreach ($kelompok as $g)

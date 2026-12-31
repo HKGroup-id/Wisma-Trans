@@ -20,7 +20,7 @@
         <header class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3" data-kepala-dashboard>
             <div class="min-w-0">
                 <h2 class="m-0 font-sans text-[26px] font-semibold normal-case leading-tight tracking-normal text-ink-900">{{ $salam }}, {{ Str::before($user->name, ' ') }}</h2>
-                <div class="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-ink-500">
+                <div class="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] sm:text-[13px] text-ink-500">
                     @foreach ($peran as $p)
                         <span class="rounded-full bg-cream-200 px-2.5 py-0.5 text-[12px] font-medium text-ink-900" data-peran>{{ $p }}</span>
                     @endforeach
@@ -200,7 +200,7 @@
                         </p>
                     @endif
                 @else
-                    <p class="m-0 mt-2 text-[13px] text-ink-500">Tidak ada jadwal hari ini.</p>
+                    <p class="m-0 mt-2 text-[12px] sm:text-[13px] text-ink-500">Tidak ada jadwal hari ini.</p>
                 @endif
             </section>
 
@@ -220,7 +220,7 @@
                             @endforeach
                         </ul>
                     @else
-                        <p class="m-0 mt-2 text-[13px] text-ink-500">Belum ada aktivitas.</p>
+                        <p class="m-0 mt-2 text-[12px] sm:text-[13px] text-ink-500">Belum ada aktivitas.</p>
                     @endif
                 </section>
             @endif

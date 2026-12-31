@@ -131,7 +131,7 @@
 {{-- Model F2: kepala dan bingkai cokelat satu warna dengan sidebar (brown-800); isi halaman di panel krem bersudut bulat --}}
 <div class="wt-konten flex min-h-dvh min-w-0 flex-col bg-brown-800" :class="ciut && 'is-ciut'">
     {{-- Kepala: tombol menu, judul (HP: grup + judul; sm ke atas: jejak Panel / Grup / Induk + judul), tanggal, dan akun --}}
-    <header class="sticky top-0 z-40 flex h-16 items-center gap-2 bg-brown-800 px-3 sm:gap-4 sm:px-6">
+    <header class="sticky top-0 z-40 flex h-[52px] items-center sm:h-16 gap-2 bg-brown-800 px-3 sm:gap-4 sm:px-6">
         {{-- 1024px ke atas: ciutkan/lebarkan sidebar; di bawahnya: buka laci menu (off-canvas) --}}
         <button type="button" @click="window.innerWidth >= 1024 ? ubahCiut() : (laci = !laci)"
                 :aria-label="window.innerWidth >= 1024 ? (ciut ? 'Lebarkan sidebar' : 'Ciutkan sidebar') : (laci ? 'Tutup menu' : 'Buka menu')" :aria-expanded="window.innerWidth >= 1024 ? !ciut : laci"
@@ -186,7 +186,7 @@
                 <x-staf.ikon nama="panah" ukuran="14" class="hidden flex-none text-[rgba(242,235,220,.65)] transition-transform sm:block" ::class="akun && 'rotate-180'" />
             </button>
             {{-- HP: area di bawah kepala diredupkan selama menu terbuka; ketuk untuk menutup (sm ke atas tanpa lapisan) --}}
-            <div x-show="akun" x-cloak @click="akun = false" class="fixed inset-x-0 bottom-0 top-16 z-40 bg-[rgba(30,22,17,.18)] sm:hidden"
+            <div x-show="akun" x-cloak @click="akun = false" class="fixed inset-x-0 bottom-0 top-[52px] z-40 bg-[rgba(30,22,17,.18)] sm:hidden"
                  x-transition:enter="transition-opacity duration-150 motion-reduce:transition-none" x-transition:enter-start="opacity-0" x-transition:enter-end="opacity-100"
                  x-transition:leave="transition-opacity duration-150 motion-reduce:transition-none" x-transition:leave-start="opacity-100" x-transition:leave-end="opacity-0" aria-hidden="true"></div>
             {{-- Menu akun model B (Rapat): menempel 2px di bawah chip di HP (chip 38px di tengah tombol 44px), 6px di bawah tombol
@@ -227,7 +227,7 @@
 
     {{-- Panel krem di atas bingkai cokelat: sudut atas di bawah lg; di lg hanya sudut kiri atas (22px), menempel ke tepi
          kanan dan bawah layar. Panel mengikuti tinggi isi; halaman pendek tetap sampai bawah layar. --}}
-    <main class="min-w-0 flex-1 rounded-t-[18px] bg-cream-100 p-4 pb-[max(16px,env(safe-area-inset-bottom))] sm:p-6 lg:rounded-t-none lg:rounded-tl-[22px]">
+    <main class="min-w-0 flex-1 rounded-t-[18px] bg-cream-100 p-3.5 pb-[max(14px,env(safe-area-inset-bottom))] sm:p-6 lg:rounded-t-none lg:rounded-tl-[22px]">
         {{ $slot }}
     </main>
 </div>

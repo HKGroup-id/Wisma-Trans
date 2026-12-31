@@ -69,7 +69,7 @@
             </span>
             <div class="min-w-0 flex-1 pt-0.5">
                 <h2 id="tolak-judul" class="m-0 font-display text-[17px] font-extrabold leading-snug text-ink-900">Tolak pengajuan {{ $r->reservation_code }}</h2>
-                <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-ink-500" data-tolak-instansi>
+                <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] sm:text-[13px] text-ink-500" data-tolak-instansi>
                     <span class="font-semibold text-ink-900">{{ $namaInstansi }}</span>
                     @if (! $r->institution && $namaTulis)<span class="wt-lencana wt-lencana-netral">belum tertaut</span>@endif
                 </div>

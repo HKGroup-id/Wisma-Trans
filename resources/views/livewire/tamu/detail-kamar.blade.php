@@ -113,7 +113,7 @@
                     <h1 class="mb-0 mt-2 font-display text-[32px] font-extrabold leading-tight text-ink-900 sm:text-[42px] max-md:mt-0 max-md:min-w-0 max-md:!text-[28px] max-md:uppercase max-md:!leading-[1.05]">{{ $tipe->name }}</h1>
                     <div class="flex-none text-right md:hidden">
                         <div class="text-[11.5px] text-ink-500">mulai</div>
-                        <div class="font-display text-[22px] font-extrabold leading-tight tabular-nums text-clay-600">{{ $rp($tipe->base_price) }}</div>
+                        <div class="font-display text-[20px] sm:text-[22px] font-extrabold leading-tight tabular-nums text-clay-600">{{ $rp($tipe->base_price) }}</div>
                         <div class="text-[11.5px] text-ink-500">/ kamar / malam</div>
                     </div>
                 </div>
@@ -404,11 +404,12 @@
         {{-- Kotak pemesanan: di layar lebar menempel di kolom kanan --}}
         {{-- HP: tersembunyi sampai bilah tanggal atau kartu kasur membukanya (cariTerbuka); tampil di bawah judul --}}
         <aside id="pesan" class="scroll-mt-24 lg:sticky lg:top-[96px] max-md:order-2 max-md:hidden" :class="cariTerbuka && 'max-md:!block'">
-            <div class="overflow-hidden rounded-2xl border border-cream-300 bg-cream-50 shadow-[0_18px_40px_-24px_rgba(62,42,28,.45)] max-md:overflow-visible" data-kotak-pesan>
+            {{-- Tanpa overflow-hidden: kalender (660px) harus bisa keluar dari kotak; sudut bawah dibulatkan di tautan WhatsApp --}}
+            <div class="rounded-2xl border border-cream-300 bg-cream-50 shadow-[0_18px_40px_-24px_rgba(62,42,28,.45)]" data-kotak-pesan>
                 <div class="p-5 sm:p-6">
                     <div class="flex items-baseline gap-1.5" data-harga-mulai>
                         <span class="text-xs text-ink-500">Mulai</span>
-                        <span class="font-display text-[26px] font-extrabold leading-none tabular-nums text-ink-900">{{ $rp($tipe->base_price) }}</span>
+                        <span class="font-display text-[20px] sm:text-[26px] font-extrabold leading-none tabular-nums text-ink-900">{{ $rp($tipe->base_price) }}</span>
                         <span class="text-xs text-ink-500">/ kamar / malam</span>
                     </div>
 
@@ -503,7 +504,7 @@
                                 </dl>
                                 <div class="mt-3 flex items-baseline justify-between gap-3 border-t border-cream-300 pt-3">
                                     <span class="text-[15px] text-ink-900">Total</span>
-                                    <span class="font-display text-[22px] font-extrabold tabular-nums text-ink-900" data-total-kotak>{{ $rp($ringkasan['total']) }}</span>
+                                    <span class="font-display text-[20px] sm:text-[22px] font-extrabold tabular-nums text-ink-900" data-total-kotak>{{ $rp($ringkasan['total']) }}</span>
                                 </div>
                                 <p class="mb-0 mt-1 text-xs font-semibold text-status-available" data-uang-muka-kotak>Bayar sekarang cukup uang muka {{ $ketentuan['dpPersen'] }}%: {{ $rp($uangMuka) }}</p>
                                 @if ($ringkasan['urlLanjut'])
@@ -523,7 +524,7 @@
                 </div>
 
                 <a href="{{ $waTanya }}" target="_blank" rel="noopener"
-                   class="flex items-center gap-3 border-t border-cream-300 bg-cream-100 px-5 py-3.5 text-ink-900 hover:bg-cream-200 hover:text-ink-900 hover:no-underline sm:px-6 max-md:rounded-b-2xl">
+                   class="flex items-center gap-3 border-t border-cream-300 bg-cream-100 px-5 py-3.5 text-ink-900 hover:bg-cream-200 hover:text-ink-900 hover:no-underline sm:px-6 rounded-b-[15px]">
                     <span class="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-[#25A244]"><img src="{{ asset('ds/icons/whatsapp.svg') }}" alt="" width="17" height="17" class="brightness-0 invert"></span>
                     <span class="min-w-0 flex-1 leading-tight">
                         <span class="block text-sm font-semibold">Ada pertanyaan?</span>

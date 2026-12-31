@@ -12,7 +12,7 @@
             @php [$utama, $per] = array_pad(explode(' / ', $k['nilai'], 2), 2, null); @endphp
             <div wire:key="kr-{{ $k['kunci'] }}" data-kartu-ringkas-butir="{{ $k['kunci'] }}" class="{{ $kotak }}">
                 <a href="{{ $k['url'] }}" class="block text-ink-900 hover:text-clay-600 hover:no-underline">
-                    <span class="block text-[13px] leading-snug text-ink-500 sm:truncate">{{ $k['label'] }}</span>
+                    <span class="block text-[12px] sm:text-[13px] leading-snug text-ink-500 sm:truncate">{{ $k['label'] }}</span>
                     <span @class(['mt-1 block truncate font-display font-bold leading-tight tabular-nums', 'text-[26px]' => mb_strlen($utama) <= 8, 'text-[20px] sm:text-[24px]' => mb_strlen($utama) > 8])>{{ $utama }}@if ($per !== null)<span class="text-[15px] font-semibold text-ink-500"> / {{ $per }}</span>@endif</span>
                 </a>
                 @if ($k['kunci'] === 'staf-aktif' && $perPeran)
@@ -32,7 +32,7 @@
         @endforeach
         @if ($sistem)
             <div class="{{ $kotak }}" data-kartu-kesehatan>
-                <span class="block truncate text-[13px] text-ink-500">Kesehatan sistem</span>
+                <span class="block truncate text-[12px] sm:text-[13px] text-ink-500">Kesehatan sistem</span>
                 <span class="mt-2 flex flex-wrap gap-1.5">
                     @foreach ($sistem as $l)
                         @if ($l['status'] === 'merah')
@@ -93,8 +93,8 @@
                 @if ($kamar)
                     <div class="mt-3 flex items-end justify-between gap-3" wire:key="kr-terisi" data-kartu-ringkas-butir="terisi">
                         <p class="m-0 min-w-0 leading-none">
-                            <span class="font-display text-[26px] font-extrabold tabular-nums">{{ $kamar['terisi'] }}</span>
-                            <span class="text-[13px] text-ink-500">/ {{ $kamar['tersedia'] }} terisi</span>
+                            <span class="font-display text-[20px] sm:text-[26px] font-extrabold tabular-nums">{{ $kamar['terisi'] }}</span>
+                            <span class="text-[12px] sm:text-[13px] text-ink-500">/ {{ $kamar['tersedia'] }} terisi</span>
                         </p>
                         <span class="flex-none whitespace-nowrap text-[12.5px] font-semibold tabular-nums">Okupansi {{ \App\Services\Laporan\Format::tampil($kamar['okupansi'], 'persen') }}</span>
                     </div>

@@ -37,7 +37,7 @@
             @endif
             <div class="mt-1 flex items-baseline justify-between gap-3 border-t border-cream-300 pt-2">
                 <dt class="font-semibold">Sisa yang harus dibayar</dt>
-                <dd class="m-0 font-display text-[22px] font-extrabold tabular-nums" data-sisa-bayar>{{ $rp($sisa) }}</dd>
+                <dd class="m-0 font-display text-[20px] sm:text-[22px] font-extrabold tabular-nums" data-sisa-bayar>{{ $rp($sisa) }}</dd>
             </div>
         </dl>
     @endif

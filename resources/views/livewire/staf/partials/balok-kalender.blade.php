@@ -1,7 +1,7 @@
 {{-- Satu balok pemesanan di kalender. Manager/FO: tautan ke detail reservasi; Housekeeping: kode dan tanggal saja (tanpa nama tamu).
      Variabel: $b, $gayaBalok, $namaJenis, $teksBalok --}}
 @php
-    $kelas = ['z-10 my-1.5 flex min-w-0 items-center gap-1.5 overflow-hidden px-2 text-[12px] font-semibold leading-none', $gayaBalok[$b->jenis],
+    $kelas = ['z-10 my-1.5 flex min-w-0 items-center gap-1.5 overflow-hidden px-1.5 text-[11px] font-semibold leading-none md:px-2 md:text-[12px]', $gayaBalok[$b->jenis],
         'ml-0 rounded-l-none' => $b->potongKiri, 'ml-1 rounded-l-md' => ! $b->potongKiri,
         'mr-0 rounded-r-none' => $b->potongKanan, 'mr-1 rounded-r-md' => ! $b->potongKanan];
     $judul = $teksBalok($b).' · '.$b->tanggal.' · '.$namaJenis[$b->jenis];

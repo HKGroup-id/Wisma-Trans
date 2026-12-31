@@ -26,7 +26,7 @@
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
             <h2 class="m-0 font-sans text-2xl font-semibold normal-case tracking-normal text-ink-900">{{ $selesai ? 'Check-out selesai' : 'Check-out' }} {{ $r->reservation_code }}</h2>
-            <p class="m-0 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-ink-500">
+            <p class="m-0 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] sm:text-[13px] text-ink-500">
                 <span class="font-semibold text-ink-900">{{ $r->customer?->full_name }}</span>
                 <span aria-hidden="true">·</span><span>{{ $rentang }}</span>
                 <span aria-hidden="true">·</span><span>{{ $malam }} malam</span>
@@ -158,7 +158,7 @@
                     <span class="text-[13px] font-semibold tabular-nums">{{ $rp($jumlahLayanan) }}</span>
                 </header>
                 @if ($layanan->isEmpty())
-                    <p class="m-0 px-4 py-3 text-[13px] text-ink-500 sm:px-5">Tidak ada layanan yang ditagihkan ke kamar.</p>
+                    <p class="m-0 px-4 py-3 text-[12px] sm:text-[13px] text-ink-500 sm:px-5">Tidak ada layanan yang ditagihkan ke kamar.</p>
                 @else
                     <ul class="m-0 list-none divide-y divide-cream-200 p-0">
                         @foreach ($layanan as $l)
@@ -252,7 +252,7 @@
                 @if ($f['sisa'] > 0 || $f['piutang'] <= 0)
                     <div class="mt-3 flex items-baseline justify-between gap-3 border-t border-cream-200 pt-3">
                         <span class="text-[14px] font-semibold">Sisa tagihan</span>
-                        <span @class(['font-display text-[24px] font-extrabold tabular-nums', 'text-status-available' => $f['sisa'] <= 0]) data-sisa-check-out>{{ $rp($f['sisa']) }}</span>
+                        <span @class(['font-display text-[20px] sm:text-[24px] font-extrabold tabular-nums', 'text-status-available' => $f['sisa'] <= 0]) data-sisa-check-out>{{ $rp($f['sisa']) }}</span>
                     </div>
                 @endif
 

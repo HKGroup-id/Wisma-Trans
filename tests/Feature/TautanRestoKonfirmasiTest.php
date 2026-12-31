@@ -63,7 +63,7 @@ class TautanRestoKonfirmasiTest extends TestCase
         $this->assertStringContainsString('Pesan makanan</p>', $html);
         $this->assertStringContainsString('Pesan sarapan tambahan atau makanan dari Resto Wisma Trans sebelum tiba atau selama menginap. Pesanan dapat dijadwalkan untuk jam kedatangan Anda.', $html);
         $this->assertStringContainsString('>Lihat menu dan pesan</a>', $html);
-        $this->assertStringContainsString('Resto buka 07.00–22.00 WITA', $html);
+        $this->assertStringContainsString('Resto buka 07.00–21.00 WITA', $html);
         // Tombol dan tautan teks biasa menuju alamat yang sama
         $this->assertSame(3, substr_count($html, e($url)));
         $teks = view('mail.ringkasan-reservasi-teks', $mail->content()->with)->render();
@@ -72,7 +72,7 @@ class TautanRestoKonfirmasiTest extends TestCase
 
         // WhatsApp: bagian singkat sebelum penutup kontak
         $wa = app(NotifikasiReservasi::class)->teksUangMukaDiterima($r);
-        $this->assertStringContainsString("\n\nPesan makanan:\nPesan dari Resto Wisma Trans sebelum tiba atau selama menginap (buka 07.00–22.00 WITA).\n{$url}\n\nLaundry dapat dipesan setelah check-in.\n\nAda pertanyaan?", $wa);
+        $this->assertStringContainsString("\n\nPesan makanan:\nPesan dari Resto Wisma Trans sebelum tiba atau selama menginap (buka 07.00–21.00 WITA).\n{$url}\n\nLaundry dapat dipesan setelah check-in.\n\nAda pertanyaan?", $wa);
     }
 
     public function test_TR02_menunggu_bayar_batal_dan_bagikan_tanpa_tautan(): void

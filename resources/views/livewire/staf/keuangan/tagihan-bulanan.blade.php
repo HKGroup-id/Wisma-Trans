@@ -104,7 +104,7 @@
                 <div class="flex flex-none items-center gap-3 border-b border-cream-300 px-6 py-4">
                     <div class="min-w-0 flex-1">
                         <div id="bs-judul" class="flex flex-wrap items-center gap-2 font-display text-[17px] font-extrabold">{{ $s->statement_number }} <span class="wt-lencana {{ $warna[$s->status] ?? '' }} font-sans text-[11px]">{{ $s->label() }}</span></div>
-                        <div class="mt-0.5 truncate text-[13px] text-ink-500">{{ $s->institution->name }} · periode {{ $s->rentang() }}{{ $s->issue_date ? ' · terbit '.$s->issue_date->translatedFormat('j M Y') : '' }}{{ $s->status !== 'draft' ? ' · jatuh tempo '.$s->due_date->translatedFormat('j M Y') : '' }}</div>
+                        <div class="mt-0.5 truncate text-[12px] sm:text-[13px] text-ink-500">{{ $s->institution->name }} · periode {{ $s->rentang() }}{{ $s->issue_date ? ' · terbit '.$s->issue_date->translatedFormat('j M Y') : '' }}{{ $s->status !== 'draft' ? ' · jatuh tempo '.$s->due_date->translatedFormat('j M Y') : '' }}</div>
                     </div>
                     <button type="button" wire:click="close" class="flex h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 flex-none items-center justify-center rounded border border-cream-300 bg-transparent text-brown-800 hover:bg-cream-200" aria-label="Tutup"><x-staf.ikon nama="tutup" ukuran="16" /></button>
                 </div>

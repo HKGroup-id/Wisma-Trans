@@ -41,7 +41,7 @@
             <div class="min-w-0 flex-1">
                 <div id="panel-judul" class="font-display text-[17px] font-extrabold uppercase leading-tight tracking-[.04em]"
                      x-text="(sedangUbah ? 'Ubah ' : 'Tambah ') + @js($nama)"></div>
-                @if ($subjudul)<div class="mt-0.5 text-[13px] text-ink-500" data-panel-subjudul>{{ $subjudul }}</div>@endif
+                @if ($subjudul)<div class="mt-0.5 text-[12px] sm:text-[13px] text-ink-500" data-panel-subjudul>{{ $subjudul }}</div>@endif
             </div>
             <button type="button" @click="tutup()" class="flex h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 flex-none items-center justify-center rounded border border-cream-300 bg-transparent text-brown-800 hover:bg-cream-200" aria-label="Tutup">
                 <x-staf.ikon nama="tutup" ukuran="16" />

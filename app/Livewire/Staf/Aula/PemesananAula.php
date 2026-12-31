@@ -133,7 +133,7 @@ class PemesananAula extends Component
         }
     }
 
-    /** Formulir catat: tanggal berakhir di luar rentang tanggal mulai yang baru dikosongkan. */
+    /** Formulir catat: tanggal selesai mengikuti tanggal mulai (AulaService::rapikanTanggalAkhir). */
     public function updatedBaru(mixed $nilai, string $kunci): void
     {
         if ($kunci === 'tanggal') {

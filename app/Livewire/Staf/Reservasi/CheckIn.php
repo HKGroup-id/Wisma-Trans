@@ -61,12 +61,12 @@ class CheckIn extends Component
     #[Url(except: '')]
     public string $cari = '';
 
-    /** Chip ringkasan: semua | hari-ini | terlambat | instansi (perlu verifikasi bukti) */
+    /** Chip ringkasan: hari-ini | terlambat | mendatang | semua (kartu instansi yang menunggu verifikasi bukti tetap di Tiba hari ini dan Semua, diurutkan di atas lewat kelompok()) */
     #[Url(as: 'tab', except: 'hari-ini')]
     public string $saring = 'hari-ini';
 
-    /** Tab daftar; Semua = Tiba hari ini + Terlambat + Instansi perlu verifikasi (Mendatang tidak ikut). */
-    public const SARINGAN = ['hari-ini' => 'Tiba hari ini', 'terlambat' => 'Terlambat', 'instansi' => 'Instansi perlu verifikasi', 'mendatang' => 'Mendatang', 'semua' => 'Semua'];
+    /** Tab daftar; Semua = Tiba hari ini + Terlambat (Mendatang tidak ikut). */
+    public const SARINGAN = ['hari-ini' => 'Tiba hari ini', 'terlambat' => 'Terlambat', 'mendatang' => 'Mendatang', 'semua' => 'Semua'];
 
     /** Tab Mendatang: kartu yang dimuat per langkah ("Muat lebih banyak"). */
     public const MUAT_MENDATANG = 12;
@@ -845,7 +845,6 @@ class CheckIn extends Component
         $cocok = [
             'hari-ini' => fn ($x) => ! self::terlambat($x),
             'terlambat' => fn ($x) => self::terlambat($x),
-            'instansi' => fn ($x) => ! ReservasiService::bolehCheckInSusulan($x) && $x->perluBukti() && $this->buktiUntuk !== $x->id,
             'semua' => fn ($x) => true,
         ];
         if ($kata === '' && $saring !== 'mendatang') {

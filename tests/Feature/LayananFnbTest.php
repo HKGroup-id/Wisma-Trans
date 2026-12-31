@@ -231,7 +231,7 @@ class LayananFnbTest extends TestCase
         $this->travelTo(Carbon::parse('2026-10-06 10:21:00'));
         $papan = $this->papan();
         $this->assertSame(1, $papan->viewData('terlambat'));
-        $papan->assertSeeInOrder([$o->order_code, 'Terlambat', '10.00 · 21 menit']);
+        $papan->assertSeeInOrder([$o->order_code, 'Terlambat', 'Masuk 10.00 · menunggu <span class="whitespace-nowrap">21 menit</span>'], false);
 
         // Sudah siap: tidak lagi terlambat
         $papan->call('mulai', $o->id)->call('siap', $o->id);
@@ -388,7 +388,7 @@ class LayananFnbTest extends TestCase
     {
         $halaman = Livewire::actingAs($this->akun('fnb'))->test(KetersediaanMenu::class)
             // Info tanda habis lewat ikon (bisa difokus, ber-aria-label); keterangan panjang di samping pencarian sudah tidak ada
-            ->assertSee('Semua (3)')->assertSee('Sedang habis (0)')->assertDontSee('Habis saja')
+            ->assertSee('Semua <span class="font-normal opacity-70">(3)</span>', false)->assertSee('Sedang habis <span class="font-normal opacity-70">(0)</span>', false)->assertDontSee('Habis saja')
             ->assertSee('placeholder="Cari menu…"', false)
             ->assertSee('aria-label="Info tanda habis"', false)->assertSee('aria-describedby="info-tanda-habis"', false)
             ->assertSee('Tanda habis hanya berlaku untuk pesanan baru. Untuk menghapus menu dari daftar, minta Admin menonaktifkannya di Data Master.')
@@ -398,7 +398,8 @@ class LayananFnbTest extends TestCase
             ->assertDontSee('wire:click="tandaiHabis(', false)
             ->call('tandaiHabis', $this->nasi->id)->assertDispatched('toast', teks: 'Nasi Goreng ditandai habis. Pesanan yang sudah masuk tetap diproses.');
         $this->assertSame([true, true], [$this->nasi->fresh()->is_sold_out, $this->nasi->fresh()->is_active]);
-        $halaman->assertSee('Sedang habis (1)')->set('saring', 'habis')->assertSee('Nasi Goreng')->assertDontSee('Teh Manis');
+        $this->assertStringContainsString('Sedang habis <span class="font-normal opacity-70">(1)</span>', $halaman->html());
+        $halaman->set('saring', 'habis')->assertSee('Nasi Goreng')->assertDontSee('Teh Manis');
         $halaman->call('tersediaLagi', $this->nasi->id)->assertDispatched('toast', teks: 'Nasi Goreng tersedia lagi.');
         $halaman->call('tandaiHabis', $this->nasi->id);
 

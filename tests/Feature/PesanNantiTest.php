@@ -115,15 +115,15 @@ class PesanNantiTest extends TestCase
             && str_contains((string) $q['message'], "*RINCIAN*\nDisiapkan: Sel, 6 Okt 2026 pukul 18.30 WITA\nPenyajian: Ambil di tempat"));
 
         // Halaman Resto menampilkan kontrol Kapan disiapkan dengan chip tanggal
-        $this->get(route('menu'))->assertOk()->assertSee('Kapan disiapkan?')->assertSee('Siap sekitar 20–30 menit')->assertSee('Jadwalkan')
+        $this->get(route('menu'))->assertOk()->assertSee('Kapan disiapkan?')->assertSee('Siap 20–30 menit')->assertSee('Jadwalkan')
             ->assertSee('Hari ini')->assertSee('Besok');
     }
 
     public function test_PN03_slot_di_luar_aturan_ditolak(): void
     {
         foreach ([
-            '2026-10-07 06:30' => 'Resto melayani pukul 07.00–22.00 WITA.',
-            '2026-10-06 22:00' => 'Resto melayani pukul 07.00–22.00 WITA.',
+            '2026-10-07 06:30' => 'Resto melayani pukul 07.00–21.00 WITA.',
+            '2026-10-06 21:00' => 'Resto melayani pukul 07.00–21.00 WITA.',
             '2026-10-06 10:30' => 'Pilih waktu paling cepat 60 menit dari sekarang.',
             '2026-10-14 12:00' => 'Pesanan bisa dijadwalkan paling lama 7 hari ke depan.',
             '2026-10-06 18:15' => 'Pilih jam dalam kelipatan 30 menit.',
@@ -131,10 +131,10 @@ class PesanNantiTest extends TestCase
             // Nomor berbeda tiap percobaan: batas percobaan per nomor tamu luar tidak ikut diuji di sini
             $this->pesanLuar($jadwal, 'dine_in', '0812345600'.sprintf('%02d', crc32($jadwal) % 100))->assertStatus(422)->assertJsonPath('errors.jadwal.0', $pesan);
         }
-        // Batas terdekat yang masih boleh: tepat 60 menit, slot pertama 07.00, slot terakhir 21.30, dan hari ketujuh
+        // Batas terdekat yang masih boleh: tepat 60 menit, slot pertama 07.00, slot terakhir 20.30, dan hari ketujuh
         $this->pesanLuar('2026-10-06 11:00', 'dine_in', '081234567801')->assertOk();
         $this->pesanLuar('2026-10-07 07:00', 'dine_in', '081234567803')->assertOk();
-        $this->pesanLuar('2026-10-06 21:30', 'dine_in', '081234567804')->assertOk();
+        $this->pesanLuar('2026-10-06 20:30', 'dine_in', '081234567804')->assertOk();
         $this->pesanLuar('2026-10-13 20:30', 'dine_in', '081234567802')->assertOk();
         $this->assertSame(4, ServiceOrder::count());
     }
@@ -146,12 +146,12 @@ class PesanNantiTest extends TestCase
         $this->assertSame(['Hari ini', 'Besok'], [$hariIni['label'], $besok['label']]);
         $this->assertCount(8, $pilihan);
 
-        // Besok: bagian hari tetap, slot pertama 07.00 dan terakhir 21.30
-        $this->assertSame([['pagi', 'Pagi', '07.00–10.30'], ['siang', 'Siang', '11.00–14.30'], ['sore', 'Sore', '15.00–17.30'], ['malam', 'Malam', '18.00–21.30']],
+        // Besok: bagian hari tetap, slot pertama 07.00 dan terakhir 20.30
+        $this->assertSame([['pagi', 'Pagi', '07.00–10.30'], ['siang', 'Siang', '11.00–14.30'], ['sore', 'Sore', '15.00–17.30'], ['malam', 'Malam', '18.00–20.30']],
             array_map(fn ($b) => [$b['kunci'], $b['label'], $b['rentang']], $besok['bagian']));
         $this->assertSame('07:00', $besok['bagian'][0]['slot'][0]);
-        $this->assertSame('21:30', last($besok['bagian'][3]['slot']));
-        $this->assertSame(['18:00', '18:30', '19:00', '19:30', '20:00', '20:30', '21:00', '21:30'], $besok['bagian'][3]['slot']);
+        $this->assertSame('20:30', last($besok['bagian'][3]['slot']));
+        $this->assertSame(['18:00', '18:30', '19:00', '19:30', '20:00', '20:30'], $besok['bagian'][3]['slot']);
 
         // Hari ini pukul 10.00: pagi tanpa slot (nonaktif), slot tersedia mulai 11.00 (60 menit dari sekarang)
         $this->assertSame([], $hariIni['bagian'][0]['slot']);
@@ -173,19 +173,19 @@ class PesanNantiTest extends TestCase
 
     public function test_PN10_halaman_resto_jam_buka_dan_sekarang_nonaktif_saat_tutup(): void
     {
-        $this->get(route('menu'))->assertOk()->assertSee('Buka setiap hari 07.00–22.00 WITA')
-            ->assertSee('data-waktu-sekarang', false)->assertSee('Siap sekitar 20–30 menit')->assertDontSee('Buka lagi pukul')
+        $this->get(route('menu'))->assertOk()->assertSee('Buka setiap hari 07.00–21.00 WITA')
+            ->assertSee('data-waktu-sekarang', false)->assertSee('Siap 20–30 menit')->assertDontSee('Buka lagi pukul')
             ->assertSee('placeholder="Permintaan khusus untuk restoran (opsional)"', false)->assertDontSee('placeholder="Contoh:', false)
             ->assertSee('Pilih jam pesanan disiapkan.');
 
-        // Setelah 21.30 (pesanan tidak sempat siap sebelum tutup) dan sebelum buka: Sekarang nonaktif
-        foreach (['2026-10-06 21:31:00', '2026-10-07 06:45:00'] as $kini) {
+        // Setelah 20.30 (pesanan tidak sempat siap sebelum tutup) dan sebelum buka: Sekarang nonaktif
+        foreach (['2026-10-06 20:31:00', '2026-10-07 06:45:00'] as $kini) {
             Carbon::setTestNow($kini);
-            $html = $this->get(route('menu'))->assertOk()->assertSee('Buka lagi pukul 07.00')->assertDontSee('Siap sekitar 20–30 menit')->getContent();
+            $html = $this->get(route('menu'))->assertOk()->assertSee('Buka lagi pukul 07.00')->assertDontSee('Siap 20–30 menit')->getContent();
             $this->assertMatchesRegularExpression('/<button[^>]*disabled[^>]*data-waktu-sekarang|<button[^>]*data-waktu-sekarang[^>]*disabled/s', $html);
         }
         $this->assertTrue(JadwalResto::sekarangBisa(Carbon::parse('2026-10-06 07:00')));
-        $this->assertTrue(JadwalResto::sekarangBisa(Carbon::parse('2026-10-06 21:30')));
+        $this->assertTrue(JadwalResto::sekarangBisa(Carbon::parse('2026-10-06 20:30')));
     }
 
     public function test_PN11_pra_pesan_tanpa_pilihan_sekarang(): void
@@ -224,14 +224,14 @@ class PesanNantiTest extends TestCase
         // Lembar pilih dirender Alpine dari jadwal yang sama: label tanggal dan hanya slot tersedia per bagian hari
         $this->assertSame(['Hari ini', 'Besok', 'Kam, 8 Okt'], array_column(array_slice($html, 0, 3), 'label'));
         $hari = collect($html[0]['bagian'])->filter(fn ($b) => $b['slot'] !== []);
-        // Hari ini: pagi tidak punya slot tersedia; slot 11.00–21.30
+        // Hari ini: pagi tidak punya slot tersedia; slot 11.00–20.30
         $this->assertSame(['siang', 'sore', 'malam'], $hari->pluck('kunci')->values()->all());
         $slot = $hari->flatMap(fn ($b) => $b['slot'])->values()->all();
-        $this->assertSame(['11:00', '21:30', 22], [$slot[0], last($slot), count($slot)]);
-        // Besok: empat bagian, 30 slot 07.00–21.30
+        $this->assertSame(['11:00', '20:30', 20], [$slot[0], last($slot), count($slot)]);
+        // Besok: empat bagian, 28 slot 07.00–20.30
         $besok = collect($html[1]['bagian'])->filter(fn ($b) => $b['slot'] !== []);
         $this->assertSame(['pagi', 'siang', 'sore', 'malam'], $besok->pluck('kunci')->values()->all());
-        $this->assertSame(30, $besok->sum(fn ($b) => count($b['slot'])));
+        $this->assertSame(28, $besok->sum(fn ($b) => count($b['slot'])));
 
         // Mengirim pilihan awal tetap memakai jadwal "Y-m-d H:i"
         $this->pesanLuar('2026-10-06 11:00')->assertOk();
@@ -243,7 +243,7 @@ class PesanNantiTest extends TestCase
         $this->assertNull(Setting::find('resto_open_time'));
         $this->actingAs($this->akun('admin'))->get(route('staf.pengaturan'))->assertOk()
             ->assertSeeInOrder(['Restoran', 'Jam buka Resto', 'Jam tutup Resto'])
-            ->assertViewHas('settings', fn ($s) => [$s['resto_open_time']->value, $s['resto_close_time']->value] === ['07:00', '22:00']);
+            ->assertViewHas('settings', fn ($s) => [$s['resto_open_time']->value, $s['resto_close_time']->value] === ['07:00', '21:00']);
 
         $isi = fn (array $ubah) => Setting::all()->pluck('value', 'setting_key')->merge($ubah)->all();
         $this->actingAs($this->akun('admin'))->putJson(route('staf.pengaturan.update'), $isi(['resto_open_time' => '08:00', 'resto_close_time' => '07:30']))

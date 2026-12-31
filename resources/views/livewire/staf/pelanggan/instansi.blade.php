@@ -8,13 +8,32 @@
 @endphp
 
 <div>
-    {{-- Penyaring dan tambah --}}
-    <div class="mb-4 flex flex-wrap items-end gap-3">
-        <label class="relative block min-w-0 flex-[1_1_240px] sm:max-w-[300px]">
+    {{-- Baris kepala (Model A): judul, jumlah instansi dari daftar yang sudah dimuat, tombol tambah --}}
+    <div class="mb-3 flex items-center justify-between gap-3" data-kepala-daftar>
+        <div class="min-w-0">
+            <h2 class="m-0 font-display text-[17px] font-bold leading-tight text-ink-900">Semua instansi</h2>
+            <div class="mt-0.5 text-[12.5px] text-ink-500" data-jumlah-daftar>{{ $daftar->count() }} instansi</div>
+        </div>
+        <x-staf.tombol-tambah label="Tambah instansi" wire:click="mulaiTambah" />
+    </div>
+    {{-- Penyaring. HP: cari + tombol Saring (lencana = status terisi + periode bukan bawaan) yang membuka panel
+         Status / Periode / rentang tanggal bertumpuk; sm ke atas: pembungkus display: contents, sebaris seperti semula. --}}
+    @php $jumlahSaring = ($status !== '' ? 1 : 0) + ($periode !== '12-bulan' ? 1 : 0); @endphp
+    <div class="mb-4 flex flex-wrap items-end gap-3" x-data="{ saringBuka: false }">
+        <div class="flex w-full items-center gap-2 sm:contents">
+        <label class="relative block min-w-0 flex-1 sm:flex-[1_1_240px] sm:max-w-[300px]">
             <span class="sr-only">Cari instansi</span>
             <x-staf.ikon nama="cari" ukuran="16" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" />
             <input type="search" wire:model.live.debounce.400ms="cari" placeholder="Nama atau kode instansi" class="wt-input pl-9">
         </label>
+        <button type="button" @click="saringBuka = ! saringBuka" :aria-expanded="saringBuka" aria-controls="panel-saring-instansi"
+                class="inline-flex h-11 flex-none items-center gap-2 rounded border border-cream-300 bg-white px-3.5 text-[13px] font-semibold text-ink-900 hover:bg-cream-100 sm:hidden" data-tombol-saring>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+            Saring
+            @if ($jumlahSaring > 0)<span class="flex h-5 min-w-5 items-center justify-center rounded-full bg-clay-500 px-1.5 text-[11px] font-bold text-cream-50" data-jumlah-saring>{{ $jumlahSaring }}</span>@endif
+        </button>
+        </div>
+        <div id="panel-saring-instansi" wire:ignore.self class="w-full flex-col gap-3 max-sm:hidden sm:contents" :class="saringBuka && 'max-sm:flex!'">
         <label class="block">
             <span class="wt-field-label mb-1.5 block">Status</span>
             <select wire:model.live="status" class="wt-input w-full sm:w-[200px]" data-saring-status>
@@ -34,12 +53,10 @@
                 <x-input-tanggal wire:model.live="sampai" :value="$sampai" kosong label="Sampai" class="w-full min-w-0 flex-1 sm:w-[170px] sm:flex-none" />
             </div>
         @endif
-        <button type="button" wire:click="mulaiTambah" class="ml-auto flex h-10 items-center gap-2 rounded border-0 bg-brown-800 px-4 font-display text-[13px] font-bold sm:text-xs text-cream-50 hover:bg-brown-900">
-            <x-staf.ikon nama="tambah" ukuran="16" /> Tambah instansi
-        </button>
+        </div>
     </div>
 
-    <div class="wt-card @container overflow-x-auto shadow-wt-xs">
+    <div class="wt-card @container overflow-x-auto shadow-wt-xs max-sm:hidden">
         <table class="w-full min-w-[1040px] border-collapse">
             <thead><tr>
                 <th class="wt-th">Instansi</th><th class="wt-th">Status</th><th class="wt-th">Skema</th><th class="wt-th">Narahubung utama</th>
@@ -72,6 +89,30 @@
                 @endforelse
             </tbody>
         </table>
+    </div>
+    {{-- HP: daftar baris; seluruh baris membuka detail (open), tautan piutang tetap ke Piutang.
+         Kode, skema, narahubung, dan jumlah reservasi ada di detail instansi. --}}
+    <div class="wt-card shadow-wt-xs sm:hidden" data-daftar-instansi-hp>
+        <ul class="m-0 list-none p-0">
+            @forelse ($daftar as $x)
+                @php $ins = $x['instansi']; @endphp
+                <li wire:key="ins-hp-{{ $ins->id }}" wire:click="open({{ $ins->id }})" class="flex min-h-11 cursor-pointer flex-col gap-1 border-t border-cream-200 p-3.5 first:border-t-0 hover:bg-row-hover">
+                    <span class="flex items-baseline justify-between gap-3">
+                        <button type="button" class="min-w-0 border-0 bg-transparent p-0 text-left text-[14.5px] font-bold text-ink-900">{{ $ins->name }}</button>
+                        <span class="flex-none text-[13.5px] font-bold tabular-nums text-ink-900">{{ $rp($x['pendapatan']) }}</span>
+                    </span>
+                    <span class="flex flex-wrap items-center gap-x-1 gap-y-1 text-[12.5px] text-ink-500">
+                        <span class="tabular-nums">{{ $x['malam'] }} malam kamar</span>
+                        @if ($x['piutang'] > 0)
+                            <span>· piutang <a href="{{ route('staf.keuangan.piutang', ['lihat' => $ins->id]) }}" @click.stop class="font-semibold tabular-nums text-clay-600">{{ $rp($x['piutang']) }}</a></span>
+                        @endif
+                        @unless ($ins->terverifikasi())<span class="ml-1"><x-staf.status-instansi :instansi="$ins" /></span>@endunless
+                    </span>
+                </li>
+            @empty
+                <li class="px-4 py-10 text-center text-[13px] text-ink-500">Belum ada instansi.</li>
+            @endforelse
+        </ul>
     </div>
     <p class="mt-2 text-[12px] text-ink-500">Reservasi, malam kamar, dan pendapatan (pendapatan diakui, sama dengan Laporan) dihitung untuk {{ $labelPeriode }}. Piutang menunjukkan keadaan saat ini.</p>
 
@@ -215,7 +256,7 @@
                                     @forelse ($hasilGabung as $c)
                                         <button type="button" wire:key="gb-{{ $c->id }}" wire:click="pilihTujuan({{ $c->id }})" class="border-0 border-t border-cream-300 bg-transparent px-3 py-2 text-left text-[13px] first:border-t-0 hover:bg-cream-200">{{ $c->name }}{{ $c->code ? ' · '.$c->code : '' }}</button>
                                     @empty
-                                        <p class="m-0 px-3 py-2 text-[13px] text-ink-500">Tidak ada instansi yang cocok.</p>
+                                        <p class="m-0 px-3 py-2 text-[12px] sm:text-[13px] text-ink-500">Tidak ada instansi yang cocok.</p>
                                     @endforelse
                                 </div>
                             @endif
@@ -375,7 +416,7 @@
                                     @endif
                                 </div>
                             @empty
-                                <p class="m-0 px-4 py-4 text-[13px] text-ink-500">Belum ada narahubung. Tagihan dikirim ke narahubung utama.</p>
+                                <p class="m-0 px-4 py-4 text-[12px] sm:text-[13px] text-ink-500">Belum ada narahubung. Tagihan dikirim ke narahubung utama.</p>
                             @endforelse
                         </div>
                         <p class="mb-0 mt-2 text-[12px] text-ink-500">Narahubung yang sudah tidak menjabat dinonaktifkan, bukan dihapus; riwayat reservasi dan notanya tetap utuh.</p>

@@ -36,7 +36,7 @@
                 <span class="whitespace-nowrap text-[11.5px] text-ink-500">{{ $bacaSaja ? 'Tampilan baca saja · ' : '' }}{{ now()->format('H.i') }} WITA</span>
             </div>
             <{{ $tag }} @unless ($bacaSaja) href="{{ $t['url'] }}" @endunless class="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-ink-900 hover:text-ink-900 hover:no-underline" data-kartu="transaksi">
-                <span class="whitespace-nowrap font-display text-[26px] font-extrabold leading-tight tabular-nums" data-total-masuk>{{ $t['nilai'] }}</span>
+                <span class="whitespace-nowrap font-display text-[20px] sm:text-[26px] font-extrabold leading-tight tabular-nums" data-total-masuk>{{ $t['nilai'] }}</span>
                 <span class="inline-flex h-6 flex-none items-center whitespace-nowrap rounded-full bg-cream-100 px-2.5 text-[11.5px] font-semibold text-ink-500">{{ $t['jumlah'] }} pembayaran</span>
             </{{ $tag }}>
             @if ($t['refund'] > 0)

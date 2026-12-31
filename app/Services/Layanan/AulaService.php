@@ -358,15 +358,19 @@ class AulaService
             ->first();
     }
 
-    /** Tanggal berakhir (Y-m-d) yang masih sah untuk tanggal mulai itu; di luar mulai sampai mulai + MAKS_HARI - 1 menjadi ''. */
+    /** Tanggal selesai (Y-m-d) mengikuti tanggal mulai: yang masih sah (mulai sampai mulai + MAKS_HARI - 1) tetap, selain itu (termasuk kosong) sama dengan tanggal mulai. */
     public static function rapikanTanggalAkhir(string $mulai, string $akhir): string
     {
-        if ($mulai === '' || $akhir === '') {
+        if ($mulai === '') {
             return $akhir;
         }
         $maks = rescue(fn () => CarbonImmutable::createFromFormat('!Y-m-d', $mulai)->addDays(self::MAKS_HARI - 1)->toDateString(), null, false);
+        if (! $maks) {
+            return $akhir;
+        }
 
-        return $maks && $akhir > $mulai && $akhir <= $maks ? $akhir : '';
+        // Tanggal selesai kosong, sebelum tanggal mulai, atau lewat batas hari: disamakan dengan tanggal mulai (1 hari)
+        return $akhir !== '' && $akhir >= $mulai && $akhir <= $maks ? $akhir : $mulai;
     }
 
     /** "Tanggal Rab, 16 Des 2026 sudah dipesan. Pilih tanggal lain." (tanggal irisan, tanpa nama penyewa lain). */

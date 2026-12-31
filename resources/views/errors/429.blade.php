@@ -7,8 +7,8 @@
     'judul' => 'Terlalu banyak percobaan',
     'pesan' => "Permintaan dari perangkat Anda terlalu sering. Tunggu {$tunggu}, lalu coba lagi.",
     'tombol' => [
-        ['label' => 'Kembali ke beranda', 'url' => route('home'), 'utama' => true],
-        ['label' => 'Cek Pesanan', 'url' => route('cek')],
+        ['label' => 'Coba lagi', 'url' => url()->full(), 'utama' => true],
+        ['label' => 'Kembali ke beranda', 'url' => route('home')],
         ['label' => 'Hubungi kami', 'url' => 'https://wa.me/'.$wisma['whatsapp'].'?text='.rawurlencode('Halo Wisma Trans, saya butuh bantuan.'), 'wa' => true],
     ],
 ])

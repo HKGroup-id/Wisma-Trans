@@ -21,7 +21,7 @@
             <section aria-labelledby="pg-judul" class="flex w-full flex-col rounded-md border border-cream-300 bg-cream-50 shadow-wt-xs">
                 <div class="border-b border-cream-300 px-4 py-4 sm:px-6">
                     <h2 id="pg-judul" class="m-0 font-display text-[17px] font-extrabold">Pengingat {{ PengingatPenagihan::nomor($t) }}</h2>
-                    <div class="mt-0.5 text-[13px] text-ink-500">{{ $t->institution->name }} · sisa {{ $rp(PengingatPenagihan::sisa($t)) }} · jatuh tempo {{ $t->due_date->translatedFormat('j M Y') }}{{ $t->due_date->lt(today()) ? ' (lewat)' : '' }}</div>
+                    <div class="mt-0.5 text-[12px] sm:text-[13px] text-ink-500">{{ $t->institution->name }} · sisa {{ $rp(PengingatPenagihan::sisa($t)) }} · jatuh tempo {{ $t->due_date->translatedFormat('j M Y') }}{{ $t->due_date->lt(today()) ? ' (lewat)' : '' }}</div>
                 </div>
                 <div class="flex flex-col gap-4 px-4 py-5 sm:px-6">
                     <p class="m-0 rounded border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.10)] px-4 py-2.5 text-[13px] text-[#8A5E10]" data-petunjuk-mutasi>Cek mutasi rekening dulu. Bila transfer sudah masuk, catat pembayaran di Piutang Instansi; pengingat ini batal otomatis bila lunas.</p>
@@ -107,7 +107,7 @@
                     </form>
 
                     <div class="flex flex-wrap items-center gap-3 border-t border-cream-300 pt-4" data-batalkan-pengingat>
-                        <span class="min-w-0 flex-1 text-[13px] text-ink-500">Tidak perlu diingatkan? Batalkan pengingat ini. Tagihannya tetap tercatat di Piutang.</span>
+                        <span class="min-w-0 flex-1 text-[12px] sm:text-[13px] text-ink-500">Tidak perlu diingatkan? Batalkan pengingat ini. Tagihannya tetap tercatat di Piutang.</span>
                         <button type="button" wire:click="batalkan" wire:confirm="Batalkan pengingat {{ PengingatPenagihan::nomor($t) }}? Pengingat ini tidak akan dikirim." class="h-10 rounded border-0 bg-status-dirty px-4 font-display text-xs font-bold text-cream-50 hover:opacity-90 pointer-coarse:h-11">Batalkan pengingat</button>
                     </div>
                 </div>

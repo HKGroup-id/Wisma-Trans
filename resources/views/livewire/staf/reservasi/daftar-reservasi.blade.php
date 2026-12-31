@@ -173,7 +173,7 @@
                 </span>
             </a>
         @empty
-            <div class="rounded-2xl border border-cream-300 bg-cream-50 px-4 py-10 text-center text-[13px] text-ink-500">Tidak ada reservasi yang cocok.</div>
+            <div class="rounded-2xl border border-cream-300 bg-cream-50 px-4 py-10 text-center text-[12px] sm:text-[13px] text-ink-500">Tidak ada reservasi yang cocok.</div>
         @endforelse
     </div>
 

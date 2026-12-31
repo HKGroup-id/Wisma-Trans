@@ -14,6 +14,6 @@
                 'bg-[rgba(232,172,69,.18)] text-[#7A520C]' => ! $siap && ! $tanpaKamar]) data-kesiapan="{{ $siap ? 'siap' : 'belum' }}">{{ $siap ? 'Siap' : ($tanpaKamar ? 'Belum ada kamar' : 'Belum siap') }}</span>
         </div>
     @empty
-        <p class="m-0 px-4 py-4 text-[13px] text-ink-500">Tidak ada kedatangan hari ini.</p>
+        <p class="m-0 px-4 py-4 text-[12px] sm:text-[13px] text-ink-500">Tidak ada kedatangan hari ini.</p>
     @endforelse
 </section>

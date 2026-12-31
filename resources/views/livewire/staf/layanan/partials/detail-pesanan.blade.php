@@ -79,7 +79,7 @@
                     @endforeach
                 </ul>
                 <div class="flex items-center justify-between gap-3 border-t border-cream-300 bg-cream-100 px-4 py-3">
-                    <span class="text-[13px] font-semibold text-ink-500">Total</span>
+                    <span class="text-[12px] sm:text-[13px] font-semibold text-ink-500">Total</span>
                     <span class="font-display text-[18px] font-extrabold tabular-nums text-ink-900">{{ $rp(PM::total($o)) }}</span>
                 </div>
             </div>
@@ -108,7 +108,7 @@
             </div>
 
             @if ($bernota ?? null)
-                <p class="m-0 mt-4 rounded bg-cream-200 px-3 py-2 text-[13px] text-ink-500" data-bernota>{{ $bernota }}</p>
+                <p class="m-0 mt-4 rounded bg-cream-200 px-3 py-2 text-[12px] sm:text-[13px] text-ink-500" data-bernota>{{ $bernota }}</p>
             @endif
             @error('status')<p class="m-0 mt-4 text-[13px] text-status-dirty" role="alert" data-error>{{ $message }}</p>@enderror
 

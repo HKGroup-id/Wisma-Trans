@@ -17,7 +17,7 @@
         <section class="wt-card rounded-xl" aria-labelledby="judul-lainnya" data-lainnya-hari-ini>
             <h2 id="judul-lainnya" class="{{ $judulKartu }} border-b border-cream-300 px-4 py-3">Lainnya hari ini</h2>
             @if ($aktif->isEmpty())
-                <p class="m-0 px-4 py-3 text-[13px] text-ink-500">{{ $kosong }}</p>
+                <p class="m-0 px-4 py-3 text-[12px] sm:text-[13px] text-ink-500">{{ $kosong }}</p>
             @else
                 <ul class="m-0 list-none divide-y divide-cream-200 px-4 py-0.5">
                     @foreach ($aktif as $b)
@@ -33,7 +33,7 @@
             <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <h2 id="judul-daftar-kerja" class="{{ $judulKartu }}">Daftar kerja hari ini</h2>
                 @if ($semua->isNotEmpty())
-                    <span class="text-[13px] tabular-nums text-ink-500" data-kemajuan>{{ $beres->count() }} dari {{ $semua->count() }} beres</span>
+                    <span class="text-[12px] sm:text-[13px] tabular-nums text-ink-500" data-kemajuan>{{ $beres->count() }} dari {{ $semua->count() }} beres</span>
                 @endif
             </div>
             @if ($semua->isNotEmpty())

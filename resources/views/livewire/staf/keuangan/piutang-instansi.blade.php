@@ -42,7 +42,7 @@
                 <div class="flex flex-none items-center gap-3 border-b border-cream-300 px-6 py-4">
                     <div class="min-w-0 flex-1">
                         <div id="pi-judul" class="font-display text-[17px] font-extrabold uppercase tracking-[.04em]">{{ $i->name }}</div>
-                        <div class="mt-0.5 truncate text-[13px] text-ink-500">
+                        <div class="mt-0.5 truncate text-[12px] sm:text-[13px] text-ink-500">
                             {{ $i->ringkasSkema() }} · Narahubung: {{ $i->primaryContact?->full_name ?? 'belum diatur' }}{{ $i->primaryContact?->phone ? ', '.$i->primaryContact->phone : '' }}{{ ($i->primaryContact?->email ?: $i->email) ? ', '.($i->primaryContact?->email ?: $i->email) : '' }}
                         </div>
                     </div>
@@ -91,7 +91,7 @@
                     <section>
                         <div class="wt-field-label mb-2">Riwayat pembayaran</div>
                         @if ($riwayat->isEmpty())
-                            <p class="m-0 text-[13px] text-ink-500">Belum ada pembayaran.</p>
+                            <p class="m-0 text-[12px] sm:text-[13px] text-ink-500">Belum ada pembayaran.</p>
                         @else
                             <ul class="m-0 flex list-none flex-col divide-y divide-cream-300 rounded border border-cream-300 p-0 text-[13px]">
                                 @foreach ($riwayat as $p)

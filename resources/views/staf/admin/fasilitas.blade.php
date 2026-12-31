@@ -12,7 +12,7 @@
 
 <x-layouts.staf title="Fasilitas">
 <div x-data="dataMaster(@js(['baris' => $baris, 'kosong' => $kosong, 'urlSimpan' => route('staf.fasilitas.store')]))">
-    <x-staf.toolbar tambah="Tambah fasilitas" cari="Cari fasilitas" />
+    <x-staf.toolbar judul="Semua fasilitas" satuan="fasilitas" tambah="Tambah fasilitas" cari="Cari fasilitas" />
 
     <div class="wt-card @container overflow-x-auto">
         <table class="w-full min-w-[720px] border-collapse">

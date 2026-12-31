@@ -8,11 +8,13 @@ use App\Models\Reservation;
 use App\Models\ReservationRoom;
 use App\Models\Room;
 use App\Models\RoomType;
+use App\Models\ServiceOrder;
 use App\Services\Kamar\KetersediaanKamar;
 use App\Services\Kamar\SaranKamar;
 use App\Services\Keuangan\NotaPdf;
 use App\Services\Keuangan\PembayaranMidtrans;
 use App\Services\Keuangan\PengembalianDana;
+use App\Services\Layanan\LaundryService;
 use App\Services\Notifikasi\NotifikasiReservasi;
 use App\Services\Notifikasi\WhatsAppService;
 use App\Services\Pelanggan\ProfilPelanggan;
@@ -24,6 +26,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
@@ -79,6 +82,12 @@ class DetailReservasi extends Component
 
     /** Alasan "Lepas kamar" (datang sebagian), wajib. */
     public string $alasanLepas = '';
+
+    /** Lembar "Batalkan pesanan laundry?" dari tagihan sementara: pesanan laundry yang belum ditimbang. */
+    #[Locked]
+    public ?int $batalLaundryId = null;
+
+    public string $alasanLaundry = '';
 
     /** Tanggal masuk awal untuk komponen Ubah reservasi (hanya hari ini). */
     #[Locked]
@@ -196,6 +205,49 @@ class DetailReservasi extends Component
         $sebab = SaranKamar::perluPengganti($b) ? 'kamar diperbaiki' : 'diganti Manager';
         $baru = $layanan->gantiKamar($b, Room::findOrFail((int) $this->kamarPengganti), Auth::user(), $sebab);
         $this->selesai("Kamar diganti: {$lama} → {$baru->room->room_number}.");
+    }
+
+    /** Buka lembar konfirmasi batal untuk pesanan laundry milik reservasi ini (Layanan › Pesanan Laundry: gate view-laundry). */
+    public function mulaiBatalLaundry(int $orderId): void
+    {
+        Gate::authorize('view-laundry');
+        $this->batalLaundryId = $this->laundryReservasi($orderId)->id;
+        $this->alasanLaundry = '';
+        $this->resetValidation();
+    }
+
+    public function tutupBatalLaundry(): void
+    {
+        $this->reset('batalLaundryId', 'alasanLaundry');
+        $this->resetValidation();
+    }
+
+    /** Batalkan laundry yang belum ditimbang lewat LaundryService::batalkan; galatnya (misalnya sudah ditimbang) tampil di lembar. */
+    public function batalkanLaundry(int $orderId, LaundryService $laundry): void
+    {
+        Gate::authorize('view-laundry');
+        $this->validate(['alasanLaundry' => 'required|string|max:150'], ['alasanLaundry.required' => 'Isi alasan pembatalan.', 'alasanLaundry.max' => 'Alasan paling banyak 150 karakter.']);
+        $o = $this->laundryReservasi($orderId);
+        try {
+            $laundry->batalkan($o, trim($this->alasanLaundry));
+        } catch (ValidationException $e) {
+            $this->addError('batalLaundry', collect($e->errors())->flatten()->first() ?? 'Pesanan ini tidak bisa dibatalkan.');
+
+            return;
+        }
+        $this->tutupBatalLaundry();
+        $this->dispatch('toast', teks: "Pesanan {$o->order_code} dibatalkan.");
+    }
+
+    /** Pesanan laundry pada baris kamar reservasi ini (pesanan lain atau makanan: 404). */
+    private function laundryReservasi(int $orderId): ServiceOrder
+    {
+        $o = ServiceOrder::with('items.service', 'invoice')
+            ->whereIn('reservation_room_id', ReservationRoom::where('reservation_id', $this->selectedId)->pluck('id'))
+            ->find($orderId);
+        abort_if(! $o || $o->jenisLayanan() !== 'laundry', 404);
+
+        return $o;
     }
 
     /** Bukti pemesanan instansi dikirim ulang ke PIC (bukti hilang atau data diubah); PDF dibuat dari data terbaru. */
@@ -341,7 +393,7 @@ class DetailReservasi extends Component
 
     protected function sedangSibuk(): bool
     {
-        return $this->aksi !== '';
+        return $this->aksi !== '' || $this->batalLaundryId !== null;
     }
 
     /**
@@ -416,7 +468,19 @@ class DetailReservasi extends Component
         $calonGanti = $this->aksi === 'ganti' && ($b = $r->rooms->firstWhere('id', $this->barisId))
             ? app(SaranKamar::class)->calonPengganti($b) : null;
 
+        $folio = $r->status === 'checked_in' ? app(FolioService::class)->rincian($r) : null;
+        // Laundry tagihan kamar yang belum ditimbang (baris folio "perkiraan"), dikunci deskripsi folio: tombol Batalkan
+        // hanya untuk gate view-laundry dan pesanan yang boleh dibatalkan LaundryService::batalkan
+        $laundryBatal = $folio && Gate::allows('view-laundry')
+            ? ServiceOrder::with('items.service', 'invoice')->whereIn('reservation_room_id', $r->rooms->pluck('id'))->where('status', 'pending')->get()
+                ->filter(fn (ServiceOrder $o) => $o->jenisLayanan() === 'laundry')
+                ->mapWithKeys(fn (ServiceOrder $o) => [FolioService::deskripsiPesanan($o) => $o])
+            : collect();
+        $batalLaundry = $this->batalLaundryId ? ServiceOrder::with('items.service')->find($this->batalLaundryId) : null;
+
         return view('livewire.staf.reservasi.detail-reservasi', [
+            'laundryBatal' => $laundryBatal,
+            'batalLaundry' => $batalLaundry,
             'perluPengganti' => $perluPengganti,
             'calonGanti' => $calonGanti,
             'bolehGanti' => Gate::allows('approve-reservations') && $r->institution_id !== null,
@@ -455,7 +519,7 @@ class DetailReservasi extends Component
                 : app(NotifikasiReservasi::class)->teksDibuat($r)),
             'buktiBerlaku' => BuktiInstansi::berlaku($r),
             // Biaya tambahan sudah terlihat selama menginap, tidak baru diketahui saat check-out
-            'folio' => $r->status === 'checked_in' ? app(FolioService::class)->rincian($r) : null,
+            'folio' => $folio,
             // Nota periode menginap panjang instansi yang sudah terbit (tetap tampil setelah check-out)
             'periode' => $r->institution_id ? app(FolioService::class)->daftarPeriode($r) : collect(),
             'urlNota' => $r->stayInvoice && $r->stayInvoice->status !== 'cancelled' ? app(NotaPdf::class)->tautan($r->stayInvoice) : null,

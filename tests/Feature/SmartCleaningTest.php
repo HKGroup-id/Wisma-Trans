@@ -306,8 +306,8 @@ class SmartCleaningTest extends TestCase
             ->assertSee('Keadaan berubah sejak dihitung (sekarang: Kosong, kotor · Disiapkan untuk RSV-0020 (nomor kamar sudah ditetapkan), check-in 14.00).')
             ->assertSee('Keadaan berubah sejak dihitung (sekarang: Siap).')
             ->assertSee('Tekan Hitung ulang untuk memperbarui.');
-        // 203 (tamu masih menginap) tidak berubah
-        $this->assertSame(3, substr_count($halaman->html(), 'data-keadaan-berubah'));
+        // 203 (tamu masih menginap) tidak berubah; tiap penanda tampil di tabel laptop dan daftar HP
+        $this->assertSame(6, substr_count($halaman->html(), 'data-keadaan-berubah'));
 
         // Housekeeping melihat penandanya tanpa ajakan Hitung ulang
         Livewire::actingAs($this->akun('hk'))->test(PrioritasPembersihan::class)
@@ -424,7 +424,7 @@ class SmartCleaningTest extends TestCase
         $this->bagi();
 
         Livewire::actingAs($this->akun('hk'))->test(TugasSaya::class)
-            ->assertSee('0 dari 2 kamar selesai · beban 2 dari 10')->assertSee('Disiapkan untuk RSV-0008 (nomor kamar sudah ditetapkan), check-in 14.00')
+            ->assertSee('0 dari 2 kamar selesai')->assertSee('Beban 2 / 10 poin')->assertSee('Disiapkan untuk RSV-0008 (nomor kamar sudah ditetapkan), check-in 14.00')
             ->call('mulai', $this->tugas('201')->id)->assertHasNoErrors()
             ->call('bukaSelesai', $this->tugas('201')->id)->set('catatan', 'Seprai diganti')->call('selesai')->assertHasNoErrors()
             ->assertSee('1 dari 2 kamar selesai');

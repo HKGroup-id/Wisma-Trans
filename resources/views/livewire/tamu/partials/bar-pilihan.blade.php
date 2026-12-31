@@ -101,7 +101,7 @@
                 <div class="wt-container flex max-w-[1188px] flex-wrap items-center gap-x-5 gap-y-3 pt-3 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-0 md:flex-nowrap md:py-3.5">
                     <div class="min-w-0 flex-1 max-md:col-start-1 max-md:row-start-1 md:flex-none">
                         <div class="text-xs text-[rgba(242,235,220,.75)]" data-ringkas-bar>{{ $r['jumlah'] }} kamar{{ $r['malam'] ? ' · '.$r['malam'].' malam · '.$r['rentang'] : '' }}</div>
-                        <div class="font-display text-[22px] font-extrabold leading-tight tabular-nums" data-total-bar>{{ $rp($r['total']) }}</div>
+                        <div class="font-display text-[20px] sm:text-[22px] font-extrabold leading-tight tabular-nums" data-total-bar>{{ $rp($r['total']) }}</div>
                     </div>
                     <ul class="m-0 hidden min-w-0 flex-1 list-none flex-wrap gap-2 p-0 md:flex">
                         @foreach ($r['chip'] as $c)

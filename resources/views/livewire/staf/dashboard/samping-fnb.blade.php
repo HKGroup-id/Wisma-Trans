@@ -17,7 +17,7 @@
                 <span class="flex-none whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold {{ $lencana[$j['bayar'][0]] ?? 'bg-cream-200 text-ink-500' }}">{{ $j['bayar'][1] }}</span>
             </div>
         @empty
-            <p class="m-0 px-4 py-4 text-[13px] text-ink-500">Tidak ada pesanan terjadwal hari ini.</p>
+            <p class="m-0 px-4 py-4 text-[12px] sm:text-[13px] text-ink-500">Tidak ada pesanan terjadwal hari ini.</p>
         @endforelse
     </section>
 
@@ -42,7 +42,7 @@
                 @endif
             </div>
         @empty
-            <p class="m-0 px-4 py-4 text-[13px] text-ink-500">Semua menu tersedia.</p>
+            <p class="m-0 px-4 py-4 text-[12px] sm:text-[13px] text-ink-500">Semua menu tersedia.</p>
         @endforelse
     </section>
 </div>

@@ -39,7 +39,7 @@
         </div>
         <div class="flex items-start justify-between gap-3 @[34rem]:flex-none @[34rem]:justify-end @[34rem]:gap-4">
             <div class="flex-none @[34rem]:text-right">
-                <div class="font-display text-[26px] font-extrabold leading-none tabular-nums text-ink-900" data-total>{{ Format::tampil($t['nilai'], $t['format']) }}</div>
+                <div class="font-display text-[20px] sm:text-[26px] font-extrabold leading-none tabular-nums text-ink-900" data-total>{{ Format::tampil($t['nilai'], $t['format']) }}</div>
                 <div class="mt-1.5 text-[11.5px] leading-tight text-ink-500">{{ $t['label'] }}</div>
                 @if ($t['catatan'] ?? null)<div class="mt-0.5 text-[11.5px] leading-tight text-ink-500" data-catatan-total>{{ $t['catatan'] }}</div>@endif
             </div>

@@ -31,16 +31,20 @@
         };
     })()">
 <div x-data="dataMaster(@js(['baris' => $baris, 'kosong' => $kosong, 'urlSimpan' => route('staf.maintenance.jadwal.store')]))">
-    <div class="mb-4 grid grid-cols-3 gap-3 sm:max-w-[600px]">
-        <div class="wt-card px-4 py-3"><div class="font-display text-2xl font-extrabold tabular-nums {{ $lewat ? 'text-status-dirty' : '' }}">{{ $lewat }}</div><div class="text-[12px] text-ink-500">Terlambat dirawat</div></div>
-        <div class="wt-card px-4 py-3"><div class="font-display text-2xl font-extrabold tabular-nums {{ $segera ? 'text-[#8A5E10]' : '' }}">{{ $segera }}</div><div class="text-[12px] text-ink-500">Perlu dirawat minggu ini</div></div>
-        <div class="wt-card px-4 py-3"><div class="font-display text-2xl font-extrabold tabular-nums">{{ $jadwal->where('is_active', true)->count() }}</div><div class="text-[12px] text-ink-500">Jadwal aktif</div></div>
+    @php
+        $angkaRingkas = 'font-display text-xl font-extrabold tabular-nums max-sm:text-xl sm:text-2xl';
+        $labelRingkas = 'text-[11px] leading-tight text-ink-500 max-sm:text-[11px] sm:text-[12px] sm:leading-normal';
+    @endphp
+    <div class="mb-4 grid grid-cols-3 gap-2 sm:max-w-[600px] sm:gap-3">
+        <div @class(['wt-card px-3 py-2.5 sm:px-4 sm:py-3', '!border-[rgba(212,81,74,.35)] !bg-[rgba(212,81,74,.05)]' => $lewat > 0])><div class="{{ $angkaRingkas }} {{ $lewat ? 'text-status-dirty' : '' }}">{{ $lewat }}</div><div class="{{ $labelRingkas }}">Terlambat dirawat</div></div>
+        <div class="wt-card px-3 py-2.5 sm:px-4 sm:py-3"><div class="{{ $angkaRingkas }} {{ $segera ? 'text-[#8A5E10]' : '' }}">{{ $segera }}</div><div class="{{ $labelRingkas }}">Perlu dirawat minggu ini</div></div>
+        <div class="wt-card px-3 py-2.5 sm:px-4 sm:py-3"><div class="{{ $angkaRingkas }}">{{ $jadwal->where('is_active', true)->count() }}</div><div class="{{ $labelRingkas }}">Jadwal aktif</div></div>
     </div>
     <p class="-mt-1 mb-4 text-[12px] text-ink-500">Setiap pagi pukul 07.00 WITA, Manager menerima pengingat lewat WhatsApp dan email untuk perawatan yang sudah terlambat atau harus dilakukan dalam {{ \App\Models\MaintenanceSchedule::HARI_SEGERA }} hari ke depan. Pengingat berhenti setelah perawatannya dicatat atau jadwalnya dinonaktifkan.</p>
 
     <x-staf.toolbar tambah="Tambah jadwal" cari="Cari fasilitas, area, atau vendor" />
 
-    <div class="wt-card @container overflow-x-auto">
+    <div class="wt-card @container overflow-x-auto max-md:hidden">
         <table class="w-full min-w-[980px] border-collapse">
             <thead>
                 <tr>
@@ -75,7 +79,7 @@
                         <td class="wt-td">
                             <div class="flex items-center justify-end gap-2">
                                 @if ($j->is_active)
-                                    <button type="button" class="wt-btn-sm whitespace-nowrap !border-clay-500 !text-clay-600"
+                                    <button type="button" class="wt-btn-sm whitespace-nowrap {{ $penanda === 'lewat' ? '!border-clay-500 !bg-clay-500 !text-cream-50' : '!border-clay-500 !text-clay-600' }}"
                                             title="Catat perawatan yang sudah dilakukan" @click="$dispatch('catat-pelaksanaan', @js(['url' => route('staf.maintenance.jadwal.laksanakan', $j), 'nama' => $j->facility->name.' '.$j->area_label, 'interval' => $j->interval_months, 'vendor' => $j->vendor_name ?? '']))">Catat perawatan</button>
                                 @endif
                                 <x-staf.aksi :i="$i" :aktif="$j->is_active" />
@@ -86,6 +90,48 @@
                 <x-staf.baris-kosong kolom="8" jarak="py-10" x-show="jumlah === 0" x-cloak>Tidak ada jadwal yang cocok.</x-staf.baris-kosong>
             </tbody>
         </table>
+    </div>
+
+    {{-- HP (< 768px): kartu per jadwal dari $jadwal->values() yang sama, disaring cocok() seperti tabel --}}
+    <div class="wt-card divide-y divide-cream-300 overflow-hidden md:hidden" data-daftar-jadwal-hp>
+        @foreach ($jadwal->values() as $i => $j)
+            @php $penanda = $j->penanda(); $unit = $jumlahUnit[$j->facility_id.'|'.$j->area_label] ?? 0; $terlambat = $j->is_active && $penanda === 'lewat'; @endphp
+            <div x-show="cocok(baris[{{ $i }}])" @class(['px-3.5 py-3', 'opacity-55' => ! $j->is_active, 'bg-[rgba(212,81,74,.04)]' => $terlambat])>
+                <div class="flex items-start gap-2">
+                    <div class="min-w-0 flex-1">
+                        <div class="text-[14px] font-bold leading-snug max-sm:text-[14px]">
+                            <a href="{{ route('staf.maintenance.riwayat', ['cari' => $j->area_label, 'jenis' => 'preventive']) }}" class="text-ink-900 hover:text-clay-600" title="Riwayat perawatan rutin {{ $j->facility->name }} {{ $j->area_label }}">{{ $j->facility->name }}</a> · {{ $j->area_label }}
+                        </div>
+                        <div class="text-[11px] text-ink-500">{{ $unit }} unit tercakup</div>
+                    </div>
+                    <x-staf.status :aktif="$j->is_active" />
+                </div>
+                <dl class="m-0 mt-2.5 grid grid-cols-2 gap-3 text-[13px]">
+                    <div>
+                        <dt class="text-[11px] font-semibold uppercase tracking-[.06em] text-ink-500">Berikutnya</dt>
+                        <dd @class(['m-0 mt-0.5 tabular-nums', 'font-semibold text-status-dirty' => $terlambat])>{{ $j->next_due_date->translatedFormat('d M Y') }}</dd>
+                        @if ($terlambat)
+                            <dd class="m-0"><span class="wt-lencana mt-1 bg-[rgba(212,81,74,.12)] text-status-dirty">Terlambat {{ $j->hariLewat() }} hari</span></dd>
+                        @elseif ($j->is_active && $penanda === 'segera')
+                            <dd class="m-0"><span class="wt-lencana mt-1 bg-[rgba(232,172,69,.18)] text-[#7A520C]">{{ ($sisa = (int) today()->diffInDays($j->next_due_date)) === 0 ? 'Hari ini' : "{$sisa} hari lagi" }}</span></dd>
+                        @endif
+                    </div>
+                    <div>
+                        <dt class="text-[11px] font-semibold uppercase tracking-[.06em] text-ink-500">Terakhir</dt>
+                        <dd class="m-0 mt-0.5 tabular-nums">{{ $j->last_maintenance_date?->translatedFormat('d M Y') ?? 'Belum pernah' }}</dd>
+                        <dd class="m-0 mt-0.5 text-[12px] text-ink-500">Tiap {{ $j->interval_months }} bulan{{ $j->vendor_name ? ' · '.$j->vendor_name : '' }}</dd>
+                    </div>
+                </dl>
+                <div class="mt-3 flex flex-wrap items-center gap-1.5">
+                    @if ($j->is_active)
+                        <button type="button" class="wt-btn-sm flex-1 whitespace-nowrap {{ $terlambat ? '!border-clay-500 !bg-clay-500 !text-cream-50' : '!border-clay-500 !text-clay-600' }}"
+                                title="Catat perawatan yang sudah dilakukan" @click="$dispatch('catat-pelaksanaan', @js(['url' => route('staf.maintenance.jadwal.laksanakan', $j), 'nama' => $j->facility->name.' '.$j->area_label, 'interval' => $j->interval_months, 'vendor' => $j->vendor_name ?? '']))">Catat perawatan</button>
+                    @endif
+                    <x-staf.aksi :i="$i" :aktif="$j->is_active" />
+                </div>
+            </div>
+        @endforeach
+        <p x-show="jumlah === 0" x-cloak class="m-0 px-4 py-10 text-center text-sm text-ink-500">Tidak ada jadwal yang cocok.</p>
     </div>
     <p class="mt-3 text-xs text-ink-500">Perawatan yang terlambat tampil paling atas. Klik nama fasilitas untuk melihat riwayat perawatannya. Jadwal tidak dihapus, cukup dinonaktifkan.</p>
 
@@ -180,7 +226,7 @@
                     @csrf
                     <div class="flex-none border-b border-cream-300 px-6 py-4">
                         <div id="laksana-judul" class="font-display text-[17px] font-extrabold uppercase tracking-[.04em]" x-text="'Catat perawatan ' + j.nama"></div>
-                        <div class="mt-0.5 text-[13px] text-ink-500" x-text="'Perawatan berikutnya dijadwalkan ' + j.interval + ' bulan setelah tanggal perawatan ini'"></div>
+                        <div class="mt-0.5 text-[12px] sm:text-[13px] text-ink-500" x-text="'Perawatan berikutnya dijadwalkan ' + j.interval + ' bulan setelah tanggal perawatan ini'"></div>
                     </div>
                     <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
                         <x-staf.field nama="tanggal" label="Tanggal perawatan" wajib>
@@ -205,7 +251,7 @@
                         </x-staf.field>
                         <x-staf.field nama="cost" label="Biaya (opsional)">
                             <span class="relative block">
-                                <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-ink-500">Rp</span>
+                                <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[12px] sm:text-[13px] text-ink-500">Rp</span>
                                 <input type="text" name="cost" inputmode="numeric" placeholder="1.200.000" class="wt-input pl-9 tabular-nums" :class="pesan('cost') && 'is-invalid'" @input="hapus('cost')">
                             </span>
                         </x-staf.field>

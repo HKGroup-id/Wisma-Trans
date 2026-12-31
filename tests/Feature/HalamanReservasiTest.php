@@ -415,7 +415,7 @@ class HalamanReservasiTest extends TestCase
         Carbon::setTestNow('2026-10-06 14:10:00');
 
         Livewire::actingAs($this->akun('fo'))->test(CheckIn::class)
-            ->assertSee($r->reservation_code)->assertSee('1 kamar · 111')
+            ->assertSee($r->reservation_code)->assertSee('111')->assertSee('1 kamar · ')
             ->call('open', $r->id)
             ->set('penempatan.'.$baris->id, (string) $this->kamar('201')->id)
             ->call('simpan')->assertHasErrors(['kamar.'.$baris->id])

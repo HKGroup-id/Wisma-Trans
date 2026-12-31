@@ -72,7 +72,7 @@ class KalenderRiwayatStatusTest extends TestCase
         $this->assertSame($sebelum - 1, $k['sisa']['2026-10-08'][$dlx]);
         $this->assertSame([15, 14], [(int) $k['jumlahKamar'][$dlx], $k['sisa']['2026-10-08'][$dlx]]);
 
-        $this->kalender('fo')->assertSee('Sisa kamar')->assertSee('14/15')->assertSee('Belum dapat kamar · Deluxe Room')
+        $this->kalender('fo')->assertSee('Sisa kamar')->assertSee('sisa 14 dari 15 kamar') // lencana n/total: angka dan /total di span terpisah->assertSee('Belum dapat kamar · Deluxe Room')
             ->assertSee('kamar Perbaikan tidak dihitung tersedia')
             // Kamar 103 sedang Perbaikan: arsir di kolom hari ini
             ->assertSeeHtml('data-perbaikan="103"');
@@ -168,8 +168,8 @@ class KalenderRiwayatStatusTest extends TestCase
 
         // Papan: kartu kamar dan ringkasan memakai variabel warna status; ringkasan aktif saat disaring
         Livewire::actingAs($this->akun('fo'))->test(RoomStatusBoard::class)
-            ->assertSee('--st: #2E9E55; --st-bg: #E6F5EB;', false)->assertSee('wt-st-kartu', false)->assertSee('wt-st-badge', false)
-            ->call('filterBy', 'available')->assertSeeHtml('wt-st-ringkasan flex items-center gap-3 rounded-lg px-4 py-3 text-left shadow-wt-xs transition-shadow hover:shadow-wt-md is-aktif')
+            ->assertSee('--st: #2E9E55; --st-bg: #E6F5EB;', false)->assertSee('wt-st-kartu', false)->assertSee('data-status-pendek', false)
+            ->call('filterBy', 'available')->assertSeeHtml('wt-st-ringkasan flex min-w-0 flex-col items-start justify-center gap-1 rounded-[14px] border-l px-2.5 py-2 text-left transition-shadow hover:shadow-wt-md sm:flex-row sm:items-center sm:gap-2 sm:px-3 sm:py-2.5 is-aktif')
             ->call('filterBy', 'available')->assertSet('filter', '');
     }
 
@@ -186,7 +186,8 @@ class KalenderRiwayatStatusTest extends TestCase
             ->assertSet('dari', '2026-09-30')->assertSet('sampai', '2026-10-06');
         $sebelum = $layar->viewData('sebelum');
         $this->assertSame([null, 'available', 'occupied_clean'], [$sebelum[$a]->status_lalu, $sebelum[$b]->status_lalu, $sebelum[$c]->status_lalu]);
-        $layar->assertSeeInOrder(['Tamu minta dibersihkan', 'Check-in RSV-0012', 'Selesai dibersihkan'])
+        // Kode RSV di catatan ditebalkan (<strong>), jadi teks dan kodenya dicari terpisah
+        $layar->assertSeeInOrder(['Tamu minta dibersihkan', 'Check-in', 'RSV-0012', 'Selesai dibersihkan'])
             ->assertSee('2 jam 15 menit')->assertSee('kurang dari 1 menit')->assertSee('Sistem')->assertSee('Rina Wulandari');
 
         // Lini masa kamar: total waktu per status sampai sekarang (10.00)

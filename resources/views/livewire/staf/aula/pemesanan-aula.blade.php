@@ -27,7 +27,7 @@
             <form wire:submit="simpanBaru" aria-labelledby="baru-judul" novalidate class="flex w-full max-w-[880px] flex-col rounded-md border border-cream-300 bg-cream-50 shadow-wt-xs">
                 <div class="border-b border-cream-300 px-4 py-4 sm:px-6">
                     <h2 id="baru-judul" class="m-0 font-display text-[17px] font-extrabold uppercase tracking-[.04em]">Catat pemesanan aula</h2>
-                    <p class="m-0 mt-0.5 text-[13px] text-ink-500">Pengajuan langsung menahan tanggal dan masuk ke tab Menunggu. Putuskan paling lambat 3×24 jam.</p>
+                    <p class="m-0 mt-0.5 text-[12px] sm:text-[13px] text-ink-500">Pengajuan langsung menahan tanggal dan masuk ke tab Menunggu. Putuskan paling lambat 3×24 jam.</p>
                 </div>
                 <div class="grid gap-4 px-4 py-5 sm:grid-cols-2 sm:px-6">
                     @if ($daftarAula->count() > 1)
@@ -63,7 +63,7 @@
             <section aria-labelledby="hb-judul" class="flex w-full max-w-[880px] flex-col rounded-md border border-cream-300 bg-cream-50 shadow-wt-xs">
                 <div class="border-b border-cream-300 px-4 py-4 sm:px-6">
                     <h2 id="hb-judul" class="m-0 flex flex-wrap items-center gap-2.5"><span class="font-display text-[17px] font-extrabold uppercase tracking-[.04em]">{{ $b->booking_code }}</span><span class="wt-lencana {{ $warna[$b->status] ?? 'bg-[rgba(212,81,74,.12)] text-status-dirty' }}" data-label-staf>{{ $lihatSaja ? $b->label() : $b->labelStaf() }}</span></h2>
-                    <div class="mt-1 text-[13px] text-ink-500">{{ $b->hall->name }} · {{ $b->jadwal() }} WITA</div>
+                    <div class="mt-1 text-[12px] sm:text-[13px] text-ink-500">{{ $b->hall->name }} · {{ $b->jadwal() }} WITA</div>
                 </div>
                 <div class="px-4 py-5 sm:px-6">
                     <dl class="m-0 grid grid-cols-1 gap-x-6 gap-y-3 text-[13px] min-[420px]:grid-cols-2">
@@ -152,46 +152,58 @@
     {{-- Daftar pemesanan --}}
     @else
         @php
-            $judulKelompok = 'flex items-center gap-3 font-display text-[11px] font-bold uppercase tracking-[.08em] text-ink-500 after:h-px after:flex-1 after:bg-cream-300';
+            $judulKelompok = 'flex items-center gap-3 font-display text-[10.5px] font-extrabold uppercase tracking-[.12em] text-ink-500 max-sm:text-[10.5px] after:h-px after:flex-1 after:bg-cream-300';
             $tabTampil = array_filter([
                 'menunggu' => $lihatSaja ? null : ['Menunggu', $jumlah['pending'] ?? 0],
                 'terkonfirmasi' => ['Terkonfirmasi', $jumlah['confirmed'] ?? 0],
                 'riwayat' => ['Riwayat', null],
             ]);
+            $tombolKepala = 'inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-[11px] px-4 text-[13px] font-semibold hover:no-underline';
+            // Lencana status Riwayat: Selesai hijau, Ditolak/Dibatalkan merah, Kedaluwarsa abu
+            $lencanaRiwayat = function ($x) use ($lihatSaja) {
+                $label = $lihatSaja ? $x->label() : $x->labelStaf();
+                $warna = $label === 'Kedaluwarsa' ? 'bg-cream-200 text-ink-500' : ([
+                    'completed' => 'bg-[rgba(92,158,103,.14)] text-status-available',
+                    'rejected' => 'bg-[rgba(212,81,74,.10)] text-status-dirty',
+                    'cancelled' => 'bg-[rgba(212,81,74,.10)] text-status-dirty',
+                ][$x->status] ?? 'bg-cream-200 text-ink-500');
+
+                return '<span class="inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold '.$warna.'">'.e($label).'</span>';
+            };
         @endphp
         <div wire:key="hb-daftar">
-            {{-- Kepala halaman --}}
-            <div class="mb-5 flex flex-wrap items-end justify-between gap-4">
+            {{-- Kepala halaman: HP menumpuk (Pemesanan langsung selebar penuh, lalu Kalender + Catat pengajuan) --}}
+            <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-4">
                 <div class="min-w-0">
-                    <h1 class="m-0 font-display text-[24px] font-extrabold leading-tight text-ink-900">Pemesanan Aula</h1>
-                    @if ($aulaUtama)<p class="m-0 mt-1 text-[13px] text-ink-500" data-subjudul-aula>{{ $aulaUtama->name }} · kapasitas {{ $aulaUtama->capacity }} orang</p>@endif
+                    <h1 class="m-0 font-display text-[18px] font-extrabold leading-tight text-ink-900 max-sm:text-[18px] sm:text-[24px]">Pemesanan Aula</h1>
+                    @if ($aulaUtama)<p class="m-0 mt-1 text-[12px] sm:text-[13px] text-ink-500" data-subjudul-aula>{{ $aulaUtama->name }} · kapasitas {{ $aulaUtama->capacity }} orang</p>@endif
                 </div>
-                <div class="flex flex-wrap items-center gap-2">
-                    <a href="{{ route('staf.aula-kalender') }}" class="inline-flex h-10 items-center gap-2 rounded-lg border border-cream-300 bg-cream-50 px-4 text-[13px] font-semibold text-brown-800 hover:bg-cream-200 hover:no-underline">
+                <div class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+                    <a href="{{ route('staf.aula-kalender') }}" @class([$tombolKepala, 'order-2 border border-cream-300 bg-cream-50 text-brown-800 hover:bg-cream-200 sm:order-none', 'col-span-2' => ! $bolehKelola])>
                         <x-staf.ikon nama="kalender" ukuran="16" />Kalender
                     </a>
                     @if ($bolehKelola)
-                        <button type="button" wire:click="bukaBaru" class="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-cream-300 bg-cream-50 px-4 text-[13px] font-semibold text-brown-800 hover:bg-cream-200">
+                        <button type="button" wire:click="bukaBaru" class="{{ $tombolKepala }} order-3 border border-cream-300 bg-cream-50 text-brown-800 hover:bg-cream-200 sm:order-none">
                             <x-staf.ikon nama="tambah" ukuran="16" />Catat pengajuan
                         </button>
                     @endif
                     @if ($bolehPutuskan)
-                        <a href="{{ route('staf.aula-langsung') }}" class="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border-0 bg-clay-500 px-4 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600 hover:text-cream-50 hover:no-underline" data-pemesanan-langsung>
+                        <a href="{{ route('staf.aula-langsung') }}" class="{{ $tombolKepala }} order-1 col-span-2 h-[44px] border-0 bg-clay-500 font-display font-bold text-cream-50 hover:bg-clay-600 hover:text-cream-50 sm:order-none sm:h-10" data-pemesanan-langsung>
                             <x-staf.ikon nama="aula" ukuran="16" />Pemesanan langsung
                         </a>
                     @endif
                 </div>
             </div>
 
-            {{-- Tab bergaris bawah --}}
-            <div class="wt-geser mb-5 flex gap-6 border-b border-cream-300" role="tablist" aria-label="Saring pemesanan">
+            {{-- Segmen Menunggu / Terkonfirmasi / Riwayat: HP sama lebar, sm ke atas mengikuti isi --}}
+            <div @class(['mb-5 grid rounded-xl border border-cream-300 bg-cream-50 p-[3px] sm:inline-flex', 'grid-cols-3' => count($tabTampil) === 3, 'grid-cols-2' => count($tabTampil) === 2]) role="tablist" aria-label="Saring pemesanan">
                 @foreach ($tabTampil as $v => [$l, $n])
                     <button type="button" wire:click="$set('tab', '{{ $v }}')" role="tab" aria-selected="{{ $tab === $v ? 'true' : 'false' }}" data-tab-aula="{{ $v }}"
-                            @class(['-mb-px inline-flex items-center gap-2 border-0 border-b-2 bg-transparent px-0.5 pb-2.5 pt-1 text-[14px] font-semibold',
-                                'border-clay-500 text-ink-900' => $tab === $v, 'border-transparent text-ink-500 hover:text-ink-900' => $tab !== $v])>
+                            @class(['inline-flex h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[9px] border-0 px-1.5 text-[12.5px] font-semibold max-sm:text-[12.5px] sm:px-4 sm:text-[13px]',
+                                'bg-brown-800 text-cream-50' => $tab === $v, 'bg-transparent text-ink-500 hover:text-ink-900' => $tab !== $v])>
                         {{ $l }}
                         @if ($n !== null)
-                            <span @class(['rounded-full px-2 text-[11px] font-bold tabular-nums', 'bg-clay-500 text-cream-50' => $tab === $v, 'bg-cream-200 text-ink-500' => $tab !== $v])>{{ $n }}</span>
+                            <span class="text-[12px] font-bold tabular-nums opacity-60 max-sm:text-[12px]">{{ $n }}</span>
                         @endif
                     </button>
                 @endforeach
@@ -221,20 +233,20 @@
                     </div>
                 @endif
             @else
-                {{-- Riwayat: saringan + tabel --}}
-                <div class="mb-3 flex flex-wrap items-center gap-3">
-                    <label class="relative block min-w-0 flex-[1_1_240px] sm:max-w-[300px]">
+                {{-- Riwayat: saringan + daftar (HP) / tabel (md ke atas) --}}
+                <div class="mb-3 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+                    <label class="relative block w-full min-w-0 sm:w-[320px]">
                         <span class="sr-only">Cari kode, nama acara, atau penyewa</span>
                         <x-staf.ikon nama="cari" ukuran="16" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" />
                         <input type="search" wire:model.live.debounce.400ms="cari" maxlength="100" placeholder="Cari kode, acara, atau penyewa" class="wt-input pl-9">
                     </label>
-                    <div class="inline-flex rounded-lg border border-cream-300 bg-cream-50 p-0.5" role="group" aria-label="Status riwayat">
+                    <div class="wt-geser -mx-4 flex gap-1.5 px-4 sm:mx-0 sm:px-0" role="group" aria-label="Status riwayat">
                         @foreach (['' => 'Semua'] + ($lihatSaja ? ['completed' => 'Selesai'] : \App\Livewire\Staf\Aula\PemesananAula::STATUS_RIWAYAT) as $v => $l)
                             <button type="button" wire:click="$set('status', '{{ $v }}')" aria-pressed="{{ $status === $v ? 'true' : 'false' }}"
-                                    @class(['h-8 rounded-md border-0 px-3.5 text-[13px] font-semibold', 'bg-brown-800 text-cream-50' => $status === $v, 'bg-transparent text-ink-500 hover:text-ink-900' => $status !== $v])>{{ $l }}</button>
+                                    @class(['h-9 flex-none whitespace-nowrap rounded-full border px-3.5 text-[13px] font-semibold', 'border-brown-800 bg-brown-800 text-cream-50' => $status === $v, 'border-cream-300 bg-cream-50 text-ink-500 hover:text-ink-900' => $status !== $v])>{{ $l }}</button>
                         @endforeach
                     </div>
-                    <div wire:ignore x-data="rentangTanggal({ wire: true })" class="relative w-[240px]" data-rentang-tanggal>
+                    <div wire:ignore x-data="rentangTanggal({ wire: true })" class="relative w-full sm:w-[240px]" data-rentang-tanggal>
                         <input type="hidden" x-ref="dari" value="{{ $dari }}">
                         <input type="hidden" x-ref="sampai" value="{{ $sampai }}">
                         <svg class="pointer-events-none absolute left-3 top-1/2 z-[1] -translate-y-1/2 text-clay-600" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>
@@ -244,11 +256,39 @@
                         </button>
                     </div>
                     @if ($adaSaringan)
-                        <button type="button" wire:click="resetSaringan" x-on:click="$root.querySelector('[data-rentang-tanggal]')?._x_dataStack?.[0]?.fp?.clear()" class="border-0 bg-transparent p-0 text-[13px] font-semibold text-clay-600 hover:underline" data-reset-saringan>Reset</button>
+                        <button type="button" wire:click="resetSaringan" x-on:click="$root.querySelector('[data-rentang-tanggal]')?._x_dataStack?.[0]?.fp?.clear()" class="self-start border-0 bg-transparent p-0 pointer-coarse:py-3 text-[13px] font-semibold text-clay-600 hover:underline sm:self-auto" data-reset-saringan>Atur ulang</button>
                     @endif
                 </div>
-                <div class="@container overflow-x-auto rounded-2xl border border-cream-300 bg-cream-50 shadow-[0_1px_3px_rgba(62,42,28,.07)]">
-                    <table class="w-full min-w-[820px] border-collapse">
+
+                {{-- HP: satu kartu berisi baris; seluruh baris membuka detail --}}
+                <div class="overflow-hidden rounded-2xl border border-cream-300 bg-cream-50 shadow-[0_1px_3px_rgba(62,42,28,.07)] md:hidden" data-daftar-riwayat-aula-hp>
+                    @forelse ($riwayat as $x)
+                        @php $instansi = $x->namaInstansi(); @endphp
+                        <button type="button" wire:key="riwayat-aula-hp-{{ $x->id }}" wire:click="open({{ $x->id }})"
+                                class="block w-full border-0 border-b border-cream-200 bg-transparent px-3.5 py-3 text-left last:border-b-0 hover:bg-row-hover">
+                            <span class="flex items-center justify-between gap-2">
+                                <span class="text-[12px] font-semibold tabular-nums text-ink-500">{{ $x->booking_code }}</span>
+                                {!! $lencanaRiwayat($x) !!}
+                            </span>
+                            <span class="mt-1 flex items-start justify-between gap-3">
+                                <span class="min-w-0 text-[14px] font-bold leading-snug text-ink-900 max-sm:text-[14px]">{{ \Illuminate\Support\Str::ucfirst($x->purpose ?: 'Acara') }}</span>
+                                @unless ($lihatSaja)
+                                    <span class="flex-none text-[13px] font-semibold tabular-nums text-ink-900">{{ (float) $x->rental_price > 0 ? $rp($x->rental_price) : '—' }}</span>
+                                @endunless
+                            </span>
+                            <span class="mt-0.5 block truncate text-[12px] text-ink-500">{{ $instansi ? $instansi.' · '.$x->customer?->full_name : $x->customer?->full_name }} · {{ $instansi ? 'Instansi' : 'Perorangan' }}</span>
+                            <span class="mt-0.5 block text-[12px] tabular-nums text-ink-900">{{ $x->jadwal() }}</span>
+                            @if ($x->alasanAkhir())
+                                <span class="mt-1 block text-[11.5px] italic leading-snug text-ink-500 max-sm:text-[11.5px]">{{ $x->alasanAkhir() }}</span>
+                            @endif
+                        </button>
+                    @empty
+                        <p class="m-0 px-4 py-10 text-center text-sm text-ink-500">Tidak ada pemesanan{{ $adaSaringan ? ' yang cocok dengan saringan' : ' di riwayat' }}.</p>
+                    @endforelse
+                </div>
+
+                <div class="@container overflow-x-auto rounded-2xl border border-cream-300 bg-cream-50 shadow-[0_1px_3px_rgba(62,42,28,.07)] max-md:hidden">
+                    <table class="w-full min-w-[720px] border-collapse">
                         <thead>
                             <tr>
                                 <th class="wt-th">Kode</th>
@@ -260,11 +300,7 @@
                         </thead>
                         <tbody>
                             @forelse ($riwayat as $x)
-                                @php
-                                    $instansi = $x->namaInstansi();
-                                    $nadaRiwayat = ['completed' => 'border-[rgba(92,158,103,.5)] text-status-available', 'rejected' => 'border-[rgba(212,81,74,.45)] text-status-dirty', 'cancelled' => 'border-cream-300 text-ink-500'][$x->status] ?? 'border-cream-300 text-ink-500';
-                                    $titikRiwayat = ['completed' => 'bg-status-available', 'rejected' => 'bg-status-dirty', 'cancelled' => 'bg-[#9B8B78]'][$x->status] ?? 'bg-[#9B8B78]';
-                                @endphp
+                                @php $instansi = $x->namaInstansi(); @endphp
                                 <tr wire:key="riwayat-aula-{{ $x->id }}" wire:click="open({{ $x->id }})" class="cursor-pointer align-top hover:bg-row-hover">
                                     <td class="wt-td whitespace-nowrap font-semibold tabular-nums">{{ $x->booking_code }}</td>
                                     <td class="wt-td whitespace-nowrap">
@@ -278,7 +314,7 @@
                                         <td class="wt-td whitespace-nowrap text-right tabular-nums">{{ (float) $x->rental_price > 0 ? $rp($x->rental_price) : '—' }}</td>
                                     @endunless
                                     <td class="wt-td">
-                                        <span class="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold {{ $nadaRiwayat }}"><span class="h-1.5 w-1.5 rounded-full {{ $titikRiwayat }}" aria-hidden="true"></span>{{ $lihatSaja ? $x->label() : $x->labelStaf() }}</span>
+                                        {!! $lencanaRiwayat($x) !!}
                                         @if ($x->alasanAkhir())<div class="mt-1 max-w-[240px] text-[12px] text-ink-500">{{ $x->alasanAkhir() }}</div>@endif
                                     </td>
                                 </tr>
@@ -289,7 +325,7 @@
                     </table>
                 </div>
                 <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-                    <span class="text-[13px] text-ink-500" data-kaki-riwayat>{{ $riwayat->total() }} pemesanan{{ $lihatSaja ? '' : ' · pendapatan acara selesai '.$rp($pendapatanSelesai) }}</span>
+                    <span class="text-[12px] sm:text-[13px] text-ink-500" data-kaki-riwayat>{{ $riwayat->total() }} pemesanan{{ $lihatSaja ? '' : ' · pendapatan acara selesai '.$rp($pendapatanSelesai) }}</span>
                     {{ $riwayat->links('partials.halaman', ['tanpaRingkas' => true]) }}
                 </div>
             @endif

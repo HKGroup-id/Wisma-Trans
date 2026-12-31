@@ -100,7 +100,7 @@
 @endphp
 
 <x-layouts.guest :title="$title">
-<div @class(["wt-container animate-wt-masuk py-10 sm:py-14", "max-w-[980px]" => $siapBayar, "max-w-[760px]" => ! $siapBayar])
+<div @class(["wt-teks-ringkas wt-container animate-wt-masuk py-10 sm:py-14", "max-w-[980px]" => $siapBayar, "max-w-[760px]" => ! $siapBayar])
      x-data="statusPesanan">
     {{-- Status dari dapur tampil tanpa muat ulang manual (StatusTamu::pesanan, dicek tiap 10 detik) --}}
     @if ($pantau)

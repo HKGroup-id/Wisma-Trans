@@ -72,10 +72,11 @@
 
     {{-- Tab status --}}
     <div class="mb-4 flex flex-wrap items-center gap-3">
-        <nav class="inline-flex flex-wrap rounded-lg border border-cream-300 bg-cream-50 p-0.5" aria-label="Status laporan">
+        {{-- Di bawah 768px satu baris yang bisa digeser mendatar --}}
+        <nav class="wt-geser inline-flex max-w-full flex-nowrap rounded-lg border border-cream-300 bg-cream-50 p-0.5 md:flex-wrap" aria-label="Status laporan">
             @foreach ($tabs as $v => $l)
                 <a href="{{ route('staf.maintenance.index', array_filter(['tab' => $v] + $saring)) }}" @if ($tab === $v) aria-current="page" @endif
-                   @class(['inline-flex h-8 items-center gap-2 rounded-md px-3.5 text-[13px] font-semibold hover:no-underline',
+                   @class(['inline-flex h-8 flex-none items-center gap-2 whitespace-nowrap rounded-md px-3.5 text-[13px] font-semibold hover:no-underline',
                        'bg-brown-800 text-cream-50 hover:text-cream-50' => $tab === $v, 'text-ink-500 hover:text-ink-900' => $tab !== $v])>
                     {{ $l }}
                     <span @class(['rounded-full px-1.5 text-[11px] tabular-nums', 'bg-[rgba(242,235,220,.2)]' => $tab === $v, 'bg-cream-200' => $tab !== $v])>{{ $jumlah[$v] ?? 0 }}</span>
@@ -87,17 +88,17 @@
     {{-- Saringan --}}
     <form method="GET" class="mb-4 flex flex-wrap items-center gap-3">
         <input type="hidden" name="tab" value="{{ $tab }}">
-        <label class="relative block min-w-0 flex-[1_1_200px] sm:max-w-[240px]">
+        <label class="relative block min-w-0 max-sm:basis-full sm:flex-[1_1_200px] sm:max-w-[240px]">
             <span class="sr-only">Cari kode</span>
             <x-staf.ikon nama="cari" ukuran="16" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" />
             <input type="search" name="cari" value="{{ $saring['cari'] }}" placeholder="Cari kode, mis. MNT-0003" class="wt-input pl-9">
         </label>
-        <x-staf.pilih name="prioritas" kirim label="Saring prioritas" class="w-[170px]" :nilai="$saring['prioritas']"
+        <x-staf.pilih name="prioritas" kirim label="Saring prioritas" class="wt-isian-bebas w-[calc(50%-6px)] sm:w-[170px]" :nilai="$saring['prioritas']"
                       :pilihan="['' => 'Semua prioritas'] + MaintenanceRequest::PRIORITAS" />
-        <x-staf.pilih name="lokasi" kirim label="Saring lokasi" class="w-[170px]" :nilai="$saring['lokasi']"
+        <x-staf.pilih name="lokasi" kirim label="Saring lokasi" class="wt-isian-bebas w-[calc(50%-6px)] sm:w-[170px]" :nilai="$saring['lokasi']"
                       :pilihan="['' => 'Semua lokasi', 'kamar' => 'Kamar', 'area' => 'Area umum']" />
         @if ($tab === 'completed')
-            <x-staf.pilih name="jalur" kirim label="Saring jalur cepat" class="w-[240px]" :nilai="$saring['jalur']"
+            <x-staf.pilih name="jalur" kirim label="Saring jalur cepat" class="w-full sm:w-[240px]" :nilai="$saring['jalur']"
                           :pilihan="['' => 'Semua cara selesai'] + $pilihanJalur" />
         @endif
         @if (array_filter($saring))
@@ -105,8 +106,50 @@
         @endif
     </form>
 
-    <div class="wt-card @container overflow-x-auto">
-        <table class="wt-tabel-kartu w-full min-w-[920px] border-collapse">
+    @php
+        // Garis warna prioritas 4px di kiri: sel pertama tabel (inset shadow) dan pembungkus baris daftar HP
+        $garisSel = ['high' => 'shadow-[inset_4px_0_0_var(--color-status-dirty)]', 'medium' => 'shadow-[inset_4px_0_0_var(--color-status-maintenance)]', 'low' => 'shadow-[inset_4px_0_0_var(--color-cream-400)]'];
+        $garisBaris = ['high' => 'border-l-status-dirty', 'medium' => 'border-l-status-maintenance', 'low' => 'border-l-cream-400'];
+        $pelaporDepan = fn ($l) => \Illuminate\Support\Str::before((string) $l->reporter?->name, ' ') ?: '—';
+    @endphp
+
+    {{-- HP (< 768px): daftar baris dari $laporan yang sama --}}
+    <div class="wt-card divide-y divide-cream-300 overflow-hidden md:hidden" data-daftar-penanganan-hp>
+        @forelse ($laporan as $l)
+            <button type="button" @click="buka({{ $loop->index }})"
+                    class="flex w-full items-center gap-3 border-0 border-l-4 bg-transparent py-3 pl-3 pr-3.5 text-left hover:bg-row-hover {{ $garisBaris[$l->priority] ?? 'border-l-cream-400' }}">
+                <span class="min-w-0 flex-1">
+                    <span class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-[12px] font-semibold tabular-nums text-ink-500">{{ $l->request_code }}</span>
+                        @if ($l->isJalurCepat())<x-staf.lencana-mnt jalur-cepat />@endif
+                        <span class="ml-auto"><x-staf.lencana-mnt :prioritas="$l->priority" /></span>
+                    </span>
+                    <span class="mt-1 block text-[14.5px] font-bold leading-snug text-ink-900 max-sm:text-[14.5px]">{{ $l->lokasi() }}</span>
+                    <span class="mt-0.5 block text-[13px] leading-snug text-ink-900 max-sm:text-[13px]">{{ Str::limit($l->damage_description, 80) }}</span>
+                    <span class="mt-1 block text-[12px] text-ink-500 max-sm:text-[12px]">
+                        @if ($tab === 'reported')
+                            {{ $pelaporDepan($l) }} · {{ $l->reported_at->translatedFormat('d M Y, H.i') }} · {{ $l->reported_at->diffForHumans() }}
+                        @elseif ($tab === 'in_progress')
+                            {{ $l->pengerja() ?? '—' }} · sejak {{ $l->started_at?->translatedFormat('d M, H.i') }}
+                        @elseif ($tab === 'completed')
+                            {{ $l->pengerja() ?? '—' }} · {{ $l->cost !== null ? $rp($l->cost) : ($l->isJalurCepat() ? 'Belum diisi' : '—') }}
+                        @else
+                            {{ $l->pengerja() ?? ($l->reporter?->name ?? '—') }}
+                        @endif
+                    </span>
+                    @if (($k = $l->kamar()) && $k->status === RoomStatus::Maintenance)
+                        <span class="mt-0.5 block text-[11px] text-status-dirty">Kamar ditutup (Perbaikan)</span>
+                    @endif
+                </span>
+                <span class="flex-none text-[18px] leading-none text-ink-500" aria-hidden="true">›</span>
+            </button>
+        @empty
+            <p class="m-0 px-4 py-10 text-center text-sm text-ink-500">Tidak ada laporan {{ Str::lower($tabs[$tab]) }}{{ array_filter($saring) ? ' yang cocok dengan saringan' : '' }}.</p>
+        @endforelse
+    </div>
+
+    <div class="wt-card @container overflow-x-auto max-md:hidden">
+        <table class="w-full min-w-[760px] border-collapse">
             <thead>
                 <tr>
                     <th class="wt-th">Kode</th>
@@ -119,18 +162,18 @@
             <tbody>
                 @forelse ($laporan as $i => $l)
                     <tr @click="buka({{ $loop->index }})" class="cursor-pointer hover:bg-row-hover">
-                        <td class="wt-td wt-kartu-judul whitespace-nowrap font-semibold tabular-nums">
+                        <td class="wt-td whitespace-nowrap font-semibold tabular-nums {{ $garisSel[$l->priority] ?? '' }}">
                             {{ $l->request_code }}
                             @if ($l->isJalurCepat())<div class="mt-1"><x-staf.lencana-mnt jalur-cepat /></div>@endif
                         </td>
                         <td class="wt-td max-w-[420px]" data-label="Kerusakan">
                             <div class="font-semibold">{{ $l->lokasi() }}</div>
-                            <div class="mt-0.5 text-[13px] text-ink-500">{{ Str::limit($l->damage_description, 80) }}</div>
+                            <div class="mt-0.5 text-[12px] sm:text-[13px] text-ink-500">{{ Str::limit($l->damage_description, 80) }}</div>
                             @if (($k = $l->kamar()) && $k->status === RoomStatus::Maintenance)
                                 <div class="mt-0.5 text-[11px] text-status-dirty">Kamar ditutup (Perbaikan)</div>
                             @endif
                         </td>
-                        <td class="wt-td" data-label="Prioritas"><x-staf.lencana-mnt :prioritas="$l->priority" /></td>
+                        <td class="wt-td whitespace-nowrap" data-label="Prioritas"><x-staf.lencana-mnt :prioritas="$l->priority" /></td>
                         <td class="wt-td whitespace-nowrap text-ink-500" data-label="{{ $tab === 'reported' ? 'Dilaporkan' : ($tab === 'in_progress' ? 'Dikerjakan' : 'Pengerja') }}">
                             @if ($tab === 'reported')
                                 {{ $l->reported_at->translatedFormat('d M Y, H.i') }}
@@ -163,20 +206,22 @@
     {{-- Panel detail dan aksi --}}
     <div x-show="pilih !== null" x-cloak @click="tutup()" x-transition.opacity class="fixed inset-0 z-[340] bg-[rgba(62,42,28,.30)]"></div>
     <aside x-show="pilih !== null" x-cloak role="dialog" aria-modal="true" aria-labelledby="mnt-judul"
-           x-transition:enter="transition duration-200 ease-wt" x-transition:enter-start="translate-x-8 opacity-0" x-transition:enter-end="translate-x-0 opacity-100"
-           class="fixed inset-y-0 right-0 z-[345] flex w-[520px] max-w-full flex-col border-l pb-[env(safe-area-inset-bottom)] sm:max-w-[94vw] border-cream-300 bg-cream-50 shadow-wt-lg">
+           x-transition:enter="transition duration-200 ease-wt" x-transition:enter-start="max-sm:translate-y-8 sm:translate-x-8 opacity-0" x-transition:enter-end="translate-x-0 translate-y-0 opacity-100"
+           class="fixed z-[345] flex flex-col border-cream-300 bg-cream-50 pb-[env(safe-area-inset-bottom)] shadow-wt-lg max-sm:inset-x-0 max-sm:bottom-0 max-sm:top-auto max-sm:max-h-[88dvh] max-sm:rounded-t-2xl max-sm:border-t sm:inset-y-0 sm:right-0 sm:w-[520px] sm:max-w-[94vw] sm:border-l">
         <template x-if="b">
             <div class="flex min-h-0 flex-1 flex-col">
-                <div class="flex flex-none items-center gap-3 border-b border-cream-300 px-6 py-4">
+                {{-- Pegangan lembar bawah (HP) --}}
+                <div class="flex flex-none justify-center pt-2.5 sm:hidden" aria-hidden="true"><span class="h-1 w-10 rounded bg-cream-300"></span></div>
+                <div class="flex flex-none items-center gap-3 border-b border-cream-300 px-4 py-4 max-sm:pt-2 sm:px-6">
                     <div class="min-w-0 flex-1">
                         <div id="mnt-judul" class="font-display text-[17px] font-extrabold uppercase tracking-[.04em]" x-text="b.kode"></div>
-                        <div class="mt-0.5 text-[13px] text-ink-500" x-text="b.lokasi + ' · Prioritas ' + b.prioritas"></div>
+                        <div class="mt-0.5 text-[12px] sm:text-[13px] text-ink-500" x-text="b.lokasi + ' · Prioritas ' + b.prioritas"></div>
                         <div x-show="b.jalurCepat" class="mt-1.5"><x-staf.lencana-mnt jalur-cepat /></div>
                     </div>
                     <button type="button" @click="tutup()" class="flex h-8 w-8 pointer-coarse:h-11 pointer-coarse:w-11 flex-none items-center justify-center rounded border border-cream-300 bg-transparent text-brown-800 hover:bg-cream-200" aria-label="Tutup"><x-staf.ikon nama="tutup" ukuran="16" /></button>
                 </div>
 
-                <div class="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+                <div class="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
                     <p class="m-0 whitespace-pre-line text-sm" x-text="b.deskripsi"></p>
                     <div x-show="b.foto.length" class="mt-3 flex flex-wrap gap-2">
                         <template x-for="u in b.foto" :key="u"><a :href="u" target="_blank" rel="noopener"><img :src="u" alt="Foto kerusakan" class="h-20 w-20 rounded-md border border-cream-300 object-cover"></a></template>
@@ -195,14 +240,14 @@
 
                     {{-- Tombol aksi sesuai status --}}
                     <div x-show="['reported', 'in_progress'].includes(b.status) && !aksi" class="mt-5 flex flex-wrap gap-2 border-t border-cream-300 pt-5">
-                        <button type="button" x-show="b.status === 'reported'" @click="mulai('kerjakan')" class="h-9 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Kerjakan</button>
-                        <button type="button" x-show="b.status === 'in_progress'" @click="mulai('selesai')" class="h-9 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Selesai</button>
-                        <button type="button" x-show="b.bisaJalurCepat" @click="mulai('jalur')" class="wt-btn-sm h-9">Selesaikan jalur cepat</button>
-                        <button type="button" @click="mulai('batal')" class="wt-btn-sm h-9 !text-status-dirty">Batalkan</button>
+                        <button type="button" x-show="b.status === 'reported'" @click="mulai('kerjakan')" class="h-11 w-full sm:h-9 sm:w-auto rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Kerjakan</button>
+                        <button type="button" x-show="b.status === 'in_progress'" @click="mulai('selesai')" class="h-11 w-full sm:h-9 sm:w-auto rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Selesai</button>
+                        <button type="button" x-show="b.bisaJalurCepat" @click="mulai('jalur')" class="wt-btn-sm h-9 flex-1 justify-center sm:flex-none">Selesaikan jalur cepat</button>
+                        <button type="button" @click="mulai('batal')" class="wt-btn-sm h-9 flex-1 justify-center sm:flex-none !text-status-dirty">Batalkan</button>
                     </div>
                     {{-- Laporan jalur cepat: pengerja, biaya, dan catatan dilengkapi Manager; laporan selesai biasa tidak bisa diedit --}}
                     <div x-show="b.jalurCepat && !aksi" class="mt-5 flex flex-wrap items-center gap-3 border-t border-cream-300 pt-5">
-                        <button type="button" @click="mulai('lengkapi')" class="h-9 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Lengkapi</button>
+                        <button type="button" @click="mulai('lengkapi')" class="h-11 w-full sm:h-9 sm:w-auto rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600">Lengkapi</button>
                         <span class="text-xs text-ink-500">Ditutup lewat jalur cepat. Lengkapi pengerja dan biayanya.</span>
                     </div>
                     <p x-show="['completed', 'cancelled'].includes(b.status) && !b.jalurCepat" class="mb-0 mt-5 border-t border-cream-300 pt-4 text-xs text-ink-500">Laporan yang sudah selesai atau dibatalkan tidak bisa diubah lagi.</p>
@@ -218,8 +263,8 @@
                             <input type="password" name="sandi_manager" autocomplete="current-password" aria-required="true" class="wt-input" :class="pesan('sandi_manager') && 'is-invalid'" @input="hapus('sandi_manager')">
                         </x-staf.field>
                         <div class="flex gap-2">
-                            <button type="submit" :disabled="proses" :aria-busy="proses" class="h-10 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70">Buka kamar</button>
-                            <button type="button" @click="aksi = ''" class="wt-btn-sm h-10">Batal</button>
+                            <button type="submit" :disabled="proses" :aria-busy="proses" class="h-10 flex-1 sm:flex-none rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70">Buka kamar</button>
+                            <button type="button" @click="aksi = ''" class="wt-btn-sm h-10 flex-1 justify-center sm:flex-none">Batal</button>
                         </div>
                     </form>
 
@@ -246,7 +291,7 @@
                         </x-staf.field>
                         <x-staf.field nama="cost" label="Biaya" wajib bantuan="Tulis 0 bila tanpa biaya.">
                             <span class="relative block">
-                                <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-ink-500">Rp</span>
+                                <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[12px] sm:text-[13px] text-ink-500">Rp</span>
                                 <input type="text" name="cost" x-model="isi.cost" inputmode="numeric" placeholder="250.000" aria-required="true" class="wt-input pl-9 tabular-nums" :class="pesan('cost') && 'is-invalid'" @input="hapus('cost')">
                             </span>
                         </x-staf.field>
@@ -254,8 +299,8 @@
                             <textarea name="catatan" x-model="isi.catatan" rows="3" maxlength="1000" placeholder="Contoh: freon diisi ulang oleh CV Sejuk Teknik." class="wt-input" :class="pesan('catatan') && 'is-invalid'" @input="hapus('catatan')"></textarea>
                         </x-staf.field>
                         <div class="flex gap-2">
-                            <button type="submit" :disabled="proses" :aria-busy="proses" class="h-10 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70">Simpan</button>
-                            <button type="button" @click="aksi = ''" class="wt-btn-sm h-10">Batal</button>
+                            <button type="submit" :disabled="proses" :aria-busy="proses" class="h-10 flex-1 sm:flex-none rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70">Simpan</button>
+                            <button type="button" @click="aksi = ''" class="wt-btn-sm h-10 flex-1 justify-center sm:flex-none">Batal</button>
                         </div>
                     </form>
 
@@ -281,8 +326,8 @@
                             <input type="text" name="vendor_name" maxlength="100" placeholder="Contoh: CV Sejuk Teknik" :aria-required="pengerja === 'vendor' ? 'true' : null" class="wt-input" :class="pesan('vendor_name') && 'is-invalid'" @input="hapus('vendor_name')">
                         </x-staf.field>
                         <div class="flex gap-2">
-                            <button type="submit" :disabled="proses" :aria-busy="proses" class="h-10 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70">Mulai kerjakan</button>
-                            <button type="button" @click="aksi = ''" class="wt-btn-sm h-10">Batal</button>
+                            <button type="submit" :disabled="proses" :aria-busy="proses" class="h-10 flex-1 sm:flex-none rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70">Mulai kerjakan</button>
+                            <button type="button" @click="aksi = ''" class="wt-btn-sm h-10 flex-1 justify-center sm:flex-none">Batal</button>
                         </div>
                     </form>
 
@@ -294,7 +339,7 @@
                         </x-staf.field>
                         <x-staf.field nama="cost" label="Biaya (opsional)" bantuan="Kosongkan bila tanpa biaya.">
                             <span class="relative block">
-                                <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-ink-500">Rp</span>
+                                <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[12px] sm:text-[13px] text-ink-500">Rp</span>
                                 <input type="text" name="cost" inputmode="numeric" placeholder="250.000" class="wt-input pl-9 tabular-nums" :class="pesan('cost') && 'is-invalid'" @input="hapus('cost')">
                             </span>
                         </x-staf.field>
@@ -304,8 +349,8 @@
                         <p x-show="b.kamar?.tetap" x-text="b.kamar?.tetap" class="m-0 rounded-md border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-3 py-2 text-xs text-[#7A520C]"></p>
                         <p x-show="b.kamar?.info" x-text="b.kamar?.info" class="m-0 text-xs text-ink-500"></p>
                         <div class="flex gap-2">
-                            <button type="submit" :disabled="proses" :aria-busy="proses" class="h-10 rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70">Tandai selesai</button>
-                            <button type="button" @click="aksi = ''" class="wt-btn-sm h-10">Batal</button>
+                            <button type="submit" :disabled="proses" :aria-busy="proses" class="h-10 flex-1 sm:flex-none rounded border-0 bg-clay-500 px-4 font-display text-xs font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-70">Tandai selesai</button>
+                            <button type="button" @click="aksi = ''" class="wt-btn-sm h-10 flex-1 justify-center sm:flex-none">Batal</button>
                         </div>
                     </form>
 
@@ -318,8 +363,8 @@
                         <p x-show="b.kamar?.perbaikan && !b.kamar?.tetap" class="m-0 text-xs text-ink-500">Bila kamar ditutup karena laporan kerusakan, kamar dibuka kembali (Siap).</p>
                         <p x-show="b.kamar?.tetap" x-text="b.kamar?.tetap" class="m-0 rounded-md border border-[rgba(232,172,69,.45)] bg-[rgba(232,172,69,.12)] px-3 py-2 text-xs text-[#7A520C]"></p>
                         <div class="flex gap-2">
-                            <button type="submit" :disabled="proses" :aria-busy="proses" class="h-10 rounded border-0 bg-status-dirty px-4 font-display text-xs font-bold text-cream-50 disabled:opacity-70">Batalkan laporan</button>
-                            <button type="button" @click="aksi = ''" class="wt-btn-sm h-10">Tidak</button>
+                            <button type="submit" :disabled="proses" :aria-busy="proses" class="h-10 flex-1 sm:flex-none rounded border-0 bg-status-dirty px-4 font-display text-xs font-bold text-cream-50 disabled:opacity-70">Batalkan laporan</button>
+                            <button type="button" @click="aksi = ''" class="wt-btn-sm h-10 flex-1 justify-center sm:flex-none">Tidak</button>
                         </div>
                     </form>
                 </div>

@@ -32,7 +32,7 @@
     @else
     <div class="flex items-center justify-between gap-3 rounded-2xl bg-brown-900 py-2.5 pl-5 pr-2.5 shadow-wt-lg">
         <div class="min-w-0">
-            <div class="font-display text-[10.5px] font-semibold uppercase tracking-[.2em] sm:text-[10px] text-sand-300">{{ $label }}</div>
+            <div class="font-display text-[10px] font-semibold uppercase tracking-[.2em] text-sand-300">{{ $label }}</div>
             <div class="mt-0.5 font-display text-[17px] font-extrabold leading-tight tabular-nums text-cream-50">{{ $nilai }}</div>
         </div>
         <a href="{{ $href }}" {!! $atributTombol !!}

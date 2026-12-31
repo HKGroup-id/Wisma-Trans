@@ -22,13 +22,13 @@
     };
 @endphp
 
-<div data-halaman-aula-langsung>
+<div class="max-lg:pb-24" data-halaman-aula-langsung>
     <a href="{{ route('staf.aula-pemesanan') }}" class="mb-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-clay-600 hover:underline pointer-coarse:min-h-11" data-kembali-daftar>
         <span aria-hidden="true">←</span> Kembali ke daftar
     </a>
     <div class="mb-5">
         <h1 class="m-0 font-display text-[24px] font-extrabold leading-tight text-ink-900">Pemesanan langsung</h1>
-        <p class="m-0 mt-1 text-[13px] text-ink-500">Untuk penyewa yang datang atau menelepon. Pemesanan langsung terkonfirmasi dengan harga akhir.</p>
+        <p class="m-0 mt-1 text-[12px] sm:text-[13px] text-ink-500">Untuk penyewa yang datang atau menelepon. Pemesanan langsung terkonfirmasi dengan harga akhir.</p>
     </div>
 
     <form wire:submit="simpan" novalidate class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
@@ -110,7 +110,7 @@
                     @include('partials.aula.isian-jadwal', [
                         'm' => ['tanggal' => 'tanggal', 'akhir' => 'tanggalSelesai', 'mulai' => 'jamMulai', 'selesai' => 'jamSelesai'],
                         'nilai' => ['tanggal' => $tanggal, 'akhir' => $tanggalSelesai, 'mulai' => $jamMulai, 'selesai' => $jamSelesai],
-                        'terpakai' => $terpakai, 'bentrok' => null,
+                        'terpakai' => $terpakai, 'bentrok' => null, 'cekTersedia' => false,
                     ])
                     <x-staf.isian nama="acara" label="Nama acara" wajib><input type="text" wire:model.blur="acara" maxlength="150" placeholder="Misalnya rapat kerja, syukuran" class="wt-input {{ $galat('acara') }}"></x-staf.isian>
                     <x-staf.isian nama="peserta" label="Peserta" wajib :bantuan="$aula ? 'Kapasitas '.$aula->capacity.' orang.' : null"><input type="number" min="1" @if ($aula) max="{{ $aula->capacity }}" @endif wire:model.live.debounce.500ms="peserta" class="wt-input {{ $galat('peserta') }}"></x-staf.isian>
@@ -130,7 +130,7 @@
                 <h2 id="bagian-harga" class="{{ $judulBagian }} mb-4"><span class="{{ $nomor }}">3</span>Harga dan pembayaran</h2>
                 <x-staf.isian nama="harga" label="Harga akhir sewa" wajib :bantuan="$kisaran" class="sm:max-w-[320px]">
                     <span class="relative block">
-                        <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-ink-500">Rp</span>
+                        <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[12px] sm:text-[13px] text-ink-500">Rp</span>
                         <input type="number" min="0" step="50000" wire:model.live.debounce.500ms="harga" class="wt-input pl-9 tabular-nums {{ $galat('harga') }}" data-harga-akhir>
                     </span>
                 </x-staf.isian>
@@ -215,10 +215,20 @@
                 <x-staf.ikon nama="centang" ukuran="14" class="mt-0.5 shrink-0" />Langsung terkonfirmasi · WhatsApp dan tautan pembayaran dikirim ke penyewa
             </p>
             <div class="mt-4 flex flex-col gap-2">
-                <button type="submit" wire:loading.attr="disabled" wire:target="simpan" class="h-11 rounded-lg border-0 bg-clay-500 px-6 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-60" data-simpan-langsung>Simpan dan konfirmasi</button>
+                <button type="submit" wire:loading.attr="disabled" wire:target="simpan" class="h-11 rounded-lg border-0 bg-clay-500 px-6 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-60 max-lg:hidden" data-simpan-langsung>Simpan dan konfirmasi</button>
                 <a href="{{ route('staf.aula-pemesanan') }}" class="inline-flex h-11 items-center justify-center rounded-lg border border-cream-300 text-[13px] text-brown-800 hover:bg-cream-200 hover:no-underline">Batal</a>
             </div>
             <p class="m-0 mt-3 text-center text-[11px] text-ink-500">Dicatat atas nama {{ auth()->user()->name }}</p>
         </aside>
+
+        {{-- Di bawah lg: bilah bawah menempel dengan harga akhir (nilai sama dengan ringkasan) dan tombol simpan form yang sama;
+             tombol di kartu Ringkasan disembunyikan supaya tidak ada dua tombol --}}
+        <div class="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-3 border-t border-cream-300 bg-cream-50 px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] shadow-[0_-6px_18px_-12px_rgba(62,42,28,.35)] lg:hidden" data-bilah-simpan-aula>
+            <div class="min-w-0">
+                <div class="text-[11px] font-semibold uppercase tracking-[.08em] text-ink-500">Harga akhir</div>
+                <div class="truncate font-display text-[17px] font-extrabold tabular-nums text-clay-600">{{ is_numeric($harga) && (float) $harga > 0 ? $rp($harga) : '—' }}</div>
+            </div>
+            <button type="submit" wire:loading.attr="disabled" wire:target="simpan" class="h-11 flex-none rounded-lg border-0 bg-clay-500 px-5 font-display text-[13px] font-bold text-cream-50 hover:bg-clay-600 disabled:opacity-60">Simpan dan konfirmasi</button>
+        </div>
     </form>
 </div>

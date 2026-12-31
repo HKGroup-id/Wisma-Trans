@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Testing\Constraints\SeeInOrder;
 use Livewire\Livewire;
 use Tests\Concerns\DataContohWisma;
 use Tests\TestCase;
@@ -100,15 +101,18 @@ class CheckInTampilanTest extends TestCase
     public function test_CI01_chip_menyaring_dan_urutan_terlambat_instansi_lalu_tiba_hari_ini(): void
     {
         $l = $this->layar()->assertSet('saring', 'hari-ini')
-            ->assertSeeInOrder(['Tiba hari ini (3)', 'Terlambat (1)', 'Instansi perlu verifikasi (1)', 'Mendatang (0)', 'Semua (4)'])
-            ->assertSee('Sudah check-in hari ini:')->assertSee('placeholder="Kode reservasi, nama pemesan, atau pindai QR"', false);
+            // Jumlah per tab dalam bulatan kecil; tab "Instansi perlu verifikasi" dihapus (kartu instansi tetap di Tiba hari ini)
+            ->assertSeeInOrder(['Tiba hari ini', 'data-jumlah-tab>3</span>', 'Terlambat', 'data-jumlah-tab>1</span>', 'Mendatang', 'data-jumlah-tab>0</span>', 'Semua', 'data-jumlah-tab>4</span>'], false)
+            ->assertDontSee('Instansi perlu verifikasi')
+            ->assertSee('Sudah check-in hari ini')->assertSee('Kode, nama, atau no. HP')->assertSee('Kode reservasi, nama pemesan, nomor HP, atau pindai QR');
         // Semua: terlambat, instansi menunggu verifikasi, lalu tiba hari ini urut nama
         $this->assertSame([$this->telat->reservation_code, $this->instansi->reservation_code, $this->andi->reservation_code, $this->budi->reservation_code], $this->urutan($l->set('saring', 'semua')));
 
         $this->assertSame([$this->telat->reservation_code], $this->urutan($l->call('$set', 'saring', 'terlambat')));
         $l->assertSee('aria-pressed="true" data-chip-saring="terlambat"', false)->assertSee('Datang 6 Okt');
         $this->assertSame([$this->instansi->reservation_code, $this->andi->reservation_code, $this->budi->reservation_code], $this->urutan($l->set('saring', 'hari-ini')));
-        $this->assertSame([$this->instansi->reservation_code], $this->urutan($l->set('saring', 'instansi')));
+        // ?tab=instansi lama kembali ke Tiba hari ini
+        Livewire::withQueryParams(['tab' => 'instansi'])->actingAs($this->akun('fo'))->test(CheckIn::class)->assertSet('saring', 'hari-ini');
         // Saringan tetap berlaku bersama pencarian (nomor HP ikut dicari)
         $this->assertSame([$this->budi->reservation_code], $this->urutan($l->set('saring', 'semua')->set('cari', '0011 22')));
     }
@@ -117,23 +121,25 @@ class CheckInTampilanTest extends TestCase
     {
         $l = $this->layar()->set('saring', 'terlambat');
         $l->assertSee('Hasan Basri')->assertSee('0813****6677')->assertDontSee('081322006677')
-            ->assertSee('Sel 6 – Jum 9 Okt · 3 malam')->assertSee('1 kamar · 104')->assertSee('Tidak tercatat')
+            ->assertSee('Sel 6 – Jum 9 Okt')->assertSee('3 malam')->assertSee('1 kamar · Standard Room')->assertSee('Tidak tercatat')
             ->assertSee('Aksi lain '.$this->telat->reservation_code)->assertSee('data-tombol-terlambat', false)->assertSee('Lihat reservasi')
             ->assertSee('border-l-[rgba(212,81,74,.55)]', false);
         // Tombol teks "Tamu datang terlambat" hanya di menu, tidak lagi di badan kartu
         $this->assertSame(1, substr_count($l->html(), 'Tamu datang terlambat'));
+        // Menginap: rentang lalu jumlah malam di baris kecil; Kamar: nomor ditonjolkan lalu "1 kamar · tipe"
+        $this->assertThat(['Sel 6 – Jum 9 Okt', '3 malam', 'data-nomor-kamar-kartu', '104', '1 kamar · Standard Room'], new SeeInOrder($l->html()));
     }
 
     public function test_CI03_kartu_instansi_verifikasi_bukti_sampai_terverifikasi(): void
     {
         $kartu = fn ($l) => str($l->html())->after('data-kartu-checkin="'.$this->instansi->reservation_code.'"')->before('</article>')->toString();
-        $l = $this->layar()->set('saring', 'instansi');
+        $l = $this->layar();
         $this->assertStringContainsString('Verifikasi bukti', $kartu($l));
         $this->assertStringContainsString('Tagihan instansi', $kartu($l));
         $this->assertStringNotContainsString('data-tombol-checkin', $kartu($l));
 
         $l->call('mulaiVerifikasi', $this->instansi->id)->set('kodeBukti', $this->instansi->kodeBukti())->call('verifikasi')->set('saring', 'semua')
-            ->assertSee('Instansi perlu verifikasi (0)');
+            ->assertDontSee('Instansi perlu verifikasi');
         $this->assertStringContainsString('Bukti terverifikasi', $kartu($l));
         $this->assertStringContainsString('data-tombol-checkin', $kartu($l));
         $this->assertStringNotContainsString('data-tombol-verifikasi', $kartu($l));
@@ -177,7 +183,7 @@ class CheckInTampilanTest extends TestCase
     {
         $this->budi = $this->lunasiWalkIn($this->budi); // walk-in perorangan: biaya kamar lunas sebelum check-in
         $baris = $this->budi->rooms()->sole();
-        $l = $this->layar()->assertSee('Sudah check-in hari ini: <span class="font-bold tabular-nums text-ink-900">0</span>', false)
+        $l = $this->layar()->assertSee('Sudah check-in hari ini <span class="font-display text-[14px] font-bold tabular-nums text-ink-900">0</span>', false)
             ->call('open', $this->budi->id)->set('ktpDitahan', false)->call('simpan')->assertHasNoErrors();
         $this->assertSame('checked_in', $this->budi->fresh()->status);
         $this->assertNotNull($baris->fresh()->room_id);
@@ -187,8 +193,9 @@ class CheckInTampilanTest extends TestCase
             ->assertSee('Kirim ke WhatsApp tamu')->assertSee('Salin tautan')->assertDontSee('Cetak kartu')->assertSee('Selesai');
 
         // Selesai menutup panel dan kembali ke daftar
-        $l->call('tutupSukses')->assertDontSee('data-panel-checkin', false)->assertSee('Semua (3)')
-            ->assertSee('Sudah check-in hari ini: <span class="font-bold tabular-nums text-ink-900">1</span>', false);
+        $l->call('tutupSukses')->assertDontSee('data-panel-checkin', false)->assertSet('saring', 'hari-ini')
+            ->assertSee('Sudah check-in hari ini <span class="font-display text-[14px] font-bold tabular-nums text-ink-900">1</span>', false);
+        $this->assertThat(['Semua', 'data-jumlah-tab>3</span>'], new SeeInOrder($l->html()));
     }
 
     /** Isi kartu reservasi (sampai </article>) di HTML komponen. */
@@ -235,7 +242,7 @@ class CheckInTampilanTest extends TestCase
 
     public function test_CI08_cari_dengan_kode_bukti_menampilkan_reservasi_itu_dan_menandai_terverifikasi(): void
     {
-        $l = $this->layar()->set('saring', 'instansi')->set('cari', strtolower($this->instansi->kodeBukti()))
+        $l = $this->layar()->set('saring', 'terlambat')->set('cari', strtolower($this->instansi->kodeBukti()))
             ->assertSet('buktiUntuk', $this->instansi->id)->assertSet('cari', $this->instansi->reservation_code)->assertSet('saring', 'semua')
             ->assertSee('Kode bukti cocok dengan '.$this->instansi->reservation_code)->assertDontSee($this->instansi->kodeBukti());
         $this->assertSame([$this->instansi->reservation_code], $this->urutan($l));

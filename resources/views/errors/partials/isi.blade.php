@@ -19,8 +19,6 @@
                                'border border-cream-400 text-brown-800 hover:bg-cream-200 hover:text-brown-800' => empty($t['utama'])])>
                         @if (! empty($t['wa']))
                             <img src="{{ asset('ds/icons/whatsapp.svg') }}" alt="" width="16" height="16" @class(['brightness-0', 'opacity-75' => empty($t['utama']), 'invert' => ! empty($t['utama'])])>
-                        @elseif (! empty($t['utama']))
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>
                         @endif
                         {{ $t['label'] }}
                     </a>

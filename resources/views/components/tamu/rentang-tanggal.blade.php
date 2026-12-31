@@ -30,9 +30,9 @@
                 </div>
             @endif
             <button type="button" @click="bukaKalender('{{ $ujung }}')" :aria-expanded="kalender"
-                    class="flex min-w-0 flex-col items-start justify-center rounded-md border border-transparent px-2.5 py-2.5 text-left transition hover:bg-cream-200 sm:px-4"
+                    @class(['flex min-w-0 flex-col items-start justify-center rounded-md border border-transparent px-2.5 py-2.5 text-left transition hover:bg-cream-200', 'sm:px-4' => ! $ringkas, 'sm:px-3' => $ringkas])
                     :class="kalender && tahap === '{{ $ujung }}' && '!border-clay-500 bg-cream-200'">
-                <span class="wt-micro-label">{{ $label }}@if ($wajib) <x-tanda-wajib />@endif</span>
+                <span @class(['wt-micro-label', 'whitespace-nowrap' => $ringkas])>{{ $label }}@if ($wajib) <x-tanda-wajib />@endif</span>
                 {{-- Mode ringkas: nama hari di bawah tanggal agar tanggal tidak terpotong di kotak sempit --}}
                 <span @class(['mt-1 flex max-w-full overflow-hidden', 'flex-col items-start gap-0.5' => $ringkas, 'items-baseline gap-1.5' => ! $ringkas])>
                     <span class="{{ $ringkas ? 'whitespace-nowrap' : 'truncate' }} font-display text-[15px] font-bold tabular-nums text-ink-900 sm:text-[17px]" x-text="{{ $ujung }} ? teksTgl({{ $ujung }}, @js($ringkas)) : 'Pilih tanggal'"></span>
