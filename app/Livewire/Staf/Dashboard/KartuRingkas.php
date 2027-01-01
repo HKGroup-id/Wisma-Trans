@@ -53,7 +53,8 @@ class KartuRingkas extends Component
         return view('livewire.staf.dashboard.kartu-ringkas', [
             'kartu' => $kartu,
             // Kartu "Kamar hari ini" (Dashboard Manager): batang, legenda, proyeksi, dan ubin Tamu menginap
-            'kamar' => $umum && collect($kartu)->contains('kunci', 'terisi') ? $ringkasan->kamarHariIni() : null,
+            // Front Office memakai kartu yang sama (tanpa ubin Tamu menginap: $tamuUrl tetap hanya untuk kartu umum)
+            'kamar' => ($umum || (! $this->ringkas && $this->mode === 'fo')) && collect($kartu)->contains('kunci', 'terisi') ? $ringkasan->kamarHariIni() : null,
             'tamuUrl' => $umum && $user?->can('view-reports') ? route('staf.laporan.hunian', Periode::buat('hari-ini')->query()) : null,
         ]);
     }

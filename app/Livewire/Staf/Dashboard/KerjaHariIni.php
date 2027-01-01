@@ -31,6 +31,12 @@ class KerjaHariIni extends Component
     /** Kunci butir yang sudah tampil di kartu lain Dashboard (tidak diulang di sini). */
     public array $kecuali = [];
 
+    /**
+     * Tampilan saja, kartu "Lainnya hari ini" bergaya Dashboard Manager versi 4: 'manager' = ubin tautan dengan kotak ikon
+     * (HK); 'manager-titik' = ubin dengan titik warna (F&B); kosong = tampilan lama.
+     */
+    public string $bentuk = '';
+
     /** Gaya lainnya: teks bila tidak ada butir; null = kartu tidak tampil. */
     public ?string $kosong = null;
 

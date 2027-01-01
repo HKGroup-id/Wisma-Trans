@@ -4,7 +4,10 @@
     $metodeBoleh (bawaan PembayaranService::METODE), $riwayat (?Collection<Payment>), $batal (?string method batal),
     $pilihNota (?array nilai => label untuk properti notaBayar), $ringkasan (bawaan true),
     $nominal (bawaan true; false = selalu melunasi $sisa, tanpa isian nominal, misalnya pesanan makanan),
-    $tanpaForm (bawaan false; true = isian saja tanpa <form> dan tombol, untuk disisipkan di form lain seperti Kasir F&B).
+    $tanpaForm (bawaan false; true = isian saja tanpa <form> dan tombol, untuk disisipkan di form lain seperti Kasir F&B),
+    $idForm (?string id <form>, supaya tombol di luar form bisa mengirimnya lewat atribut form=), $kelasTombol (kelas tambahan
+    baris tombol, misalnya max-lg:hidden bila tombolnya pindah ke bilah bawah), $tataHp (bawaan false; true = metode 2 kolom
+    dan isian selebar penuh sampai sm, bukan sampai 420px).
 --}}
 @php
     use App\Services\Keuangan\DetailBayar;
@@ -22,6 +25,13 @@
     $dibayar ??= null;
     $nominal ??= true;
     $tanpaForm ??= false;
+    $idForm ??= null;
+    $kelasTombol ??= '';
+    $tataHp ??= false;
+    // Titik pecah kolom: bawaan 420px; $tataHp memakai sm (640px). Kelas ditulis utuh supaya terbaca Tailwind.
+    $kolom = $tataHp
+        ? ['metode' => 'sm:grid-cols-3', 'dua' => 'sm:grid-cols-2', 'rentang' => 'sm:col-span-2', 'tiga' => 'sm:grid-cols-3']
+        : ['metode' => 'min-[420px]:grid-cols-3', 'dua' => 'min-[420px]:grid-cols-2', 'rentang' => 'min-[420px]:col-span-2', 'tiga' => 'min-[420px]:grid-cols-3'];
     // 'qris_meja' (BayarWalkIn): QRIS Midtrans di meja, tanpa isian; QR tampil setelah tombol ditekan
     $urutan = array_values(array_intersect(['cash', 'bank_transfer', 'qris', 'qris_meja', 'debit_card', 'credit_card'], array_keys($metodeBoleh)));
     $kartu = in_array($metode, ['debit_card', 'credit_card'], true);
@@ -45,7 +55,7 @@
     @if ($tanpaForm)
     <div class="flex flex-col gap-3">
     @else
-    <form wire:submit="{{ $aksi }}" class="flex flex-col gap-3" novalidate>
+    <form wire:submit="{{ $aksi }}"{!! $idForm ? ' id="'.e($idForm).'"' : '' !!} class="flex flex-col gap-3" novalidate>
     @endif
         @if (! empty($pilihNota))
             {{-- Beberapa nota dibayar di meja (misalnya nota kamar dan nota layanan tamu_bayar) --}}
@@ -58,7 +68,7 @@
 
         <fieldset class="m-0 min-w-0 border-0 p-0">
             <legend class="wt-field-label mb-1.5 p-0">Metode <x-tanda-wajib /></legend>
-            <div class="grid grid-cols-2 gap-1 rounded-lg border border-cream-300 bg-cream-100 p-1 min-[420px]:grid-cols-3" role="radiogroup" data-pil-metode>
+            <div class="grid grid-cols-2 gap-1 rounded-lg border border-cream-300 bg-cream-100 p-1 {{ $kolom['metode'] }}" role="radiogroup" data-pil-metode>
                 @foreach ($urutan as $v)
                     <label class="min-w-0 cursor-pointer" wire:key="metode-{{ $v }}">
                         <input type="radio" wire:model.live="metode" value="{{ $v }}" aria-required="true" class="peer sr-only" data-metode="{{ $v }}">
@@ -81,7 +91,7 @@
         @endif
 
         @if ($metode === 'cash')
-            <div class="grid gap-3 min-[420px]:grid-cols-2" data-isian-tunai>
+            <div class="grid gap-3 {{ $kolom['dua'] }}" data-isian-tunai>
                 <x-staf.isian nama="diterima" label="Uang diterima" wajib>
                     <input type="text" wire:model="diterima" inputmode="numeric"
                            x-on:input="const a = $el.value.replace(/\D/g, ''); $el.value = a ? Number(a).toLocaleString('id-ID') : ''"
@@ -95,7 +105,7 @@
                 </div>
             </div>
         @elseif ($metode === 'bank_transfer')
-            <div class="grid gap-3 min-[420px]:grid-cols-2" data-isian-transfer>
+            <div class="grid gap-3 {{ $kolom['dua'] }}" data-isian-transfer>
                 <x-staf.isian nama="bankPengirim" label="Bank pengirim" wajib>
                     <input type="text" wire:model="bankPengirim" list="daftar-bank-pengirim" maxlength="40" autocomplete="off" aria-required="true" @class(['wt-input', 'is-invalid' => $errors->has('bankPengirim')])>
                     <datalist id="daftar-bank-pengirim">@foreach (DetailBayar::bankPengirim() as $b)<option value="{{ $b }}"></option>@endforeach</datalist>
@@ -103,7 +113,7 @@
                 <x-staf.isian nama="namaPengirim" label="Nama pengirim" wajib>
                     <input type="text" wire:model="namaPengirim" maxlength="80" autocomplete="off" aria-required="true" @class(['wt-input', 'is-invalid' => $errors->has('namaPengirim')])>
                 </x-staf.isian>
-                <x-staf.isian nama="referensi" label="Nomor referensi (opsional)" class="min-[420px]:col-span-2">
+                <x-staf.isian nama="referensi" label="Nomor referensi (opsional)" :class="$kolom['rentang']">
                     <input type="text" wire:model="referensi" maxlength="40" autocomplete="off" @class(['wt-input', 'is-invalid' => $errors->has('referensi')])>
                 </x-staf.isian>
             </div>
@@ -117,7 +127,7 @@
                 <input type="text" wire:model="referensi" maxlength="40" autocomplete="off" aria-required="true" @class(['wt-input tabular-nums', 'is-invalid' => $errors->has('referensi')])>
             </x-staf.isian>
         @elseif ($kartu)
-            <div class="grid gap-3 min-[420px]:grid-cols-3" data-isian-kartu>
+            <div class="grid gap-3 {{ $kolom['tiga'] }}" data-isian-kartu>
                 <x-staf.isian nama="mesinEdc" label="Mesin EDC" wajib>
                     <select wire:model="mesinEdc" aria-required="true" @class(['wt-input', 'is-invalid' => $errors->has('mesinEdc')])>
                         <option value="">Pilih</option>
@@ -137,7 +147,7 @@
         @endif
 
         @unless ($tanpaForm)
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap gap-2{{ $kelasTombol !== '' ? ' '.$kelasTombol : '' }}">
             <button type="submit" wire:loading.attr="disabled" wire:target="{{ $aksi }}" class="h-10 flex-1 rounded-lg border-0 bg-brown-800 px-4 text-[13px] font-semibold text-cream-50 hover:bg-brown-900 disabled:opacity-70" data-tombol-catat-bayar>
                 <span wire:loading.remove wire:target="{{ $aksi }}">{{ $tombol }}</span><span wire:loading wire:target="{{ $aksi }}">Menyimpan…</span>
             </button>

@@ -171,6 +171,84 @@
             },
         }));
 
+        // x-staf.pilihan: panel pilihan saringan Livewire. Baris dan tanda terpilih dirender server; nilai dikirim lewat
+        // $wire.set (sama dengan wire:model.live). cfg: { model }
+        Alpine.data('pilihanSaring', (cfg) => ({
+            buka: false,
+            sorot: 0,
+            baris() { return [...this.$refs.daftar.querySelectorAll('[role=option]')]; },
+            bukaDaftar() {
+                this.buka = true;
+                this.sorot = Math.max(0, this.baris().findIndex((b) => b.getAttribute('aria-selected') === 'true'));
+                this.$nextTick(() => this.gulir());
+            },
+            tutup() { this.buka = false; },
+            gerak(arah) {
+                if (!this.buka) return this.bukaDaftar();
+                const n = this.baris().length;
+                if (!n) return;
+                this.sorot = (this.sorot + arah + n) % n;
+                this.gulir();
+            },
+            gulir() { this.baris()[this.sorot]?.scrollIntoView({ block: 'nearest' }); },
+            pakai() { const b = this.baris()[this.sorot]; if (b) this.pilih(b.dataset.nilai); },
+            pilih(v) {
+                this.buka = false;
+                this.$refs.tombol.focus();
+                if (String(this.$wire.get(cfg.model) ?? '') !== v) this.$wire.set(cfg.model, v);
+            },
+        }));
+
+        // x-staf.pilih-instansi: kotak instansi yang bisa diketik, disaring di peramban (tanpa permintaan ke server).
+        // cfg: { model, daftar: [{ v, n, k }], semua }. Di HP (max-sm) daftar tampil sebagai lembar bawah.
+        Alpine.data('pilihInstansi', (cfg) => ({
+            daftar: cfg.daftar,
+            buka: false,
+            q: '',
+            sorot: 0,
+            hp: false,
+            get nilai() { const v = this.$wire.get(cfg.model); return v === null || v === undefined ? '' : String(v); },
+            get terpilih() { return this.daftar.find((d) => d.v === this.nilai); },
+            get cocok() {
+                const q = this.q.trim().toLowerCase();
+                return q ? this.daftar.filter((d) => d.n.toLowerCase().includes(q)) : this.daftar;
+            },
+            // Baris yang tampil: "Semua instansi" (bila cfg.semua dan belum mengetik), lalu instansi yang cocok
+            get tampil() {
+                return (cfg.semua && !this.q.trim() ? [{ v: '', n: 'Semua instansi', k: null, semua: true }] : []).concat(this.cocok);
+            },
+            // Nama dipecah menjadi bagian biasa dan bagian yang cocok dengan ketikan (ditandai)
+            bagian(n) {
+                const q = this.q.trim();
+                const i = q ? n.toLowerCase().indexOf(q.toLowerCase()) : -1;
+                return i < 0 ? [{ t: n, m: false }] : [{ t: n.slice(0, i), m: false }, { t: n.slice(i, i + q.length), m: true }, { t: n.slice(i + q.length), m: false }].filter((b) => b.t);
+            },
+            bukaDaftar() {
+                if (this.buka) return;
+                this.hp = window.matchMedia('(max-width: 639.98px)').matches;
+                this.q = '';
+                this.buka = true;
+                this.sorot = Math.max(0, this.tampil.findIndex((d) => d.v === this.nilai));
+                this.$nextTick(() => { if (this.hp) this.$refs.cariHp.focus(); this.gulir(); });
+            },
+            tutup() { this.buka = false; this.q = ''; },
+            ketik(v) { this.q = v; this.sorot = 0; if (!this.buka) { this.bukaDaftar(); this.q = v; } },
+            gerak(arah) {
+                if (!this.buka) return this.bukaDaftar();
+                const n = this.tampil.length;
+                if (!n) return;
+                this.sorot = (this.sorot + arah + n) % n;
+                this.gulir();
+            },
+            gulir() { this.$nextTick(() => this.$refs.daftar.querySelectorAll('[role=option]')[this.sorot]?.scrollIntoView({ block: 'nearest' })); },
+            pakai() { const d = this.tampil[this.sorot]; if (d) this.pilih(d.v); },
+            pilih(v) {
+                this.tutup();
+                if (!this.hp) this.$refs.kotak.blur();
+                if (v !== this.nilai) this.$wire.set(cfg.model, v);
+            },
+        }));
+
         // Isian tanggal x-staf.tanggal. cfg: { nilai, min, max, hariIni } dalam Y-m-d; nilai '' = kosong (penyaring).
         // Perubahan dikirim lewat isian tersembunyi (event input untuk wire:model, change untuk formulir biasa).
         const fIsian = new Intl.DateTimeFormat('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });

@@ -1,13 +1,154 @@
 {{-- Kartu angka kepala Dashboard (DaftarKerja::kartu); kosong untuk peran tanpa kartu --}}
 <div>{{-- satu elemen akar untuk Livewire --}}
-@if ($ringkas)
+@if ($ringkas && $mode === 'fnb')
+    @php
+        // Dashboard F&B: satu kartu "Dapur hari ini" bergaya Dashboard Manager versi 4 (ubin krem, 2 kolom di HP, 4 di lg).
+        // HP memakai label/keterangan ringkas; lg label dan keterangan asli. title = label lengkap + keterangan asli.
+        $infoFnb = [
+            'antrean' => ['ikon' => ['tamu', 'makanan'], 'hp' => 'Antrean', 'lg' => 'Antrean dapur', 'ketHp' => null],
+            'terjadwal' => ['ikon' => ['staf', 'kalender'], 'hp' => 'Terjadwal', 'lg' => 'Terjadwal', 'ketHp' => fn ($ket) => str_starts_with($ket, 'berikutnya') ? $ket : 'hari ini'],
+            'menunggu-bayar' => ['ikon' => ['tamu', 'dompet'], 'hp' => 'Belum bayar', 'lg' => 'Menunggu bayar', 'ketHp' => null],
+            'penjualan' => ['ikon' => ['staf', 'laporan'], 'hp' => 'Penjualan', 'lg' => 'Penjualan', 'ketHp' => fn ($ket) => $ket],
+        ];
+    @endphp
+    <section class="wt-card rounded-[20px] p-4 lg:p-[18px]" aria-labelledby="judul-dapur-hari-ini" data-kartu-ringkas data-dapur-hari-ini>
+        <div class="flex items-baseline justify-between gap-3">
+            <h2 id="judul-dapur-hari-ini" class="m-0 whitespace-nowrap font-display text-[13px] font-bold uppercase tracking-[.08em] text-ink-900">Dapur hari ini</h2>
+            <a href="{{ route('staf.fnb.papan') }}" class="whitespace-nowrap text-[12.5px] font-semibold text-clay-600 hover:text-brown-800 hover:no-underline pointer-coarse:-my-3 pointer-coarse:py-3">Papan pesanan ›</a>
+        </div>
+        <div class="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 lg:grid-cols-4">
+            @foreach ($kartu as $k)
+                @php
+                    $info = $infoFnb[$k['kunci']] ?? ['ikon' => ['staf', 'layanan'], 'hp' => $k['label'], 'lg' => $k['label'], 'ketHp' => fn ($ket) => $ket];
+                    $ketHp = $info['ketHp'] ? ($info['ketHp'])($k['ket']) : null;
+                @endphp
+                <a href="{{ $k['url'] }}" wire:key="kr-{{ $k['kunci'] }}" data-kartu-ringkas-butir="{{ $k['kunci'] }}" title="{{ $k['label'] }}: {{ $k['nilai'] }}, {{ $k['ket'] }}"
+                   class="flex min-w-0 flex-col rounded-[14px] bg-cream-100 p-3 text-ink-900 hover:bg-row-hover hover:text-ink-900 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clay-500">
+                    <span class="flex min-w-0 items-center gap-1.5">
+                        <span class="flex h-[22px] w-[22px] flex-none items-center justify-center rounded-[7px] bg-cream-150 text-ink-500">
+                            @if ($info['ikon'][0] === 'staf')<x-staf.ikon :nama="$info['ikon'][1]" ukuran="13" />@else<x-tamu.ikon :nama="$info['ikon'][1]" ukuran="13" />@endif
+                        </span>
+                        <span class="truncate text-[11px] text-ink-500"><span class="lg:hidden">{{ $info['hp'] }}</span><span class="max-lg:hidden">{{ $info['lg'] }}</span></span>
+                    </span>
+                    <span class="mt-2 truncate font-display text-[21px] font-extrabold leading-none tabular-nums">{{ $k['nilai'] }}</span>
+                    @if ($ketHp !== null)<span class="mt-1.5 line-clamp-2 text-[11px] text-ink-500 lg:hidden">{{ $ketHp }}</span>@endif
+                    <span class="mt-1.5 line-clamp-2 text-[11px] text-ink-500 max-lg:hidden">{{ $k['ket'] }}</span>
+                    @if (! empty($k['merah']))<span class="mt-1 truncate text-[11px] font-bold text-status-dirty">{{ $k['merah'] }}</span>@endif
+                </a>
+            @endforeach
+        </div>
+    </section>
+@elseif ($ringkas && $mode === 'hk')
+    @php
+        // Dashboard Housekeeping: satu kartu "Kamar hari ini" bergaya Dashboard Manager versi 4 (ubin krem, 2 kolom di HP,
+        // 4 di lg). HP memakai label ringkas dan 'ketHp'; lg label dan 'ket' asli. Ubin kotor merah seperti Manager.
+        $infoHk = [
+            'tugas-saya' => ['ikon' => ['staf', 'pelanggan'], 'hp' => 'Tugas saya', 'lg' => 'Tugas saya hari ini'],
+            'kotor' => ['ikon' => ['staf', 'housekeeping'], 'hp' => 'Kamar kotor', 'lg' => 'Kamar kotor'],
+            'dibersihkan' => ['ikon' => ['staf', 'bintang'], 'hp' => 'Dibersihkan', 'lg' => 'Sedang dibersihkan'],
+            'siap' => ['ikon' => ['tamu', 'kasur'], 'hp' => 'Kamar siap', 'lg' => 'Kamar siap'],
+        ];
+    @endphp
+    <section class="wt-card rounded-[20px] p-4 lg:p-[18px]" aria-labelledby="judul-kamar-hari-ini-hk" data-kartu-ringkas data-kamar-hari-ini-hk>
+        <h2 id="judul-kamar-hari-ini-hk" class="m-0 whitespace-nowrap font-display text-[13px] font-bold uppercase tracking-[.08em] text-ink-900">Kamar hari ini</h2>
+        <div class="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 lg:grid-cols-4">
+            @foreach ($kartu as $k)
+                @php
+                    $info = $infoHk[$k['kunci']] ?? ['ikon' => ['staf', 'kamar'], 'hp' => $k['label'], 'lg' => $k['label']];
+                    $kotor = $k['kunci'] === 'kotor';
+                    // "2 / 5 kamar": angka utama 2, "/ 5" kecil abu-abu, " kamar" hanya di lg
+                    [$utama, $per] = array_pad(explode(' / ', $k['nilai'], 2), 2, null);
+                    $satuan = $per !== null && str_ends_with($per, ' kamar');
+                    $per = $satuan ? substr($per, 0, -6) : $per;
+                @endphp
+                <a href="{{ $k['url'] }}" wire:key="kr-{{ $k['kunci'] }}" data-kartu-ringkas-butir="{{ $k['kunci'] }}" title="{{ $k['label'] }}: {{ $k['nilai'] }}, {{ $k['ket'] }}"
+                   class="flex min-w-0 flex-col rounded-[14px] bg-cream-100 p-3 text-ink-900 hover:bg-row-hover hover:text-ink-900 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clay-500">
+                    <span class="flex min-w-0 items-center gap-1.5">
+                        <span @class(['flex h-[22px] w-[22px] flex-none items-center justify-center rounded-[7px]',
+                            'bg-[rgba(212,81,74,.10)] text-status-dirty' => $kotor, 'bg-cream-150 text-ink-500' => ! $kotor])>
+                            @if ($info['ikon'][0] === 'staf')<x-staf.ikon :nama="$info['ikon'][1]" ukuran="13" />@else<x-tamu.ikon :nama="$info['ikon'][1]" ukuran="13" />@endif
+                        </span>
+                        <span class="truncate text-[11px] text-ink-500"><span class="lg:hidden">{{ $info['hp'] }}</span><span class="max-lg:hidden">{{ $info['lg'] }}</span></span>
+                    </span>
+                    <span @class(['mt-2 truncate font-display text-[21px] font-extrabold leading-none tabular-nums', 'text-status-dirty' => $kotor])>{{ $utama }}@if ($per !== null)<span class="font-sans text-[14px] font-semibold text-ink-500"> / {{ $per }}@if ($satuan)<span class="max-lg:hidden"> kamar</span>@endif</span>@endif</span>
+                    <span class="mt-1.5 line-clamp-2 text-[11px] text-ink-500 lg:hidden">{{ $k['ketHp'] ?? $k['ket'] }}</span>
+                    <span class="mt-1.5 line-clamp-2 text-[11px] text-ink-500 max-lg:hidden">{{ $k['ket'] }}</span>
+                </a>
+            @endforeach
+        </div>
+    </section>
+@elseif ($ringkas)
     @php
         // Dashboard Admin: empat kartu sama tinggi, label huruf biasa, angka besar; "32 / 32" dengan "/ 32" kecil abu-abu
         $merah = collect($sistem)->where('status', 'merah');
         $warna = ['hijau' => 'bg-[rgba(92,158,103,.14)] text-status-available', 'merah' => 'bg-[rgba(212,81,74,.12)] text-status-dirty', 'abu' => 'bg-cream-200 text-ink-500'];
         $kotak = 'wt-card flex h-full min-w-0 flex-col rounded-xl px-4 py-3.5 text-ink-900';
     @endphp
-    <div class="grid grid-cols-2 gap-3 xl:grid-cols-4" data-kartu-ringkas>
+    @if ($sistem)
+        @php
+            // Dashboard Admin di HP (di bawah lg): satu kartu "Data master" bergaya Dashboard Manager versi 4. Hanya Admin
+            // yang mengirim $sistem, jadi FO/HK/F&B tidak terpengaruh. Grid empat kartu di bawah ini tetap untuk lg ke atas.
+            $ubinHp = 'flex min-w-0 flex-col rounded-[14px] bg-cream-100 p-3 text-ink-900';
+            $tautanHp = 'hover:bg-row-hover hover:text-ink-900 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-clay-500';
+            $infoHp = [
+                'staf-aktif' => ['Staf aktif', 'pelanggan', $perPeran ? count($perPeran).' peran' : null],
+                'kamar-aktif' => ['Kamar aktif', 'kamar', null],
+                'layanan-aktif' => ['Menu aktif', 'layanan', null],
+            ];
+            $titikHp = ['hijau' => 'bg-status-available', 'merah' => 'bg-status-dirty', 'abu' => 'bg-cream-400'];
+        @endphp
+        <section class="wt-card rounded-[20px] p-4 lg:hidden" aria-labelledby="judul-data-master-hp" data-data-master-hp>
+            <div class="flex items-baseline justify-between gap-3">
+                <h2 id="judul-data-master-hp" class="m-0 font-display text-[13px] font-bold uppercase tracking-[.08em] text-ink-900">Data master</h2>
+                <a href="{{ route('staf.pengaturan') }}" class="whitespace-nowrap text-[12.5px] font-semibold text-clay-600 hover:text-brown-800 hover:no-underline pointer-coarse:-my-3 pointer-coarse:py-3">Pengaturan ›</a>
+            </div>
+            <div class="mt-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
+                @foreach ($kartu as $k)
+                    @php
+                        [$utama, $per] = array_pad(explode(' / ', $k['nilai'], 2), 2, null);
+                        [$labelHp, $ikonHp, $ketHp] = $infoHp[$k['kunci']] ?? [$k['label'], 'master', null];
+                    @endphp
+                    <a href="{{ $k['url'] }}" wire:key="krhp-{{ $k['kunci'] }}" data-kartu-ringkas-butir-hp="{{ $k['kunci'] }}" class="{{ $ubinHp }} {{ $tautanHp }}" title="{{ $k['label'] }}: {{ $k['nilai'] }}, {{ $ketHp ?? $k['ket'] }}">
+                        <span class="flex min-w-0 items-center gap-1.5">
+                            <span class="flex h-[22px] w-[22px] flex-none items-center justify-center rounded-[7px] bg-cream-150 text-ink-500"><x-staf.ikon :nama="$ikonHp" ukuran="13" /></span>
+                            <span class="truncate text-[11px] text-ink-500">{{ $labelHp }}</span>
+                        </span>
+                        <span class="mt-2 truncate font-display text-[21px] font-extrabold leading-none tabular-nums">{{ $utama }}@if ($per !== null)<span class="text-[13px] font-semibold text-ink-500"> / {{ $per }}</span>@endif</span>
+                        <span class="mt-1.5 truncate text-[11px] text-ink-500">{{ $ketHp ?? $k['ket'] }}</span>
+                    </a>
+                @endforeach
+                <div @class([$ubinHp]) data-kartu-kesehatan-hp title="{{ $merah->isEmpty() ? 'Semua layanan normal' : $merah->count().' layanan perlu perhatian' }}">
+                    <span class="flex min-w-0 items-center gap-1.5">
+                        <span @class(['flex h-[22px] w-[22px] flex-none items-center justify-center rounded-[7px]',
+                            'bg-[rgba(212,81,74,.10)] text-status-dirty' => $merah->isNotEmpty(), 'bg-[rgba(92,158,103,.14)] text-status-available' => $merah->isEmpty()])><x-staf.ikon nama="akses" ukuran="13" /></span>
+                        <span class="truncate text-[11px] text-ink-500">Kesehatan</span>
+                    </span>
+                    @if ($merah->isNotEmpty())
+                        <span class="mt-2 truncate font-display text-[21px] font-extrabold leading-none tabular-nums text-status-dirty">{{ $merah->count() }}</span>
+                        <span class="mt-1.5 truncate text-[11px] font-semibold text-status-dirty">layanan bermasalah</span>
+                    @else
+                        <span class="mt-2 truncate font-display text-[21px] font-extrabold leading-none text-status-available">Normal</span>
+                        <span class="mt-1.5 truncate text-[11px] text-ink-500">semua berjalan</span>
+                    @endif
+                </div>
+            </div>
+            {{-- Legenda layanan: kotak warna status + nama; yang merah menjadi tautan ke peringatannya --}}
+            <p class="m-0 mt-3 flex min-w-0 flex-wrap justify-between gap-x-2 gap-y-1 text-[11px] text-ink-500" data-legenda-sistem-hp>
+                @foreach ($sistem as $l)
+                    @if ($l['status'] === 'merah')
+                        <a href="#peringatan-{{ $l['id'] }}" class="inline-flex items-center gap-1.5 whitespace-nowrap font-semibold text-status-dirty hover:no-underline pointer-coarse:-my-3 pointer-coarse:py-3" title="{{ $l['nama'] }}: {{ $l['ket'] }}" data-legenda-hp="merah">
+                            <span class="h-[7px] w-[7px] flex-none rounded-[2px] {{ $titikHp['merah'] }}" aria-hidden="true"></span>{{ $l['nama'] }}
+                        </a>
+                    @else
+                        <span class="inline-flex items-center gap-1.5 whitespace-nowrap" title="{{ $l['nama'] }}: {{ $l['ket'] }}" data-legenda-hp="{{ $l['status'] }}">
+                            <span class="h-[7px] w-[7px] flex-none rounded-[2px] {{ $titikHp[$l['status']] ?? 'bg-cream-400' }}" aria-hidden="true"></span>{{ $l['nama'] }}<span class="sr-only">: {{ $l['ket'] }}</span>
+                        </span>
+                    @endif
+                @endforeach
+            </p>
+        </section>
+    @endif
+    <div @class(['grid grid-cols-2 gap-3 xl:grid-cols-4', 'hidden lg:grid' => $sistem]) data-kartu-ringkas>
         @foreach ($kartu as $k)
             @php [$utama, $per] = array_pad(explode(' / ', $k['nilai'], 2), 2, null); @endphp
             <div wire:key="kr-{{ $k['kunci'] }}" data-kartu-ringkas-butir="{{ $k['kunci'] }}" class="{{ $kotak }}">
@@ -69,12 +210,18 @@
                 'ket' => $k['keberangkatan']['sudah'].' kamar keluar', 'url' => $k['keberangkatan']['url'],
                 'tambah' => $kamar && $kamar['terlambat'] > 0 ? $kamar['terlambat'].' lewat jam check-out' : null,
                 'judul' => $k['keberangkatan']['label'].': '.$k['keberangkatan']['nilai'].' kamar, '.$k['keberangkatan']['ket']] : null,
+            // Front Office: Siap dijual dan Kamar kotor dari kartu 'siap-jual' (DashboardPeran::kartuFrontOffice)
+            $mode === 'fo' && isset($k['siap-jual']) ? ['kunci' => 'siap-jual', 'label' => 'Siap dijual', 'ikon' => ['staf', 'kamar'], 'nilai' => $k['siap-jual']['nilai'],
+                'ket' => 'malam ini', 'url' => $k['siap-jual']['url'], 'judul' => $k['siap-jual']['label'].': '.$k['siap-jual']['nilai'].', '.$k['siap-jual']['ket']] : null,
+            $mode === 'fo' && isset($k['siap-jual']['kotor']) ? ['kunci' => 'kotor', 'label' => 'Kamar kotor', 'ikon' => ['staf', 'housekeeping'], 'nilai' => (string) $k['siap-jual']['kotor'],
+                'ket' => $k['siap-jual']['dibersihkan'].' sedang dibersihkan', 'url' => $k['siap-jual']['url'], 'merah' => true,
+                'judul' => 'Kamar kotor: '.$k['siap-jual']['kotor'].' kosong kotor, '.$k['siap-jual']['dibersihkan'].' sedang dibersihkan'] : null,
             isset($k['kotor']) ? ['kunci' => 'kotor', 'label' => 'Kamar kotor', 'ikon' => ['staf', 'housekeeping'], 'nilai' => $k['kotor']['nilai'],
                 'ket' => $k['kotor']['ket'], 'url' => $k['kotor']['url'], 'merah' => true, 'judul' => 'Kamar kotor: '.$k['kotor']['nilai'].', '.$k['kotor']['ket']] : null,
             $kamar && $tamuUrl ? ['kunci' => 'tamu', 'label' => 'Tamu menginap', 'ikon' => ['tamu', 'kasur'], 'nilai' => (string) $kamar['tamu']['reservasi'],
                 'ket' => 'reservasi · '.$kamar['tamu']['kamar'].' kamar', 'url' => $tamuUrl, 'judul' => 'Tamu menginap: '.$kamar['tamu']['reservasi'].' reservasi, '.$kamar['tamu']['kamar'].' kamar'] : null,
         ]));
-        $lain = $k->except(['terisi', 'kedatangan', 'keberangkatan', 'kotor'])->values();
+        $lain = $k->except(['terisi', 'kedatangan', 'keberangkatan', 'kotor', 'siap-jual'])->values();
         if ($kamar) {
             // Batang: Terisi lalu Kotor (kamar kosong kotor; kamar terisi yang kotor sudah dihitung di Terisi), sisanya krem
             $lebarTerisi = $kamar['tersedia'] > 0 ? min(100, $kamar['terisi'] / $kamar['tersedia'] * 100) : 0;
@@ -125,9 +272,9 @@
                                     <span class="truncate text-[11.5px] text-ink-500">{{ $u['label'] }}</span>
                                 </span>
                                 <span @class(['mt-2 font-display text-[21px] font-extrabold leading-none tabular-nums', 'text-status-dirty' => ! empty($u['merah'])])>{{ $u['nilai'] }}</span>
-                                <span class="mt-1.5 truncate text-[11px] text-ink-500">{{ $u['ket'] }}</span>
+                                <span class="mt-1.5 {{ $mode === 'fo' ? 'line-clamp-2' : 'truncate' }} text-[11px] text-ink-500">{{ $u['ket'] }}</span>
                                 @if (! empty($u['tambah']))
-                                    <span class="truncate text-[11px] font-semibold text-ink-900" data-terlambat-check-out>{{ $u['tambah'] }}</span>
+                                    <span class="{{ $mode === 'fo' ? 'line-clamp-2 text-[11px] font-semibold text-status-dirty' : 'truncate text-[11px] font-semibold text-ink-900' }}" data-terlambat-check-out>{{ $u['tambah'] }}</span>
                                 @endif
                             </a>
                         @endforeach

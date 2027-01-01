@@ -90,7 +90,11 @@ class Nota extends Component
     #[Url(as: 'per', except: 20)]
     public int $perHalaman = 20;
 
-    #[Locked]
+    /**
+     * Nota yang dibuka (?lihat=ID). Detail tampil menggantikan daftar; riwayat peramban dipakai supaya tombol Kembali
+     * kembali ke daftar. Diperiksa ulang lewat terlihat() setiap dipakai, jadi tidak dikunci.
+     */
+    #[Url(as: 'lihat', except: null, history: true)]
     public ?int $selectedId = null;
 
     /** '' | bayar | diskon | koreksi | hapus | batal */
@@ -112,13 +116,15 @@ class Nota extends Component
     public function mount(): void
     {
         Gate::authorize('view-finance');
-        // Dari halaman Pembayaran: ?lihat=12 membuka detail nota itu
-        if ($id = request()->integer('lihat')) {
+        // ?lihat=12 (dari halaman Pembayaran atau muat ulang) sudah mengisi selectedId lewat #[Url]; ?bayar=12 (dari
+        // Pemesanan Aula, "Catat pembayaran") membuka nota itu dengan isian pembayaran. Nota hanya dibuka sekali.
+        $lihat = $this->selectedId ?? (request()->integer('lihat') ?: null);
+        $bayar = request()->integer('bayar') ?: null;
+        $this->selectedId = null;
+        if ($id = $bayar ?? $lihat) {
             $this->open($id);
         }
-        // Dari Pemesanan Aula ("Catat pembayaran"): ?bayar=12 membuka nota itu dengan isian pembayaran
-        if ($id = request()->integer('bayar')) {
-            $this->open($id);
+        if ($id = $bayar) {
             $n = $this->terpilih();
             if ($this->penghalangBayar($n) === null && $n->status !== 'paid'
                 && (Gate::allows('record-payment') || ($n->invoice_type === 'hall' && Gate::allows('record-hall-payment')))) {
@@ -131,6 +137,13 @@ class Nota extends Component
     {
         if (in_array($nama, ['jenis', 'status', 'dari', 'sampai', 'instansi', 'termin', 'cari', 'perHalaman'], true)) {
             $this->resetPage();
+        }
+        // Tombol Kembali/Maju peramban mengganti ?lihat: buka nota itu (bila terlihat) atau kembali ke daftar
+        if ($nama === 'selectedId') {
+            $id = $this->selectedId;
+            $this->selectedId = $id !== null ? $this->terlihat()->find($id)?->id : null;
+            $this->qris = null;
+            $this->tutupAksi();
         }
     }
 
@@ -226,6 +239,7 @@ class Nota extends Component
         $this->selectedId = $this->terlihat()->findOrFail($id)->id;
         $this->tutupAksi();
         $this->qris = null;
+        $this->dispatch('nota-gulir-atas');
     }
 
     public function close(): void
@@ -233,6 +247,7 @@ class Nota extends Component
         $this->selectedId = null;
         $this->qris = null;
         $this->tutupAksi();
+        $this->dispatch('nota-gulir-atas');
     }
 
     public function tutupAksi(): void

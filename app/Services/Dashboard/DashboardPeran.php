@@ -61,10 +61,12 @@ class DashboardPeran
             // Kamar Siap yang tidak dipakai reservasi mana pun malam ini (sama dengan pilihan kamar Reservasi Langsung)
             $siap = app(KetersediaanKamar::class)->kamarBebas(today(), today()->addDay())
                 ->filter(fn ($k) => self::status($k) === RoomStatus::Available)->count();
+            // Kosong kotor dan sedang dibersihkan dihitung sekali; dipakai 'ket' dan ubin Kamar kotor di kartu Kamar hari ini
+            $kotor = Room::active()->where('status', RoomStatus::VacantDirty->value)->count();
+            $dibersihkan = Room::active()->where('status', RoomStatus::Cleaning->value)->count();
             $kartu[] = ['kunci' => 'siap-jual', 'label' => 'Kamar siap dijual malam ini', 'nilai' => (string) $siap,
-                'ket' => Room::active()->where('status', RoomStatus::VacantDirty->value)->count().' kotor · '
-                    .Room::active()->where('status', RoomStatus::Cleaning->value)->count().' sedang dibersihkan',
-                'url' => route('staf.papan-status')];
+                'ket' => $kotor.' kotor · '.$dibersihkan.' sedang dibersihkan',
+                'url' => route('staf.papan-status'), 'kotor' => $kotor, 'dibersihkan' => $dibersihkan];
         }
 
         return $kartu;
@@ -202,22 +204,28 @@ class DashboardPeran
             $beban = $hariIni->sum(fn ($t) => (float) ($t->assignees->firstWhere('user_id', $user->id)?->workload_share ?? 0));
             $batas = app(PembagianTugasService::class)->staf(today())->firstWhere('id', $user->id)['batas'] ?? BatasBebanStaf::untuk($user, today())[0];
             $kartu[] = ['kunci' => 'tugas-saya', 'label' => 'Tugas saya hari ini', 'nilai' => $selesai.' / '.$hariIni->count().' kamar',
-                'ket' => 'beban '.PembagianTugasService::angka($beban).' dari '.PembagianTugasService::angka($batas).' poin', 'url' => route('staf.housekeeping.tugas-saya')];
+                'ket' => 'beban '.PembagianTugasService::angka($beban).' dari '.PembagianTugasService::angka($batas).' poin',
+                'ketHp' => PembagianTugasService::angka($beban).' / '.PembagianTugasService::angka($batas).' poin', 'url' => route('staf.housekeeping.tugas-saya')];
         }
         $kosong = Room::active()->where('status', RoomStatus::VacantDirty->value)->count();
         $terisi = Room::active()->where('status', RoomStatus::OccupiedDirty->value)->count();
         $kartu[] = ['kunci' => 'kotor', 'label' => 'Kamar kotor', 'nilai' => (string) ($kosong + $terisi), 'ket' => $kosong.' kosong · '.$terisi.' terisi',
+            'ketHp' => $kosong.' kosong · '.$terisi.' terisi',
             'url' => $user->can('view-cleaning-priority') ? route('staf.housekeeping.prioritas') : route('staf.papan-status')];
         $petugas = HousekeepingTask::with('assignees.user:id,name')->where('status', 'in_progress')->get()
             ->flatMap(fn ($t) => $t->assignees->pluck('user'))->filter()->unique('id');
+        $ketPetugas = match ($petugas->count()) {
+            0 => 'Belum ada tugas yang dimulai', 1 => Str::before($petugas->first()->name, ' '), default => $petugas->count().' staf'
+        };
         $kartu[] = ['kunci' => 'dibersihkan', 'label' => 'Sedang dibersihkan', 'nilai' => (string) Room::active()->where('status', RoomStatus::Cleaning->value)->count(),
-            'ket' => match ($petugas->count()) {
-                0 => 'Belum ada tugas yang dimulai', 1 => Str::before($petugas->first()->name, ' '), default => $petugas->count().' staf'
-            },
+            'ket' => $ketPetugas, 'ketHp' => $petugas->isEmpty() ? 'belum dimulai' : $ketPetugas,
             'url' => route('staf.papan-status')];
         $datang = collect($this->kedatangan());
+        $datangSiap = $datang->where('status.0', 'hijau')->count();
         $kartu[] = ['kunci' => 'siap', 'label' => 'Kamar siap', 'nilai' => (string) Room::active()->where('status', RoomStatus::Available->value)->count(),
-            'ket' => $datang->isEmpty() ? 'Tidak ada kedatangan hari ini' : $datang->where('status.0', 'hijau')->count().' dari '.$datang->count().' kedatangan siap',
+            'ket' => $datang->isEmpty() ? 'Tidak ada kedatangan hari ini' : $datangSiap.' dari '.$datang->count().' kedatangan siap',
+            // HP: ringkas dari angka yang sama ('ket' tetap untuk lg)
+            'ketHp' => $datang->isEmpty() ? '0 kedatangan' : $datangSiap.'/'.$datang->count().' siap',
             'url' => route('staf.papan-status')];
 
         return $kartu;
@@ -334,6 +342,8 @@ class DashboardPeran
                     'status' => $o->status,
                     'menu' => $o->items->map(fn ($i) => ($i->service?->name ?? 'Menu').' ×'.(int) $i->quantity)->join(', '),
                     'ket' => PesananMakananService::jenis($o).' · '.PesananMakananService::pembayaran($o)[1],
+                    // HP: tanpa cara saji ("Kamar 203 · Lunas"), dari bagian yang sama dengan 'ket'
+                    'ketHp' => PesananMakananService::siapa($o).' · '.PesananMakananService::pembayaran($o)[1],
                     'masuk' => PesananMakananService::mulaiAntre($o)->format('H.i'),
                     'tunggu' => PesananMakananService::durasi($menit),
                     'terlambat' => PesananMakananService::terlambat($o) ? $menit - $batas : 0,

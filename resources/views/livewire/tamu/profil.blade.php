@@ -3,7 +3,8 @@
     $galat = fn ($f) => $errors->has($f) ? 'is-invalid' : '';
 @endphp
 
-<div @class(['animate-wt-masuk', 'wt-container max-w-[1040px] py-10 sm:py-14' => ! $staf])>
+{{-- Staf: kolom 1040px di tengah area isi panel, tanpa wt-container (padding tepi sudah dari panel) --}}
+<div @class(['animate-wt-masuk', 'wt-container max-w-[1040px] py-10 sm:py-14' => ! $staf, 'mx-auto w-full max-w-[1040px] py-2 sm:py-4' => $staf])>
     @unless ($staf)
         <header>
             <div class="font-display text-[11px] font-semibold uppercase tracking-[.26em] text-clay-500">Akun saya</div>
@@ -14,7 +15,7 @@
 
     <div @class(['grid items-start gap-6 lg:grid-cols-[300px_minmax(0,1fr)]', 'mt-7' => ! $staf])>
         {{-- Ringkasan akun --}}
-        <aside class="overflow-hidden rounded-xl border border-cream-300 bg-cream-50 shadow-wt-xs lg:sticky lg:top-24">
+        <aside @class(['overflow-hidden rounded-xl border border-cream-300 bg-cream-50 shadow-wt-xs lg:sticky', 'lg:top-24' => ! $staf, 'lg:top-[calc(var(--kepala,80px)+16px)]' => $staf])>
             <div class="relative isolate bg-brown-900 px-6 pb-14 pt-6 text-cream-50">
                 <div class="pointer-events-none absolute -right-10 -top-12 -z-10 h-40 w-40 rounded-full bg-[radial-gradient(circle,rgba(228,185,143,.3),transparent_70%)]" aria-hidden="true"></div>
                 <div class="font-display text-[10.5px] font-semibold uppercase tracking-[.26em] sm:text-[10px] text-sand-300">{{ $staf ? 'Staf Wisma Trans' : 'Tamu Wisma Trans' }}</div>

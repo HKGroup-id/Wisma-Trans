@@ -265,7 +265,7 @@ class KeuanganTest extends TestCase
         $menginap = $r->fresh()->stayInvoice;
         $this->layarNota('manager')->call('open', $menginap->id)->assertSee('Tamu masih menginap')
             ->set('diskonNilai', '10')->set('alasan', 'Coba')->call('simpanDiskon')->assertHasErrors('nota');
-        $this->layarNota('fo')->call('open', $menginap->id)->assertSee('Catat pembayaran')
+        $this->layarNota('fo')->call('open', $menginap->id)->assertSee('Terima bayar')
             ->call('mulai', 'bayar')->set('jumlah', '50000')->set('diterima', '50000')->call('bayar')->assertHasNoErrors();
         $this->assertSame(770000.0, (float) $menginap->fresh()->paid_amount); // 720.000 di muka + 50.000
     }

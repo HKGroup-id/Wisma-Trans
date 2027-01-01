@@ -226,6 +226,57 @@ export function batasLabel(lebar) {
     return { y: sempit ? 4 : 5, x: sempit ? 5 : 8 };
 }
 
+const POLA_TANGGAL = /^(\d+) (.+)$/; // "3 Des" → tanggal "3", bulan "Des"
+
+/** Label pendek: lengkap bila pertama/bulan berganti dari label tampil sebelumnya, selain itu angka tanggal saja. */
+function labelPendek(label, sebelum) {
+    const m = POLA_TANGGAL.exec(String(label ?? ''));
+    if (!m) return label ?? '';
+    const s = sebelum == null ? null : POLA_TANGGAL.exec(String(sebelum));
+    return s && s[2] === m[2] ? m[1] : label;
+}
+
+/**
+ * Pengaturan label sumbu x menurut jumlah label dan lebar kanvas (fungsi murni, tanpa DOM). Hanya teks label sumbu;
+ * chart.data.labels (tooltip, "Tertinggi · …") tetap lengkap.
+ * - lebih dari 31 label: autoSkip seperti biasa (batasLabel);
+ * - ≤ 31 label, lebar ≥ SEMPIT: semua tampil; lebih dari 12 dipendekkan ("3 Des", "4", "5", …, "1 Jan");
+ * - ≤ 31 label, lebar < SEMPIT: setiap 5 titik (0, 5, 10, …) dengan aturan pendek yang sama; ≤ 7 label semua lengkap.
+ * @returns {{ autoSkip: boolean, maxTicksLimit: number, tampil: (i: number) => string }}
+ */
+export function aturSumbuX(label, lebar) {
+    const daftar = label || [];
+    const n = daftar.length;
+    const sempit = (lebar || 0) < SEMPIT;
+    if (n > 31) return { autoSkip: true, maxTicksLimit: batasLabel(lebar).x, tampil: (i) => daftar[i] ?? '' };
+
+    let teks;
+    if (!sempit) {
+        teks = n > 12 ? daftar.map((l, i) => labelPendek(l, i > 0 ? daftar[i - 1] : null)) : [...daftar];
+    } else if (n <= 7) {
+        teks = [...daftar];
+    } else {
+        let sebelum = null;
+        teks = daftar.map((l, i) => {
+            if (i % 5 !== 0) return '';
+            const t = labelPendek(l, sebelum);
+            sebelum = l;
+            return t;
+        });
+    }
+    return { autoSkip: false, maxTicksLimit: Math.max(n, 1), tampil: (i) => teks[i] ?? '' };
+}
+
+/** Terapkan aturSumbuX ke opsi ticks sumbu x (awal dan saat ukuran kanvas berubah). */
+function terapkanSumbuX(ticks, label, lebar) {
+    const s = aturSumbuX(label, lebar);
+    ticks.autoSkip = s.autoSkip;
+    ticks.maxTicksLimit = s.maxTicksLimit;
+    ticks.callback = (nilai, i) => s.tampil(i);
+    ticks.font = { ...(ticks.font || {}), size: (lebar || 0) < SEMPIT ? 10 : 10.5 };
+    return ticks;
+}
+
 /** Konfigurasi chart.js dari data grafik (tanpa DOM; diuji di tests/js/grafik.test.mjs). lebar = lebar kanvas awal. */
 export function konfigurasiGrafik(k, lebar = 640) {
     const garis = k.jenis === 'garis';
@@ -299,7 +350,8 @@ export function konfigurasiGrafik(k, lebar = 640) {
             onResize: (chart, ukuran) => {
                 const b = batasLabel(ukuran.width);
                 chart.options.scales.y.ticks.maxTicksLimit = b.y;
-                chart.options.scales.x.ticks.maxTicksLimit = b.x;
+                // Label sumbu x dihitung ulang untuk lebar baru; chart.data.labels tidak diubah
+                terapkanSumbuX(chart.options.scales.x.ticks, chart.data.labels, ukuran.width);
             },
             plugins: {
                 legend: { display: false },
@@ -319,7 +371,7 @@ export function konfigurasiGrafik(k, lebar = 640) {
                     stacked: tumpuk,
                     grid: { display: false },
                     border: { color: GARIS },
-                    ticks: { color: REDUP, font: { size: 10.5 }, maxRotation: 0, autoSkip: true, autoSkipPadding: 8, maxTicksLimit: batas.x },
+                    ticks: terapkanSumbuX({ color: REDUP, font: { size: 10.5 }, maxRotation: 0, autoSkipPadding: 8 }, k.label, lebar),
                 },
                 y: {
                     stacked: tumpuk,

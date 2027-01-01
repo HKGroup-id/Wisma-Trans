@@ -16,11 +16,23 @@
         $pintasAdmin = [['+ Tipe kamar', route('staf.tipe-kamar.create')], ['+ Menu', route('staf.layanan.create')], ['+ Pengguna', route('staf.pengguna.create')], ['Pengaturan', route('staf.pengaturan')]];
         $perPeran = $admin['perPeran']->map(fn ($r) => ['kode' => $r->code, 'nama' => $r->name, 'jumlah' => $r->users_count])->values()->all();
     @endphp
-    <div class="flex flex-col gap-5" data-dashboard-admin>
+    @php
+        // HP (di bawah lg) bergaya Dashboard Manager versi 4; lg ke atas tetap seperti sebelumnya
+        $ikonPintas = ['+ Tipe kamar' => ['tamu', 'kasur'], '+ Menu' => ['staf', 'layanan'], '+ Pengguna' => ['staf', 'pelanggan'], 'Pengaturan' => ['staf', 'pengaturan']];
+        $totalPeran = collect($perPeran)->sum('jumlah');
+        $maksPeran = max(1, (int) collect($perPeran)->max('jumlah'));
+    @endphp
+    <div class="flex flex-col gap-3.5 lg:gap-5" data-dashboard-admin>
         <header class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3" data-kepala-dashboard>
             <div class="min-w-0">
-                <h2 class="m-0 font-sans text-[26px] font-semibold normal-case leading-tight tracking-normal text-ink-900">{{ $salam }}, {{ Str::before($user->name, ' ') }}</h2>
-                <div class="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] sm:text-[13px] text-ink-500">
+                {{-- HP: tanggal, jam WITA, dan peran dalam satu baris kecil di atas sapaan (pola kepala Manager) --}}
+                <p class="m-0 text-[12.5px] text-ink-500 lg:hidden" data-tanggal-hp x-data="{ jam: @js(now()->format('H.i')) }"
+                   x-init="const atur = () => { jam = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Makassar', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()).replace(':', '.'); };
+                           setTimeout(() => { atur(); setInterval(atur, 60000); }, (60 - new Date().getSeconds()) * 1000)">
+                    {{ now()->translatedFormat('l, j F') }} · <span class="tabular-nums" x-text="jam">{{ now()->format('H.i') }}</span> WITA @if ($peran->isNotEmpty())· {{ $peran->join(' · ') }}@endif
+                </p>
+                <h2 class="m-0 mt-1 font-display text-[22px] font-extrabold normal-case leading-tight tracking-normal text-ink-900 lg:mt-0 lg:font-sans lg:text-[26px] lg:font-semibold">{{ $salam }}, {{ Str::before($user->name, ' ') }}</h2>
+                <div class="mt-1.5 hidden flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] sm:text-[13px] text-ink-500 lg:flex">
                     @foreach ($peran as $p)
                         <span class="rounded-full bg-cream-200 px-2.5 py-0.5 text-[12px] font-medium text-ink-900" data-peran>{{ $p }}</span>
                     @endforeach
@@ -31,26 +43,53 @@
                     </span>
                 </div>
             </div>
-            <nav class="flex flex-wrap gap-2" aria-label="Pintasan Admin" data-pintasan-admin>
-                @foreach ($pintasAdmin as [$label, $url])
-                    <a href="{{ $url }}" class="inline-flex h-9 items-center whitespace-nowrap rounded-lg border border-cream-300 bg-white px-3 text-[13px] font-semibold text-brown-800 hover:border-cream-400 hover:bg-cream-100 hover:text-brown-800 hover:no-underline pointer-coarse:h-11">{{ $label }}</a>
-                @endforeach
-            </nav>
+            {{-- HP: satu baris yang bisa digeser dengan gradasi pudar di kanan; lg: tetap flex-wrap --}}
+            <div class="relative w-full min-w-0 lg:w-auto">
+                <nav class="flex flex-nowrap gap-2 overflow-x-auto [scrollbar-width:none] max-lg:pr-8 lg:flex-wrap lg:overflow-visible [&::-webkit-scrollbar]:hidden" aria-label="Pintasan Admin" data-pintasan-admin>
+                    @foreach ($pintasAdmin as [$label, $url])
+                        <a href="{{ $url }}" class="inline-flex h-9 flex-none items-center gap-1.5 whitespace-nowrap rounded-lg border border-cream-300 bg-white px-3 text-[13px] font-semibold text-brown-800 hover:border-cream-400 hover:bg-cream-100 hover:text-brown-800 hover:no-underline pointer-coarse:h-11">@isset($ikonPintas[$label])<span class="flex text-ink-500 lg:hidden" aria-hidden="true">@if ($ikonPintas[$label][0] === 'staf')<x-staf.ikon :nama="$ikonPintas[$label][1]" ukuran="14" />@else<x-tamu.ikon :nama="$ikonPintas[$label][1]" ukuran="14" />@endif</span>@endisset{{ $label }}</a>
+                    @endforeach
+                </nav>
+                <span class="pointer-events-none absolute inset-y-0 right-0 w-8 bg-linear-to-l from-cream-100 to-transparent lg:hidden" aria-hidden="true"></span>
+            </div>
         </header>
 
         <livewire:staf.dashboard.kartu-ringkas :ringkas="true" :sistem="$admin['layanan']" :per-peran="$perPeran" />
 
-        <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_420px]">
+        <div class="grid grid-cols-1 items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-5">
             <div class="min-w-0">
                 <livewire:staf.dashboard.kerja-hari-ini :ringkas="true" :peringatan="$admin['peringatan']" />
             </div>
+            @if ($perPeran)
+                {{-- HP saja: Staf aktif per peran (di lg rincian ini ada di kartu Staf aktif) --}}
+                <section class="wt-card min-w-0 rounded-[20px] p-4 lg:hidden" aria-labelledby="judul-staf-peran-hp" data-staf-per-peran-hp>
+                    <div class="flex items-baseline justify-between gap-3">
+                        <h2 id="judul-staf-peran-hp" class="{{ $judul }} text-ink-900">Staf aktif per peran</h2>
+                        <a href="{{ route('staf.pengguna.index') }}" class="whitespace-nowrap text-[12.5px] font-semibold text-clay-600 hover:text-brown-800 hover:no-underline pointer-coarse:-my-3 pointer-coarse:py-3">Pengguna ›</a>
+                    </div>
+                    <p class="m-0 mt-2.5 leading-none"><span class="font-display text-[26px] font-extrabold tabular-nums text-ink-900">{{ $totalPeran }}</span> <span class="text-[13px] text-ink-500">orang aktif</span></p>
+                    <ul class="m-0 mt-3 list-none p-0">
+                        @foreach ($perPeran as $r)
+                            <li class="border-t border-cream-200 first:border-t-0">
+                                <a href="{{ route('staf.pengguna.index', ['peran' => $r['kode']]) }}" class="grid min-h-11 grid-cols-[118px_minmax(0,1fr)_20px] items-center gap-3 py-2 text-ink-900 hover:text-clay-600 hover:no-underline"
+                                   title="{{ $r['nama'] }}: {{ $r['jumlah'] }} orang" data-peran-hp="{{ $r['kode'] }}">
+                                    <span class="truncate text-[13px]">{{ $r['nama'] }}</span>
+                                    <span class="h-1.5 overflow-hidden rounded-full bg-cream-200" aria-hidden="true"><span class="block h-full rounded-full bg-clay-500" style="width: {{ round($r['jumlah'] / $maksPeran * 100, 2) }}%"></span></span>
+                                    <span class="text-right text-[13px] font-bold tabular-nums">{{ $r['jumlah'] }}</span>
+                                </a>
+                            </li>
+                        @endforeach
+                    </ul>
+                </section>
+            @endif
             <aside class="min-w-0" aria-label="Operasional">
                 <livewire:staf.dashboard.operasional />
             </aside>
         </div>
     </div>
 @elseif (($mode ?? null) === 'fo')
-    {{-- Dashboard Front Office: kepala dengan tombol cepat, empat kartu, Daftar kerja di kiri, Tamu hari ini di kanan --}}
+    {{-- Dashboard Front Office (gaya Dashboard Manager versi 4): kepala dengan tombol cepat; lg dua kolom, kiri Kamar hari ini
+         lalu Daftar kerja, kanan Tamu hari ini; HP berurutan kepala, Kamar hari ini, Daftar kerja, Tamu hari ini --}}
     @php
         $tombol = array_values(array_filter([
             $user->can('manage-reservations') ? ['+ Reservasi langsung', route('staf.reservasi-langsung')] : null,
@@ -59,16 +98,18 @@
             $user->can('take-fnb-order') ? ['Kasir', route('staf.fnb.kasir')] : null,
         ]));
     @endphp
-    <div class="flex flex-col gap-5" data-dashboard-peran="fo">
-        @include('staf.partials.kepala-dashboard', ['nama' => $user->name, 'peran' => $peran, 'tombol' => $tombol])
-        <livewire:staf.dashboard.kartu-ringkas :ringkas="true" mode="fo" />
-        <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_440px]">
-            <div class="min-w-0"><livewire:staf.dashboard.kerja-hari-ini gaya="rapat" /></div>
+    <div class="flex flex-col gap-3.5 lg:gap-[18px]" data-dashboard-peran="fo">
+        @include('staf.partials.kepala-dashboard', ['nama' => $user->name, 'peran' => $peran, 'tombol' => $tombol, 'gaya' => 'manager'])
+        <div class="grid grid-cols-1 items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-[18px]">
+            <div class="flex min-w-0 flex-col gap-3.5 lg:gap-[18px]">
+                <livewire:staf.dashboard.kartu-ringkas mode="fo" />
+                <livewire:staf.dashboard.kerja-hari-ini />
+            </div>
             <aside class="min-w-0" aria-label="Tamu hari ini"><livewire:staf.dashboard.tamu-hari-ini /></aside>
         </div>
     </div>
 @elseif (($mode ?? null) === 'hk')
-    {{-- Dashboard Housekeeping: Tugas saya hari ini di kiri; Lainnya hari ini dan Kedatangan hari ini di kanan --}}
+    {{-- Dashboard Housekeeping (gaya Dashboard Manager versi 4): Kamar hari ini dan Tugas saya hari ini di kiri; Lainnya hari ini dan Kedatangan hari ini di kanan --}}
     @php
         $tombol = array_values(array_filter([
             $user->can('do-housekeeping-task') ? ['Tugas saya', route('staf.housekeeping.tugas-saya')] : null,
@@ -76,19 +117,21 @@
             $user->can('report-damage') ? ['Lapor kerusakan', route('staf.maintenance.lapor')] : null,
         ]));
     @endphp
-    <div class="flex flex-col gap-5" data-dashboard-peran="hk">
-        @include('staf.partials.kepala-dashboard', ['nama' => $user->name, 'peran' => $peran, 'tombol' => $tombol])
-        <livewire:staf.dashboard.kartu-ringkas :ringkas="true" mode="hk" />
-        <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_440px]">
-            <div class="min-w-0"><livewire:staf.dashboard.tugas-kamar-saya /></div>
-            <aside class="flex min-w-0 flex-col gap-5" aria-label="Lainnya dan kedatangan">
-                <livewire:staf.dashboard.kerja-hari-ini gaya="lainnya" :kecuali="['tugas-saya']" kosong="Tidak ada pekerjaan lain hari ini." />
+    <div class="flex flex-col gap-3.5 lg:gap-[18px]" data-dashboard-peran="hk">
+        @include('staf.partials.kepala-dashboard', ['nama' => $user->name, 'peran' => $peran, 'tombol' => $tombol, 'gaya' => 'manager'])
+        <div class="grid grid-cols-1 items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-[18px]">
+            <div class="flex min-w-0 flex-col gap-3.5 lg:gap-[18px]">
+                <livewire:staf.dashboard.kartu-ringkas :ringkas="true" mode="hk" />
+                <livewire:staf.dashboard.tugas-kamar-saya />
+            </div>
+            <aside class="flex min-w-0 flex-col gap-3.5 lg:gap-[18px]" aria-label="Lainnya dan kedatangan">
+                <livewire:staf.dashboard.kerja-hari-ini gaya="lainnya" bentuk="manager" :kecuali="['tugas-saya']" kosong="Tidak ada pekerjaan lain hari ini." />
                 <livewire:staf.dashboard.kedatangan-kamar />
             </aside>
         </div>
     </div>
 @elseif (($mode ?? null) === 'fnb')
-    {{-- Dashboard F&B: bilah Resto tutup di luar jam buka; Antrean dapur di kiri; Terjadwal, Menu habis, Lainnya di kanan --}}
+    {{-- Dashboard F&B (gaya Dashboard Manager versi 4): bilah Resto tutup di luar jam buka; Dapur hari ini dan Antrean dapur di kiri; Terjadwal, Menu habis, Lainnya di kanan --}}
     @php
         $tombol = array_values(array_filter([
             ['Papan pesanan', route('staf.fnb.papan')],
@@ -98,21 +141,24 @@
         $buka = \App\Services\Dashboard\DashboardPeran::restoBuka();
         $jamTitik = fn (string $j) => str_replace(':', '.', $j);
     @endphp
-    <div class="flex flex-col gap-5" data-dashboard-peran="fnb">
-        @include('staf.partials.kepala-dashboard', ['nama' => $user->name, 'peran' => $peran, 'tombol' => $tombol,
+    <div class="flex flex-col gap-3.5 lg:gap-[18px]" data-dashboard-peran="fnb">
+        @include('staf.partials.kepala-dashboard', ['nama' => $user->name, 'peran' => $peran, 'tombol' => $tombol, 'gaya' => 'manager',
             'lencana' => $buka ? ['Buka sampai '.$jamTitik(\App\Services\Layanan\JadwalResto::jamTutup())] : null])
         @unless ($buka)
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl bg-cream-200 px-4 py-3 text-[13px] text-ink-900" role="status" data-resto-tutup>
-                <span class="rounded-full bg-[#2B211A] px-2.5 py-0.5 text-[12px] font-semibold text-white">Resto tutup</span>
-                <span>Buka lagi {{ $jamTitik(\App\Services\Layanan\JadwalResto::jamBuka()) }} WITA. Pesanan terjadwal untuk pagi ini tetap tampil di bawah.</span>
+            {{-- HP: hanya "Buka lagi <jam> WITA" satu baris di samping chip; lg: kalimat lengkap --}}
+            <div class="flex min-w-0 items-center gap-x-3 gap-y-1.5 rounded-[16px] border border-cream-300 bg-cream-100 px-3.5 py-3 text-[13px] text-ink-900 lg:flex-wrap" role="status" data-resto-tutup>
+                <span class="inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-full bg-[#2B211A] px-2.5 py-0.5 text-[12px] font-semibold text-white"><span class="h-1.5 w-1.5 rounded-full bg-[#E58A6E]" aria-hidden="true"></span>Resto tutup</span>
+                <span class="min-w-0 max-lg:truncate">Buka lagi <b class="font-semibold">{{ $jamTitik(\App\Services\Layanan\JadwalResto::jamBuka()) }} WITA</b><span class="max-lg:hidden">. Pesanan terjadwal untuk pagi ini tetap tampil di bawah.</span></span>
             </div>
         @endunless
-        <livewire:staf.dashboard.kartu-ringkas :ringkas="true" mode="fnb" />
-        <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_440px]">
-            <div class="min-w-0"><livewire:staf.dashboard.antrean-dapur /></div>
-            <aside class="flex min-w-0 flex-col gap-5" aria-label="Terjadwal dan menu">
+        <div class="grid grid-cols-1 items-start gap-3.5 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-[18px]">
+            <div class="flex min-w-0 flex-col gap-3.5 lg:gap-[18px]">
+                <livewire:staf.dashboard.kartu-ringkas :ringkas="true" mode="fnb" />
+                <livewire:staf.dashboard.antrean-dapur />
+            </div>
+            <aside class="flex min-w-0 flex-col gap-3.5 lg:gap-[18px]" aria-label="Terjadwal dan menu">
                 <livewire:staf.dashboard.samping-fnb />
-                <livewire:staf.dashboard.kerja-hari-ini gaya="lainnya" :kecuali="['antrean', 'terjadwal', 'menu-habis', 'acara-aula']" />
+                <livewire:staf.dashboard.kerja-hari-ini gaya="lainnya" bentuk="manager-titik" :kecuali="['antrean', 'terjadwal', 'menu-habis', 'acara-aula']" />
             </aside>
         </div>
     </div>

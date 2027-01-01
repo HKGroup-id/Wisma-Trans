@@ -31,15 +31,79 @@
 
 {{-- --kepala: tinggi header panel staf (diukur), dipakai bagian atas dan panel Pesanan yang menempel di bawahnya.
      isi: nama dan nomor HP tamu luar dicerminkan ke Alpine supaya tombol simpan langsung aktif saat keduanya terisi. --}}
-<div x-data="{ kepala: 80, lembar: false, isi: { nama: @js($nama), hp: @js($hp) } }" :style="{ '--kepala': kepala + 'px' }"
+{{-- Tab kategori di bawah lg (HP/tablet): ketuk tab = gulir ke kelompoknya (kategori tetap 'semua'), tab aktif mengikuti posisi gulir
+     (IntersectionObserver pada garis bawah blok cari yang menempel). Rekomendasi tetap menyaring lewat wire:click.
+     Di lg ke atas semua ini tidak aktif: tab menyaring lewat wire:click seperti biasa. --}}
+<div x-data="{ kepala: 80, lembar: false, isi: { nama: @js($nama), hp: @js($hp) },
+              layarHp: false, tabAktif: 'semua', gulir: scrollY > 0, tinggiCari: 0, io: null, kunciGulir: false, tGulir: null,
+              init() {
+                  const blok = this.$refs.blokCari, lebar = matchMedia('(min-width: 64rem)');
+                  new ResizeObserver(() => { this.tinggiCari = blok.offsetHeight; this.layarHp && this.pasangTab(); }).observe(blok);
+                  const atur = () => { const hp = ! lebar.matches; if (hp === this.layarHp) return; this.layarHp = hp; hp ? this.mulaiTab() : this.hentiTab(); };
+                  lebar.addEventListener('change', atur); atur();
+                  Livewire.hook('morphed', ({ component }) => { if (this.layarHp && component.id === this.$wire.$id) this.$nextTick(() => { this.tandaiTab(false); this.pasangTab(); }); });
+              },
+              mulaiTab() {
+                  const awal = this.$refs.tab.querySelector('[aria-pressed=true]')?.dataset.tab || 'semua';
+                  this.tabAktif = awal;
+                  if (awal !== 'semua' && awal !== 'rekomendasi') this.ketukTab(awal); else { this.pasangTab(); this.hitungTab(); }
+              },
+              hentiTab() {
+                  this.io?.disconnect(); this.io = null;
+                  this.tandaiTab(false, this.$wire.kategori === 'rekomendasi' ? 'rekomendasi' : 'semua');
+              },
+              bagianTab(s) { return this.$root.querySelector(`[data-grup-menu][data-grup='${s}']`); },
+              async ketukTab(s) {
+                  this.tabAktif = s; this.kunciGulir = true; this.tandaiTab(true);
+                  if (this.$wire.kategori !== 'semua') await this.$wire.$set('kategori', 'semua');
+                  if (s !== 'semua' && ! this.bagianTab(s) && this.$wire.cari !== '') await this.$wire.$set('cari', '');
+                  await this.$nextTick();
+                  this.tabAktif = s; this.tandaiTab(true);
+                  const el = s === 'semua' ? null : this.bagianTab(s);
+                  el ? el.scrollIntoView({ behavior: 'smooth', block: 'start' }) : scrollTo({ top: 0, behavior: 'smooth' });
+                  clearTimeout(this.tGulir);
+                  const lepas = () => { clearTimeout(this.tGulir); removeEventListener('scrollend', lepas); this.kunciGulir = false; };
+                  addEventListener('scrollend', lepas); this.tGulir = setTimeout(lepas, 1500);
+              },
+              pasangTab() {
+                  this.io?.disconnect();
+                  const garis = Math.round(this.kepala + this.tinggiCari);
+                  this.io = new IntersectionObserver(() => this.hitungTab(), { rootMargin: `-${garis}px 0px -${Math.max(0, innerHeight - garis - 2)}px 0px` });
+                  this.$root.querySelectorAll('[data-grup-menu]').forEach((el) => this.io.observe(el));
+              },
+              hitungTab() {
+                  if (! this.layarHp || this.kunciGulir) return;
+                  let a = 'semua';
+                  if (this.$wire.kategori === 'rekomendasi') a = 'rekomendasi';
+                  else if (scrollY > 4) {
+                      const garis = this.kepala + this.tinggiCari + 2;
+                      for (const el of this.$root.querySelectorAll('[data-grup-menu]')) { if (el.getBoundingClientRect().top <= garis) a = el.dataset.grup; else break; }
+                  }
+                  if (a !== this.tabAktif) { this.tabAktif = a; this.tandaiTab(true); }
+              },
+              tandaiTab(geser, k = this.tabAktif) {
+                  const nav = this.$refs.tab;
+                  nav.querySelectorAll('[data-tab]').forEach((b) => {
+                      const on = b.dataset.tab === k;
+                      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+                      ['border-[#2B211A]', 'font-semibold', 'text-[#2B211A]'].forEach((c) => b.classList.toggle(c, on));
+                      ['border-transparent', 'text-[#A08C7A]', 'hover:text-[#2B211A]'].forEach((c) => b.classList.toggle(c, ! on));
+                  });
+                  const b = nav.querySelector(`[data-tab='${k}']`);
+                  if (geser && b) nav.scrollTo({ left: Math.max(0, nav.scrollLeft + b.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - b.offsetWidth) / 2), behavior: 'smooth' });
+              } }"
+     :style="{ '--kepala': kepala + 'px', '--cari-kasir': tinggiCari + 'px' }"
      x-init="const h = document.querySelector('.wt-konten > header'); const ukur = () => kepala = h?.offsetHeight || 80; ukur(); h && new ResizeObserver(ukur).observe(h)"
+     x-on:scroll.window="gulir = scrollY > 0; scrollY <= 4 && hitungTab()"
+     x-on:resize.window.debounce.200ms="layarHp && pasangTab()"
      x-on:keydown.slash.window="if (! $event.target.closest('input, textarea, select, [contenteditable]')) { $event.preventDefault(); $refs.cari.focus() }"
      class="-m-4 min-h-[calc(100dvh-var(--kepala,80px))] bg-[#FAF7F2] p-4 text-[#2B211A] max-lg:pb-44 sm:-m-6 sm:p-6 sm:max-lg:pb-44" data-kasir>
     <div class="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_360px]">
         {{-- Kolom menu --}}
         <div class="min-w-0">
             {{-- Bagian atas menempel di bawah header saat menu digulir --}}
-            <div class="sticky top-[var(--kepala,80px)] z-20 -mx-4 bg-[#FAF7F2] px-4 pt-1 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0" data-cari-kasir>
+            <div class="sticky top-[var(--kepala,80px)] z-20 -mx-4 bg-[#FAF7F2] px-4 pt-1 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0" data-cari-kasir
+                 x-ref="blokCari" :class="gulir && 'max-lg:shadow-[0_6px_14px_rgba(30,22,17,.08)]'">
                 <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div class="min-w-0">
                         <h1 class="m-0 text-[22px] font-semibold text-[#2B211A]">Kasir</h1>
@@ -56,19 +120,25 @@
                     </label>
                 </div>
                 {{-- Tab kategori berupa teks; garis bawah tipis selebar area, tab aktif bergaris gelap 2px --}}
-                <nav class="mt-5 flex gap-6 overflow-x-auto text-sm shadow-[inset_0_-1px_0_#EEE6DA] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Kategori menu" data-tab-kategori>
+                {{-- Di bawah lg baris tab menjorok sampai tepi kanan layar dengan gradasi memudar; ketukan tab kelompok ditangkap
+                     lebih dulu (capture) supaya wire:click tidak menyaring, lalu digulir ke kelompoknya --}}
+                <div class="relative mt-5 max-lg:-mr-4 sm:max-lg:-mr-6">
+                <nav class="flex gap-6 overflow-x-auto text-sm shadow-[inset_0_-1px_0_#EEE6DA] [scrollbar-width:none] max-lg:pr-9 [&::-webkit-scrollbar]:hidden" aria-label="Kategori menu" data-tab-kategori
+                     x-ref="tab" x-on:click.capture="if (layarHp) { const b = $event.target.closest('[data-tab]'); if (b && b.dataset.tab === 'rekomendasi') { tabAktif = 'rekomendasi' } else if (b) { $event.stopPropagation(); ketukTab(b.dataset.tab) } }">
                     @foreach ($tab as $kunci => [$label, $n])
-                        <button type="button" wire:click="$set('kategori', @js((string) $kunci))" aria-pressed="{{ $tabAktif === (string) $kunci ? 'true' : 'false' }}" wire:key="tab-{{ Str::slug($kunci) }}"
+                        <button type="button" wire:click="$set('kategori', @js((string) $kunci))" aria-pressed="{{ $tabAktif === (string) $kunci ? 'true' : 'false' }}" wire:key="tab-{{ Str::slug($kunci) }}" data-tab="{{ Str::slug($kunci) }}"
                                 @class(['flex-none whitespace-nowrap border-0 border-b-2 bg-transparent px-0 pb-3 pt-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11',
                                     'border-[#2B211A] font-semibold text-[#2B211A]' => $tabAktif === (string) $kunci,
                                     'border-transparent text-[#A08C7A] hover:text-[#2B211A]' => $tabAktif !== (string) $kunci])>{{ $label }}</button>
                     @endforeach
                 </nav>
+                <span class="pointer-events-none absolute bottom-px right-0 top-0 w-9 bg-linear-to-l from-[#FAF7F2] to-transparent lg:hidden" aria-hidden="true"></span>
+                </div>
                 <div class="h-6"></div>
             </div>
 
             @forelse ($grup as $nama => $isi)
-                <section wire:key="grup-{{ Str::slug($nama) }}" class="mb-6" data-grup-menu>
+                <section wire:key="grup-{{ Str::slug($nama) }}" class="mb-6 max-lg:scroll-mt-[calc(var(--kepala,80px)+var(--cari-kasir,0px))]" data-grup-menu data-grup="{{ Str::slug($nama) }}">
                     <h2 class="mb-3 mt-0 text-[13px] font-semibold text-[#2B211A]">{{ $nama }} <span class="ml-1.5 font-normal text-[#B9A897]">{{ $isi->count() }}</span></h2>
                     <div class="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
                         @foreach ($isi as $m)

@@ -170,9 +170,13 @@ class PesananMakananService
     /** "Kamar 205 · Antar ke kamar", "Tamu luar · Ambil di tempat". */
     public static function jenis(ServiceOrder $o): string
     {
-        $siapa = $o->reservation_room_id ? 'Kamar '.($o->reservationRoom?->room?->room_number ?? '—') : 'Tamu luar';
+        return self::siapa($o).' · '.(ServiceOrder::SERVING[$o->serving_type] ?? $o->serving_type);
+    }
 
-        return $siapa.' · '.(ServiceOrder::SERVING[$o->serving_type] ?? $o->serving_type);
+    /** Pemesan untuk teks ringkas: "Kamar 203" atau "Tamu luar" (bagian pertama jenis()). */
+    public static function siapa(ServiceOrder $o): string
+    {
+        return $o->reservation_room_id ? 'Kamar '.($o->reservationRoom?->room?->room_number ?? '—') : 'Tamu luar';
     }
 
     /** lunas | tagihan-kamar | belum-dibayar | dibatalkan, beserta labelnya. */

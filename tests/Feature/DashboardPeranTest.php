@@ -84,7 +84,8 @@ class DashboardPeranTest extends TestCase
             ->assertSee('data-dashboard-peran="fo"', false)
             ->assertSeeInOrder(['data-tombol-cepat', '+ Reservasi langsung', 'Check-in', 'Check-out'], false)
             ->assertSee('data-kartu-ringkas-butir="siap-jual"', false)->assertSee('Kamar siap dijual malam ini')
-            ->assertSee('data-daftar-kerja', false)->assertSee('data-rapat', false)
+            // Daftar kerja memakai tampilan bawaan (gaya Manager), bukan baris rapat
+            ->assertSee('data-daftar-kerja', false)->assertDontSee('data-rapat', false)
             ->assertSee('data-tamu-hari-ini', false)->assertSee('data-tab-tamu="pulang"', false)
             ->assertDontSee('data-jadwal-hari-ini', false)->assertDontSee('Menu Anda');
     }
@@ -165,7 +166,8 @@ class DashboardPeranTest extends TestCase
         Carbon::setTestNow('2026-10-06 23:00:00');
         $this->actingAs($this->akun('fnb'))->get(route('staf.dashboard'))->assertOk()
             ->assertSee('data-dashboard-peran="fnb"', false)->assertSee('data-resto-tutup', false)->assertSee('Resto tutup')
-            ->assertSee('Buka lagi 07.00 WITA. Pesanan terjadwal untuk pagi ini tetap tampil di bawah.')
+            // Jam ditebalkan; kalimat kedua hanya di lg
+            ->assertSeeInOrder(['Buka lagi', '07.00 WITA', 'Pesanan terjadwal untuk pagi ini tetap tampil di bawah.'])
             ->assertSeeInOrder(['data-tombol-cepat', 'Papan pesanan', 'Kasir', 'Ketersediaan menu'], false);
 
         Carbon::setTestNow('2026-10-06 10:00:00');
